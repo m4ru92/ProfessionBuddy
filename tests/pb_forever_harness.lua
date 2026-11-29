@@ -9466,6 +9466,9 @@ print("  PASS F126 2.2.4 CD-B: a cooldown craft off cooldown shows Cooldown read
     ITEM_GUIDS["G-bag"] = { link = BAG, icon = 111 }
     ITEM_GUIDS["G-worn"] = { link = WORN, icon = 222, worn = true }
     ENCHANT_ITEMS[7457] = { "G-bag", "G-worn" }
+    -- the game's prompt, as Mainline/GameDialogDefs.lua defines it
+    StaticPopupDialogs.REPLACE_TRADESKILL_ENCHANT = { OnAccept = function() C_Item.ReplaceTradeskillEnchant() end }
+    local function YES() StaticPopupDialogs.REPLACE_TRADESKILL_ENCHANT.OnAccept() end
     TSF:SetEnchantTarget(nil)
     st.selected = "Enchant Bracer - Minor Stamina"; TSF:UpdateCraftBar()
     EXPECT(slot:IsShown() and label:IsShown() and label:GetText():find("No target picked", 1, true),
@@ -9503,7 +9506,7 @@ print("  PASS F126 2.2.4 CD-B: a cooldown craft off cooldown shows Cooldown read
     FLUSH()
     EXPECT(#TS_CALLS == 0 and hides == 0 and TSF._askGuid == "G-bag" and not TSF._replaceOK, "PB answered the first prompt")
     -- the player's Yes in the game's prompt covers this target from now on
-    C_Item.ReplaceTradeskillEnchant()
+    YES()
     EXPECT(TSF._replaceOK == "G-bag" and not TSF._askGuid, "the player's Yes was not kept")
     -- next Craft: PB answers Yes itself, hides the prompt, says what it replaced
     TS_CALLS = {}
@@ -9897,4 +9900,91 @@ print("  PASS F128 SRC-A recipe drops: a recipe item in any loot window is recor
 end)()
 print("  PASS F129 SRC-c recipe rolls: a roll on a recipe item waits for the roll's time (5 to 180 seconds), then records the boss the loot history named, else the zone; one chat line per new item and source; a roll on an item your own loot window had is skipped; 20 waiting rolls at most; the Source line, tooltip and /pb drops name the boss; not shared")
 
-print("ALL FOREVER TESTS PASS (129)")
+-- F130 2.2.4 enchant target, the No that did not stand (m4ru's paladin
+-- test, 11-29): only a click on the prompt's Yes button approves a target.
+-- A call to C_Item.ReplaceTradeskillEnchant from PB or another addon is no
+-- Yes, a No stands through later prompts, a prompt PB did not cause drops
+-- the ask, and the event's same-frame copy keeps it.
+;(function()
+    local st = TSF.state
+    C_TradeSkillUI.OpenTradeSkill(333)
+    TS_LIST_READY()
+    FLUSH()
+    EXPECT(st.profName == "Enchanting", "Enchanting did not open")
+    StaticPopup_Hide = function() end
+    local WORN = "|cffffffff|Hitem:2001::::::::|h[Worn Bracers]|h|r"
+    ITEM_GUIDS["G-worn"] = { link = WORN, icon = 222, worn = true }
+    ENCHANT_ITEMS[7457] = { "G-worn" }
+    local function YES() StaticPopupDialogs.REPLACE_TRADESKILL_ENCHANT.OnAccept() end
+    local function PROMPT() FIRE("REPLACE_TRADESKILL_ENCHANT", "Minor Stamina", "Minor Stamina"); FLUSH() end
+    local keepTime, now = GetTime, 5000
+    GetTime = function() return now end
+    st.selected = "Enchant Bracer - Minor Stamina"
+    TSF:SetEnchantTarget("G-worn")
+
+    -- Craft, the prompt, No (nothing is called); then a stray call to the
+    -- game's replace function, as PB's own Yes or another addon makes
+    TS_CALLS = {}
+    TSF:DoCraft(); PROMPT()
+    EXPECT(called("CraftEnchant:7457x1:G-worn") and TSF._askGuid == "G-worn" and not TSF._replaceOK,
+           "the first prompt did not wait for the player: " .. table.concat(TS_CALLS, ", "))
+    TSF:StopCraftTracking()
+    C_Item.ReplaceTradeskillEnchant()
+    EXPECT(not TSF._replaceOK, "a stray ReplaceTradeskillEnchant approved the target after a No")
+    -- the next Craft asks again, and PB answers nothing
+    now = now + 10
+    TS_CALLS = {}
+    TSF:DoCraft(); PROMPT()
+    EXPECT(not called("ReplaceTradeskillEnchant") and TSF._askGuid == "G-worn" and not TSF._replaceOK,
+           "the Craft after a No did not ask: " .. table.concat(TS_CALLS, ", "))
+    TSF:StopCraftTracking()
+
+    -- No, then a prompt PB did not cause (an enchant on the cursor), Yes
+    -- there: the target stays unapproved
+    now = now + 10
+    PROMPT()
+    EXPECT(not TSF._askGuid, "a prompt PB did not cause kept the ask")
+    YES()
+    EXPECT(not TSF._replaceOK, "a Yes to a prompt PB did not cause approved the target")
+
+    -- the game sends the event twice in one frame: the Yes still counts
+    now = now + 10
+    TSF:DoCraft()
+    PROMPT(); PROMPT()
+    EXPECT(TSF._askGuid == "G-worn", "the event's same-frame copy dropped the ask")
+    TSF:StopCraftTracking()
+    YES()
+    EXPECT(TSF._replaceOK == "G-worn" and not TSF._askGuid, "the player's Yes after a doubled event was not kept")
+
+    -- PB's own Yes does not run the player's Yes again
+    local yes = 0
+    local keepYes = TSF.OnReplaceYes
+    TSF.OnReplaceYes = function(...) yes = yes + 1; return keepYes(...) end
+    now = now + 10
+    TS_CALLS = {}
+    TSF:DoCraft(); PROMPT()
+    EXPECT(called("ReplaceTradeskillEnchant") and yes == 0, "PB's own Yes ran OnReplaceYes " .. yes .. " times")
+    EXPECT(PRINTED("Replaced Minor Stamina with Minor Stamina on " .. WORN .. "."), "no Replaced line")
+    TSF.OnReplaceYes = keepYes
+    TSF:StopCraftTracking()
+
+    -- the Yes hook is placed once, however many prompts come
+    local placed = 0
+    local keepHook = ProfBuddy.Source.OnReplaceConfirmed
+    ProfBuddy.Source.OnReplaceConfirmed = function(...) placed = placed + 1; return keepHook(...) end
+    PROMPT(); PROMPT()
+    ProfBuddy.Source.OnReplaceConfirmed = keepHook
+    EXPECT(placed == 0, "the Yes hook was placed again: " .. placed)
+
+    -- with the dialog not defined yet, the hook waits for a prompt
+    local keepDlg = StaticPopupDialogs.REPLACE_TRADESKILL_ENCHANT
+    StaticPopupDialogs.REPLACE_TRADESKILL_ENCHANT = nil
+    EXPECT(ProfBuddy.Source:OnReplaceConfirmed(function() end) == false, "OnReplaceConfirmed hooked a missing dialog")
+    StaticPopupDialogs.REPLACE_TRADESKILL_ENCHANT = keepDlg
+
+    GetTime = keepTime
+    TSF:SetEnchantTarget(nil)
+end)()
+print("  PASS F130 2.2.4 enchant target: only a click on the prompt's Yes approves a target; a stray ReplaceTradeskillEnchant after a No approves nothing and the next Craft asks again; a prompt PB did not cause drops the ask, so its Yes approves nothing; the event's same-frame copy keeps the ask; PB's own Yes is no player Yes; the hook is placed once and waits for a missing dialog")
+
+print("ALL FOREVER TESTS PASS (130)")

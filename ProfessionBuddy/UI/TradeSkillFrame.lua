@@ -7055,7 +7055,8 @@ end
 -- shows on every enchant that can take it. The game's own window clears
 -- its slot on each recipe change; keeping it is m4ru's call (11-26).
 -- The "replace this enchant?" prompt is the player's to answer once per
--- target (self._askGuid -> self._replaceOK); after that PB answers Yes
+-- target (self._askGuid -> self._replaceOK, set only by a click on the
+-- prompt's Yes button; a No stands); after that PB answers Yes
 -- itself, but only to the one prompt that follows its own Craft onto
 -- that target (self._enchantPending, cleared by the first prompt).
 ----------------------------------------------------------------------
@@ -7249,6 +7250,12 @@ end
 
 -- The game asks before an enchant replaces another one
 function TSF:OnReplaceEnchantPrompt(existing, replacement)
+    self:HookReplaceYes()
+    -- each prompt gets its own answer: a No leaves _askGuid set, so a later
+    -- prompt PB did not cause must not let its Yes approve the target. The
+    -- game can send the event twice in one frame (m4ru's trace, 11-29); the
+    -- copy is the same prompt, so it keeps the ask.
+    if self._askGuid and self._askAt ~= GetTime() then self._askGuid = nil end
     local p, t = self._enchantPending, self.enchantTarget
     -- one prompt per Craft press: the cap does not depend on reading
     -- anything back from the game
@@ -7262,11 +7269,18 @@ function TSF:OnReplaceEnchantPrompt(existing, replacement)
             .. " on " .. (t.link or "your enchant target") .. ".")
     else
         -- the player answers this one; a Yes covers this target from now on
-        self._askGuid = t.guid
+        self._askGuid, self._askAt = t.guid, GetTime()
     end
 end
 
--- Anything answered Yes to the prompt (the player, or PB itself)
+-- Hooks the Yes button of the game's prompt once; the dialog may not be
+-- defined yet when the events register, so each prompt tries again.
+function TSF:HookReplaceYes()
+    if self._yesHooked then return end
+    self._yesHooked = addon.Source:OnReplaceConfirmed(function() self:OnReplaceYes() end)
+end
+
+-- The player clicked Yes in the game's prompt
 function TSF:OnReplaceYes()
     local t = self.enchantTarget
     if self._askGuid and t and self._askGuid == t.guid then
@@ -7281,7 +7295,7 @@ function TSF:RegisterEnchantTargetEvents()
     addon:RegisterEvent(addon.Source.REPLACE_EVENT, function(_, existing, replacement)
         self:OnReplaceEnchantPrompt(existing, replacement)
     end)
-    addon.Source:OnReplaceConfirmed(function() self:OnReplaceYes() end)
+    self:HookReplaceYes()
     -- gone: cleared; still here: redraw, since equipping it from the bags
     -- turns (bags) into (equipped)
     local function gone()

@@ -415,11 +415,17 @@ function Source:ConfirmReplaceEnchant()
     C_Item.ReplaceTradeskillEnchant()
 end
 
--- fn runs after anything answers Yes to that prompt
+-- fn runs after the player clicks Yes in that prompt, and only then: PB's
+-- own ConfirmReplaceEnchant or another addon calling
+-- C_Item.ReplaceTradeskillEnchant is no Yes (m4ru 11-29: a Yes nobody
+-- clicked made PB answer for him after he said No). StaticPopup_OnClick
+-- reads OnAccept from StaticPopupDialogs at click time (StaticPopup.lua).
+-- False while the dialog is not defined yet, so the caller can try again.
 function Source:OnReplaceConfirmed(fn)
-    if C_Item and C_Item.ReplaceTradeskillEnchant then
-        hooksecurefunc(C_Item, "ReplaceTradeskillEnchant", fn)
-    end
+    local dlg = StaticPopupDialogs and StaticPopupDialogs[self.REPLACE_POPUP]
+    if not (dlg and type(dlg.OnAccept) == "function") then return false end
+    hooksecurefunc(dlg, "OnAccept", fn)
+    return true
 end
 
 -- What a known recipe needs, as Blizzard's window reads it
