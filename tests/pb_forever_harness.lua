@@ -457,9 +457,10 @@ for prof, recipes in pairs(RDB.data) do
     end
 end
 -- 2354 at the launch build 1.60.1.70790 (Enchant Boots - Speed, and Gray
--- Leather Boots as its own recipe); 13 and 2347 without Comprehension (the
--- mage's spellbook skill, 7 entries), which has no profession window
-EXPECT(nProf == 13 and nRec == 2347, "expected 13 professions / 2347 recipes, got " .. nProf .. " / " .. nRec)
+-- Leather Boots as its own recipe); 13 and 2348 without Comprehension (the
+-- mage's spellbook skill, 7 entries), which has no profession window;
+-- 2348 from build 1.60.1.71139 (Centaur Hoofwarmers)
+EXPECT(nProf == 13 and nRec == 2348, "expected 13 professions / 2348 recipes, got " .. nProf .. " / " .. nRec)
 -- Tanning and Gardening open the Skinning and Herbalism windows; they are
 -- not recipes (the game does not list them)
 EXPECT(RDB.data.Skinning.Tanning == nil and RDB.data.Herbalism.Gardening == nil, "a profession window spell baked as a recipe")
