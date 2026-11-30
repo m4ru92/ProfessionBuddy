@@ -1894,4 +1894,168 @@ do
 end
 print("  PASS " .. TAG .. "36 2.2.3: Est. under the quantity box on TBC Anniversary (2s, 8s, 1m 30s, none for an empty box); hidden while the batch bar is on screen, back after the batch; a node's lines once per showing when PB cannot read them back")
 
-print("ALL TBC WINDOW TESTS PASS (" .. LOOK .. ", 36)")
+-- U37/C37 2.2.4 CD-A (m4ru 11-24): the baked cooldown table on TBC
+-- Anniversary (Data/Cooldowns.lua, tools/cooldown_db.py): every entry a
+-- recipe PB knows, seconds and a named shared timer or none. Anchors from
+-- the game's spell tables.
+do
+    local C, G = PB.Cooldowns, PB.CooldownGroups
+    EXPECT(type(C) == "table" and type(G) == "table", "no TBC cooldown table")
+    local tocSrc = assert(io.open(PB_BASE .. "/ProfessionBuddy_TBC.toc")):read("*a")
+    EXPECT(tocSrc:find("\nData/Cooldowns.lua", 1, true) and not tocSrc:find("\nData/Forever/Cooldowns.lua", 1, true),
+           "TBC toc: cooldown table")
+    local n = 0
+    for sid, e in pairs(C) do
+        n = n + 1
+        EXPECT(PB.RecipeDB:GetRecipeBySpell(sid), "cooldown for spell " .. sid .. ", not a recipe")
+        EXPECT(type(e[1]) == "number" and e[1] > 0 and (e[2] == nil or G[e[2]]),
+               "cooldown entry for spell " .. sid)
+    end
+    EXPECT(n == 29, "TBC cooldown recipes: " .. n)
+    -- every transmute 20h shared, the spheres 48h on their own shared
+    -- timer, Primal Mooncloth 92h own
+    EXPECT(C[11479][1] == 72000 and C[11479][2] == 310 and C[28566][2] == 310
+           and C[28027][1] == 172800 and C[28027][2] == 1174 and C[28028][2] == 1174
+           and C[26751][1] == 331200 and C[26751][2] == nil
+           and G[310] == "Transmute - Alchemy" and G[1174] == "Enchanting", "TBC cooldown anchors")
+end
+print("  PASS " .. TAG .. "37 2.2.4 CD-A: TBC Anniversary's baked cooldown table loads from the TBC toc; 29 recipes, each a known recipe with seconds and a named shared timer or none (transmutes 20h shared, spheres 48h shared, Primal Mooncloth 92h)")
+
+-- U38/C38 2.2.4 CD-D (m4ru 11-24/25): on TBC Anniversary a cooldown craft's
+-- cast success starts the timer for every known recipe on its shared timer
+-- at the cast's length: a transmute locks every transmute 20h (Iron to Gold
+-- too), a sphere both spheres 48h; Primal Mooncloth only itself.
+do
+    local DS, SC, TSF = PB.DataStore, PB.Scanner, PB.TradeSkillFrame
+    local me = DS:GetCharacter()
+    local keepA, keepE, keepT = me.professions.Alchemy, me.professions.Enchanting, me.professions.Tailoring
+    me.professions.Alchemy = { skillLevel = 375, maxSkill = 375, recipes = {
+        ["Transmute: Primal Air to Fire"] = { spellID = 28566 },
+        ["Transmute: Iron to Gold"]       = { spellID = 11479 },
+        ["Transmute: Earthstorm Diamond"] = { spellID = 32765 },
+    } }
+    me.professions.Enchanting = { skillLevel = 375, maxSkill = 375, recipes = {
+        ["Prismatic Sphere"] = { spellID = 28027 },
+        ["Void Sphere"]      = { spellID = 28028 },
+    } }
+    me.professions.Tailoring = { skillLevel = 375, maxSkill = 375, recipes = {
+        ["Primal Mooncloth"] = { spellID = 26751 },
+        ["Spellcloth"]       = { spellID = 31373 },
+    } }
+    local function ready(p, n) return me.professions[p].recipes[n].cooldownReadyAt end
+    local keepRefresh, keepFrame, keepList = TSF.RefreshDetailPanel, TSF.frame, TSF.UpdateListRows
+    local refreshed, listed = 0, 0
+    TSF.RefreshDetailPanel = function() refreshed = refreshed + 1 end
+    TSF.UpdateListRows = function() listed = listed + 1 end
+    TSF.frame = { IsShown = function() return true end }
+
+    local t = time()
+    FIRE("UNIT_SPELLCAST_SUCCEEDED", "player", "Cast-guid", 11479)
+    for _, n in ipairs({ "Transmute: Primal Air to Fire", "Transmute: Iron to Gold", "Transmute: Earthstorm Diamond" }) do
+        local r = ready("Alchemy", n)
+        EXPECT(r and r >= t + 72000 and r <= time() + 72000, "CD-D: " .. n .. " " .. tostring(r))
+    end
+    EXPECT(not ready("Enchanting", "Prismatic Sphere") and not ready("Tailoring", "Primal Mooncloth"),
+           "CD-D: a transmute set another shared timer")
+    FIRE("UNIT_SPELLCAST_SUCCEEDED", "player", "Cast-guid", 28028)
+    EXPECT(ready("Enchanting", "Prismatic Sphere") and ready("Enchanting", "Prismatic Sphere") >= t + 172800
+           and ready("Enchanting", "Void Sphere") == ready("Enchanting", "Prismatic Sphere"),
+           "CD-D: Void Sphere did not lock both spheres")
+    FIRE("UNIT_SPELLCAST_SUCCEEDED", "player", "Cast-guid", 26751)
+    EXPECT(ready("Tailoring", "Primal Mooncloth") and ready("Tailoring", "Primal Mooncloth") >= t + 331200
+           and not ready("Tailoring", "Spellcloth"), "CD-D: Primal Mooncloth is its own timer")
+    EXPECT(refreshed == 3 and listed == 3, "CD-D: detail panel refreshed " .. refreshed .. ", list redrawn " .. listed)
+
+    TSF.RefreshDetailPanel, TSF.frame, TSF.UpdateListRows = keepRefresh, keepFrame, keepList
+    me.professions.Alchemy, me.professions.Enchanting, me.professions.Tailoring = keepA, keepE, keepT
+end
+print("  PASS " .. TAG .. "38 2.2.4 CD-D: TBC Anniversary cast success: Iron to Gold locks every known transmute 20h, Void Sphere both spheres 48h, Primal Mooncloth only itself 92h; the open list and detail panel refresh")
+
+-- U39/C39 2.2.4 (m4ru 11-25): the Enchanting (Craft API) scan reads each
+-- sphere's cooldown with GetCraftCooldown, as Blizzard's CraftFrame does,
+-- so opening Enchanting keeps a sphere's ready time instead of dropping it.
+do
+    local DS = PB.DataStore
+    local keepRows, keepCraft = TBC.craftRows, TBC.craft
+    TBC.craft = { "Enchanting", 375, 375 }
+    TBC.craftRows = {
+        { "Prismatic Sphere", "optimal", 0, cooldown = 90000 },
+        { "Void Sphere",      "optimal", 0, cooldown = 90000 },
+        { "Enchant Bracer - Minor Health", "trivial", 1 },
+    }
+    local t = time()
+    OPEN_CRAFT()
+    local rec = DS:GetCharacter().professions.Enchanting.recipes
+    for _, n in ipairs({ "Prismatic Sphere", "Void Sphere" }) do
+        local r = rec[n] and rec[n].cooldownReadyAt
+        EXPECT(r and r >= t + 90000 and r <= time() + 90000, "craft scan cooldown: " .. n .. " " .. tostring(r))
+    end
+    EXPECT(rec["Enchant Bracer - Minor Health"] and not rec["Enchant Bracer - Minor Health"].cooldownReadyAt,
+           "craft scan: a recipe with no cooldown got one")
+    -- ready again: the next scan clears it
+    TBC.craftRows[1].cooldown, TBC.craftRows[2].cooldown = nil, nil
+    FIRE("CRAFT_UPDATE"); FLUSH()
+    rec = DS:GetCharacter().professions.Enchanting.recipes
+    EXPECT(not rec["Prismatic Sphere"].cooldownReadyAt, "craft scan: a ready sphere kept its old time")
+    CLOSE_CRAFT()
+    TBC.craftRows, TBC.craft = keepRows, keepCraft
+    OPEN_CRAFT(); CLOSE_CRAFT()
+end
+print("  PASS " .. TAG .. "39 2.2.4: TBC Anniversary Enchanting scan reads sphere cooldowns with GetCraftCooldown and clears them when ready")
+
+-- U40/C40 2.2.4 CD-B (m4ru 11-25): on TBC Anniversary a sphere off
+-- cooldown says "Cooldown ready" in green under Can make; on cooldown its
+-- Can make is red and its list row ends with a pocket watch, the name
+-- stopping short of it; the Can make lines start at the left edge.
+do
+    if TBC.open ~= "trade" then OPEN_TRADE() end
+    local TSF, DS = PB.TradeSkillFrame, PB.DataStore
+    local st = TSF.state
+    local keepOff, keepView, keepSel = st.scrollOffset, st._viewCharKey, st.selected
+    st._viewCharKey = nil
+    EXPECT(PB.Cooldowns[28027], "Prismatic Sphere is not a cooldown recipe")
+    local prof = DS:GetProfession(PB:PlayerKey(), st.profName)
+    local sphere = { name = "Prismatic Sphere", isKnown = true, numAvail = 2, itemID = 22459, spellID = 28027, reagents = {} }
+    prof.recipes[sphere.name] = { spellID = 28027 }
+    table.insert(st.recipes, 1, sphere)
+    st.scrollOffset, st.selected = 0, sphere.name
+    local row = TSF.listRows[1]
+    local WATCH = " |TInterface\\Icons\\INV_Misc_PocketWatch_01:14:14|t"
+    local READY = "\n|cff00ff00Cooldown ready|r"
+    local function draw() TSF:UpdateListRows(); TSF:RefreshDetailPanel() end
+    local list = function() return row.rightText:GetText() or "" end
+    local can = function() return TSF.detCanMake:GetText() or "" end
+    draw()
+    EXPECT(can():find("^|cff00ff00Can make: 2") and can():sub(-#READY) == READY and not list():find("PocketWatch", 1, true),
+           "ready: " .. can() .. " / " .. list())
+    prof.recipes[sphere.name].cooldownReadyAt = time() + 30 * 3600
+    draw()
+    EXPECT(can():find("^|cffff4444Can make: 2") and can():find("\n|cffff8800On cooldown: ready in 1d 6h|r", 1, true)
+           and not can():find("Cooldown ready", 1, true), "on cooldown: " .. can())
+    EXPECT(list():sub(-#WATCH) == WATCH, "on cooldown: no watch at the end of the list row " .. list())
+    local p = rawget(row.nameText, "_lastPoint")
+    EXPECT(p and p[1] == "RIGHT" and p[2] == row.rightText, "the name does not stop short of the watch")
+    EXPECT(TSF.detCanMake:GetJustifyH() == "LEFT", "Can make is not left aligned")
+    -- the counts and watch end 8 px in on Classic (4 px off its scroll bar)
+    local rp, gap = rawget(row.rightText, "_lastPoint"), LOOK == "classic" and -8 or -4
+    EXPECT(rp and rp[1] == "RIGHT" and rp[2] == gap and rp[3] == 0,
+           "list counts not " .. gap .. " px in for the " .. LOOK .. " look: " .. tostring(rp and rp[2]))
+    table.remove(st.recipes, 1)
+    prof.recipes[sphere.name] = nil
+    st.scrollOffset, st._viewCharKey, st.selected = keepOff, keepView, keepSel
+    draw()
+end
+print("  PASS " .. TAG .. "40 2.2.4 CD-B: TBC Anniversary sphere: Cooldown ready in green off cooldown; on cooldown a red Can make, the orange line, and a pocket watch at the end of its list row with the name stopping short of it, 8 px in on Classic; Can make left aligned")
+
+-- U41/C41 2.2.4 enchant target (rokartm's request): Forever only. TBC
+-- Anniversary's DoCraft takes no target, so no slot is built, no target
+-- event is registered, and an enchant still goes through the secure button.
+do
+    EXPECT(not PB.Source.ENCHANT_TARGET, "TBC Anniversary claims enchant targets")
+    EXPECT(rawget(TSF, "enchantSlot") == nil and rawget(TSF, "enchantLabel") == nil, "TBC Anniversary built the enchant target slot")
+    EXPECT(not REGISTERED["REPLACE_TRADESKILL_ENCHANT"], "TBC Anniversary registered the replace prompt event")
+    EXPECT(TSF:CraftOnEnchantTarget({ name = "x", gameIndex = 1 }) == false, "TBC Anniversary took the enchant target path")
+end
+print("  PASS " .. TAG .. "41 2.2.4 enchant target: none on TBC Anniversary; no slot, no replace prompt event, and Craft never takes the target path")
+
+print("ALL TBC WINDOW TESTS PASS (" .. LOOK .. ", 41)")

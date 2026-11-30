@@ -325,6 +325,10 @@ local function LearnedDiff(recipe, skill)
 end
 -- A name with no known color
 local NO_DIFF_COLOR = { r = 1, g = 1, b = 1 }
+-- The recipe list's mark for a recipe on cooldown (CD-B, m4ru 11-25): a
+-- pocket watch after the counts. None when it is ready. 14 px, not the
+-- text's height, which drew it too small to read (TEST-d, m4ru 11-26).
+local COOLDOWN_MARK = " |TInterface\\Icons\\INV_Misc_PocketWatch_01:14:14|t"
 
 -- knownDiff (optional): the recipe's ACTUAL difficulty tier -- from the live
 -- game for your own profession, or the best-known value for a friend/alt.
@@ -3443,7 +3447,10 @@ function TSF:BuildRecipeList(parent)
         row.nameText = nameText
 
         local rightText = row:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
-        rightText:SetPoint("RIGHT", -4, 0)
+        -- Classic: 8 px in, so the pocket watch keeps 4 px off the classic
+        -- scroll bar, which starts where the row's text used to end (TEST-e,
+        -- m4ru 11-26). A style change needs a reload, so this holds.
+        rightText:SetPoint("RIGHT", Theme:IsClassic() and -8 or -4, 0)
         rightText:SetJustifyH("RIGHT")
         row.rightText = rightText
 
@@ -3765,11 +3772,16 @@ function TSF:UpdateListRows()
                     local bankStr = bankAvail and ("|cff3fc7ff[" .. bankAvail
                         .. (addon:ColorblindMarkers() and " bank" or "") .. "]|r") or ""
                     longRight = bankAvail ~= nil
+                    -- on cooldown: the pocket watch after the counts
+                    local cdMark = ""
+                    if self:CooldownSuffix(entry) ~= "" then
+                        cdMark, longRight = COOLDOWN_MARK, true
+                    end
                     if avail > 0 then
                         row.rightText:SetText(ProfitPrefix(entry) .. rangeStr .. "|cff00ff00[" .. avail .. "]|r"
-                            .. (bankAvail and " " or "") .. bankStr)
+                            .. (bankAvail and " " or "") .. bankStr .. cdMark)
                     else
-                        row.rightText:SetText(ProfitPrefix(entry) .. rangeStr .. bankStr)
+                        row.rightText:SetText(ProfitPrefix(entry) .. rangeStr .. bankStr .. cdMark)
                     end
                 else
                     local vis = ShownSources(entry)
@@ -3924,6 +3936,20 @@ function TSF:CooldownSuffix(recipe)
     return ""
 end
 
+-- Green "\nCooldown ready" for a known cooldown craft (the baked
+-- addon.Cooldowns, Data/Cooldowns.lua) with no cooldown running, or "".
+-- It only speaks of the timer, never the reagents (m4ru 11-25). For an alt
+-- or a friend it holds as of their last scan, as the orange line does.
+-- Not in a linked list: PB has no cooldown times for it.
+function TSF:CooldownReadySuffix(recipe)
+    local C = addon.Cooldowns
+    if not (C and recipe and recipe.isKnown and recipe.spellID and C[recipe.spellID])
+       or state._isLinkedView or self:CooldownSuffix(recipe) ~= "" then
+        return ""
+    end
+    return "\n|cff00ff00Cooldown ready|r"
+end
+
 function TSF:BuildDetailPanel(parent)
     local topOffset = -106
 
@@ -4064,6 +4090,10 @@ function TSF:BuildDetailPanel(parent)
 
     local detCanMake = sc:CreateFontString(nil, "OVERLAY", "GameFontNormal")
     detCanMake:SetPoint("TOPLEFT", detSource, "BOTTOMLEFT", 0, -8)
+    -- the lines of a font string centre on its widest one by default: every
+    -- line under Can make (the cooldown line, a wrapped Skip vendor items
+    -- note) starts at the left edge instead (m4ru 11-25)
+    detCanMake:SetJustifyH("LEFT")
     self.detCanMake = detCanMake
 
     -- Prices.lua: what one craft costs, sells for and makes, under Can make.
@@ -4359,8 +4389,6 @@ function TSF:ClearDetailPanel(preserveScroll)
     self.detSource:SetText("")
     if self.detSourceHover then self.detSourceHover.spellID = nil end
     self.detCanMake:SetText("")
-    -- a wrapped Skip vendor items note set it left (SetCanMake)
-    if self._canMakeJustify then self.detCanMake:SetJustifyH(self._canMakeJustify) end
     self.detPrice:SetText("")
     self.detPrice:Hide()
     self.detPriceHover.result = nil
@@ -4553,6 +4581,8 @@ function TSF:RefreshDetailPanel(preserveScroll)
         -- recipe that uses a vendor item (m4ru 11-23)
         local skipNote = skipped and " (vendor items skipped)" or ""
         local cdSuffix = self:CooldownSuffix(recipe)
+        -- a cooldown craft off cooldown: "Cooldown ready" under Can make
+        local readySuffix = self:CooldownReadySuffix(recipe)
         -- crafts, then the items they make: "Can make: 54 (108)"
         local function items(n)
             if not made then return "" end
@@ -4564,19 +4594,23 @@ function TSF:RefreshDetailPanel(preserveScroll)
         local bankAvail = self:BankCraftCount(recipe, avail, skipped)
         local bankPart = bankAvail and ("|cff3fc7ff, " .. bankAvail .. items(bankAvail) .. " with bank|r") or ""
         if avail > 0 then
-            self:SetCanMake("|cff00ff00Can make: " .. avail .. items(avail) .. "|r" .. bankPart, skipNote, cdSuffix)
+            -- red on cooldown: the reagents are there, the time is not
+            -- (m4ru 11-25)
+            local c = cdSuffix ~= "" and "|cffff4444" or "|cff00ff00"
+            self:SetCanMake(c .. "Can make: " .. avail .. items(avail) .. "|r" .. bankPart, skipNote,
+                cdSuffix .. readySuffix)
         elseif bankAvail then
             -- the bags make none, the bank has the rest: not "missing"
-            self:SetCanMake("|cffff4444Can make: 0|r" .. bankPart, skipNote)
+            self:SetCanMake("|cffff4444Can make: 0|r" .. bankPart, skipNote, readySuffix)
         elseif cdSuffix ~= "" then
             -- A recipe on cooldown reports 0 whatever is in the bags, so
             -- naming reagents as the reason would contradict the very next
             -- line ("On cooldown: ready in ...").
             self.detCanMake:SetText("|cffff4444Can make: 0|r" .. cdSuffix)
         elseif skipped then
-            self:SetCanMake("|cffff4444Can make: 0 (missing reagents)|r", skipNote)
+            self:SetCanMake("|cffff4444Can make: 0 (missing reagents)|r", skipNote, readySuffix)
         else
-            self.detCanMake:SetText("|cffff4444Can make: 0 (missing reagents)|r")
+            self.detCanMake:SetText("|cffff4444Can make: 0 (missing reagents)|r" .. readySuffix)
         end
     end
 
@@ -4760,9 +4794,6 @@ end
 function TSF:SetCanMake(text, note, suffix)
     local line = self.detCanMake
     suffix = suffix or ""
-    -- two lines centre on each other by default: a wrapped note starts at
-    -- the left edge instead (ClearDetailPanel puts the line's own back)
-    self._canMakeJustify = self._canMakeJustify or line:GetJustifyH()
     if not note or note == "" then line:SetText(text .. suffix); return end
     line:SetText(text .. "|cffa0a0a0" .. note .. "|r" .. suffix)
     local parent = line:GetParent()
@@ -4770,7 +4801,6 @@ function TSF:SetCanMake(text, note, suffix)
     local l, pl, pw = line:GetLeft(), parent and parent:GetLeft(), parent and parent:GetWidth()
     if used and l and pl and pw and (l - pl) + used > pw - 8 then
         line:SetText(text .. "\n|cffa0a0a0" .. (note:gsub("^ ", "")) .. "|r" .. suffix)
-        line:SetJustifyH("LEFT")
     end
 end
 
@@ -5814,6 +5844,59 @@ function TSF:BuildCraftBar(parent)
     -- Store button references for enable/disable in UpdateCraftBar
     self.craftBtns = { craftBtn, craft1, craft5, craft10, craft20, craftAll }
 
+    -- Enchant target (2.2.4, rokartm's CurseForge request; WoW: Forever):
+    -- a slot where Craft 1 to Craft 20 sit, which those hide for an enchant.
+    -- Pick an item once and each Craft enchants it, as the game's own
+    -- enchant slot does (TSF:UpdateEnchantSlot, TSF:StartCraft).
+    if addon.Source.ENCHANT_TARGET then
+        local SLOT = 2 * BTN_H + 2
+        local slot = CreateFrame("Button", nil, craftBar, "BackdropTemplate")
+        slot:SetSize(SLOT, SLOT)
+        slot:SetPoint("TOPRIGHT", craftBar, "TOPLEFT", x4 + BTN_W, ROW1_Y)
+        Theme:SetBackdrop(slot, "input")
+        Theme:BackdropColor(slot, "input")
+        Theme:BorderColor(slot, "input")
+        slot:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+        local icon = slot:CreateTexture(nil, "ARTWORK")
+        icon:SetPoint("TOPLEFT", 3, -3)
+        icon:SetPoint("BOTTOMRIGHT", -3, 3)
+        slot.icon = icon
+        local hl = slot:CreateTexture(nil, "HIGHLIGHT")
+        hl:SetAllPoints(icon)
+        Theme:Fill(hl, "menuHover")
+        slot:SetScript("OnClick", function(btn, mouse)
+            if mouse == "RightButton" then
+                self:SetEnchantTarget(nil)
+            else
+                self:ShowEnchantTargetMenu(btn)
+            end
+        end)
+        slot:SetScript("OnEnter", function(btn)
+            GameTooltip:SetOwner(btn, "ANCHOR_RIGHT")
+            local t = self.enchantTarget
+            if t and t.link then
+                GameTooltip:SetHyperlink(t.link)
+                GameTooltip:AddLine(" ")
+            else
+                GameTooltip:AddLine("Enchant target")
+            end
+            GameTooltip:AddLine("Left-click: pick the item Craft enchants", 1, 1, 1)
+            GameTooltip:AddLine("Right-click: clear it", 1, 1, 1)
+            GameTooltip:Show()
+        end)
+        slot:SetScript("OnLeave", function() GameTooltip:Hide() end)
+        slot:Hide()
+        self.enchantSlot = slot
+
+        local label = craftBar:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+        label:SetPoint("LEFT", craftBar, "TOPLEFT", x2, ROW1_Y - SLOT / 2)
+        label:SetPoint("RIGHT", slot, "LEFT", -6, 0)
+        label:SetJustifyH("RIGHT")
+        label:SetWordWrap(true)
+        label:Hide()
+        self.enchantLabel = label
+    end
+
     -- "Recipe unknown" label shown below qty box for unlearned recipes
     local notLearned = craftBar:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
     notLearned:SetPoint("TOP", qtyBox, "BOTTOM", 0, 0)
@@ -6213,6 +6296,7 @@ end
 function TSF:RegisterCraftEvents()
     if self._craftEventsRegistered then return end
     self._craftEventsRegistered = true
+    self:RegisterEnchantTargetEvents()
 
     -- Track craft completion to decrement qty counter.
     -- Filter by spell name so non-craft casts don't decrement.
@@ -6662,6 +6746,7 @@ function TSF:UpdateCraftBar()
         end
         self:SetQtyShown(true)
     end
+    self:ShowEnchantSlot(itemLess and addon.Source.ENCHANT_BY_CRAFT and recipe or nil)
 
     if self.craftNotLearned then
         if isKnown then
@@ -6956,10 +7041,271 @@ function TSF:StartCraft(recipe, qty)
     if state.isCraftWindow then
         self:BeginCraftTracking(recipe.name, 1, recipe.gameIndex)
         addon.Source:Craft(recipe.gameIndex, 1, true)
+    elseif (not recipe.itemID or recipe.itemID == 0) and self:CraftOnEnchantTarget(recipe) then
+        return
     else
         self:BeginCraftTracking(recipe.name, qty, nil, recipe.spellID)
         addon.Source:Craft(recipe.gameIndex, qty, false)
     end
+end
+
+----------------------------------------------------------------------
+-- Enchant target (2.2.4, rokartm's CurseForge request; WoW: Forever)
+-- self.enchantTarget = { guid, link }: stays picked across recipes and
+-- shows on every enchant that can take it. The game's own window clears
+-- its slot on each recipe change; keeping it is m4ru's call (11-26).
+-- The "replace this enchant?" prompt is the player's to answer once per
+-- target (self._askGuid -> self._replaceOK, set only by a click on the
+-- prompt's Yes button; a No stands); after that PB answers Yes
+-- itself, but only to the one prompt that follows its own Craft onto
+-- that target (self._enchantPending, cleared by the first prompt).
+----------------------------------------------------------------------
+local ENCHANT_PENDING_S = 5     -- how long after Craft a prompt counts as ours
+local ENCHANT_MENU_MAX  = 25    -- rows in the target menu
+
+local function PBPrint(msg)
+    print("|cff00ccffProfessionBuddy:|r " .. msg)
+end
+
+-- The target, when this recipe can take it; nil otherwise
+function TSF:FittingEnchantTarget(recipe)
+    local t = self.enchantTarget
+    if not (t and recipe and recipe.gameIndex) then return nil end
+    for _, guid in ipairs(addon.Source:EnchantTargets(recipe.gameIndex)) do
+        if guid == t.guid then return t end
+    end
+    return nil
+end
+
+function TSF:SetEnchantTarget(guid)
+    if guid then
+        local link = addon.Source:TargetInfo(guid)
+        self.enchantTarget = { guid = guid, link = link }
+    else
+        self.enchantTarget = nil
+    end
+    -- a new target gets its own "replace this enchant?" answer
+    self._replaceOK, self._askGuid, self._enchantPending = nil, nil, nil
+    self:UpdateCraftBar()
+end
+
+-- Clears a target that left your bags and gear, and says why. True if it did.
+function TSF:DropGoneEnchantTarget()
+    local t = self.enchantTarget
+    if not t or addon.Source:TargetInInventory(t.guid) then return false end
+    PBPrint((t.link or "Your enchant target") .. " is no longer in your bags or gear, so the enchant target is cleared.")
+    self:SetEnchantTarget(nil)
+    return true
+end
+
+-- Shows or hides the slot and its label for the selected recipe
+function TSF:ShowEnchantSlot(recipe)
+    local slot, label = self.enchantSlot, self.enchantLabel
+    if not slot then return end
+    if not recipe then
+        slot:Hide()
+        label:Hide()
+        return
+    end
+    local t = self.enchantTarget
+    local fit = self:FittingEnchantTarget(recipe)
+    local icon
+    if t then
+        local _, ic, worn = addon.Source:TargetInfo(t.guid)
+        icon = ic
+        if fit then
+            label:SetText((t.link or "?") .. "\n" .. (worn and "(equipped)" or "(bags)"))
+        else
+            label:SetText((t.link or "?") .. "\n|cffff2020can't take this enchant|r")
+        end
+    else
+        label:SetText("|cff9d9d9dNo target picked|r")
+    end
+    if icon then
+        slot.icon:SetTexture(icon)
+        slot.icon:SetDesaturated(not fit)
+        slot.icon:Show()
+    else
+        slot.icon:Hide()
+    end
+    -- A red border when the item can't take it: grey alone did not show on
+    -- icons that are grey already (TEST-g, m4ru 11-26).
+    if t and not fit then
+        Theme:BorderColor(slot, "enchantTargetBad")
+    else
+        Theme:BorderColor(slot, "input")
+    end
+    slot:Show()
+    label:Show()
+end
+
+-- Left-click on the slot: the items this enchant can go on, worn first
+function TSF:ShowEnchantTargetMenu(anchorBtn)
+    local recipe = self:GetSelectedRecipe()
+    if not (recipe and recipe.gameIndex) then return end
+    local m = self._targetMenu
+    if not m then
+        m = CreateFrame("Frame", "ProfBuddyEnchantTargetMenu", UIParent, "BackdropTemplate")
+        m:SetFrameStrata("FULLSCREEN_DIALOG")
+        Theme:SetBackdrop(m, "menu")
+        Theme:BackdropColor(m, "menu")
+        Theme:BorderColor(m, "menu")
+        m:EnableMouse(true)
+        m:SetClampedToScreen(true)
+        m:Hide()
+        m.title = m:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+        m.title:SetPoint("TOPLEFT", 8, -7)
+        m.title:SetTextColor(1, 0.82, 0)
+        m.title:SetText("Enchant target")
+        m.buttons = {}
+        local catcher = CreateFrame("Button", nil, UIParent)
+        catcher:SetAllPoints(UIParent)
+        catcher:SetFrameStrata("DIALOG")
+        catcher:RegisterForClicks("AnyUp")
+        catcher:Hide()
+        catcher:SetScript("OnClick", function() m:Hide() end)
+        m:SetScript("OnShow", function() catcher:Show() end)
+        m:SetScript("OnHide", function() catcher:Hide() end)
+        table.insert(UISpecialFrames, "ProfBuddyEnchantTargetMenu")
+        self._targetMenu = m
+    end
+
+    local items = {}
+    for _, guid in ipairs(addon.Source:EnchantTargets(recipe.gameIndex)) do
+        local link, icon, worn = addon.Source:TargetInfo(guid)
+        if link then
+            local name = link:match("%[(.-)%]") or link
+            items[#items + 1] = { guid = guid, link = link, icon = icon, worn = worn, name = name }
+        end
+    end
+    table.sort(items, function(a, b)
+        if a.worn ~= b.worn then return a.worn and true or false end
+        return a.name < b.name
+    end)
+    local shown = math.min(#items, ENCHANT_MENU_MAX)
+
+    local ROW_H = 18
+    local rows = math.max(shown, 1)
+    for i = 1, rows do
+        local b = m.buttons[i]
+        if not b then
+            b = CreateFrame("Button", nil, m)
+            b:SetHeight(ROW_H)
+            local hl = b:CreateTexture(nil, "HIGHLIGHT")
+            hl:SetAllPoints()
+            Theme:Fill(hl, "menuHover")
+            b.icon = b:CreateTexture(nil, "ARTWORK")
+            b.icon:SetSize(14, 14)
+            b.icon:SetPoint("LEFT", 6, 0)
+            b.text = b:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+            b.text:SetPoint("LEFT", 24, 0)
+            b.text:SetPoint("RIGHT", -6, 0)
+            b.text:SetJustifyH("LEFT")
+            b:SetPoint("TOPLEFT", m, "TOPLEFT", 4, -24 - (i - 1) * ROW_H)
+            b:SetPoint("RIGHT", m, "RIGHT", -4, 0)
+            m.buttons[i] = b
+        end
+        local it = items[i]
+        if it then
+            b.icon:SetTexture(it.icon)
+            b.icon:Show()
+            b.text:SetText(it.link .. (it.worn and " |cff9d9d9d(equipped)|r" or ""))
+            b:Enable()
+            b:SetScript("OnClick", function()
+                m:Hide()
+                TSF:SetEnchantTarget(it.guid)
+            end)
+        else
+            b.icon:Hide()
+            b.text:SetText("|cff9d9d9dNothing in your bags or gear can take this enchant|r")
+            b:Disable()
+            b:SetScript("OnClick", nil)
+        end
+        b:Show()
+    end
+    for i = rows + 1, #m.buttons do m.buttons[i]:Hide() end
+    m:SetWidth(280)
+    m:SetHeight(24 + rows * ROW_H + 8)
+    m:ClearAllPoints()
+    if addon.UI and addon.UI.MatchScale then addon.UI:MatchScale(m, anchorBtn) end
+    m:SetPoint("BOTTOMRIGHT", anchorBtn, "TOPRIGHT", 0, 2)
+    m:Show()
+end
+
+-- Craft onto the picked target. False when there is none to use, so the
+-- enchant goes on the cursor as before.
+function TSF:CraftOnEnchantTarget(recipe)
+    if not (addon.Source.ENCHANT_TARGET and self.enchantTarget) then return false end
+    -- gone since the last bag or gear event: say so and cast nothing
+    if self:DropGoneEnchantTarget() then return true end
+    local t = self:FittingEnchantTarget(recipe)
+    if not t then return false end
+    self:BeginCraftTracking(recipe.name, 1, nil, recipe.spellID)
+    self._enchantPending = { guid = t.guid, untilT = GetTime() + ENCHANT_PENDING_S }
+    if not addon.Source:CraftEnchantOn(recipe.gameIndex, t.guid) then
+        self._enchantPending = nil
+    end
+    return true
+end
+
+-- The game asks before an enchant replaces another one
+function TSF:OnReplaceEnchantPrompt(existing, replacement)
+    self:HookReplaceYes()
+    -- each prompt gets its own answer: a No leaves _askGuid set, so a later
+    -- prompt PB did not cause must not let its Yes approve the target. The
+    -- game can send the event twice in one frame (m4ru's trace, 11-29); the
+    -- copy is the same prompt, so it keeps the ask.
+    if self._askGuid and self._askAt ~= GetTime() then self._askGuid = nil end
+    local p, t = self._enchantPending, self.enchantTarget
+    -- one prompt per Craft press: the cap does not depend on reading
+    -- anything back from the game
+    self._enchantPending = nil
+    if not (p and t and p.guid == t.guid and GetTime() <= p.untilT) then return end
+    if self._replaceOK == t.guid then
+        addon.Source:ConfirmReplaceEnchant()
+        StaticPopup_Hide(addon.Source.REPLACE_POPUP)
+        C_Timer.After(0, function() StaticPopup_Hide(addon.Source.REPLACE_POPUP) end)
+        PBPrint("Replaced " .. tostring(existing) .. " with " .. tostring(replacement)
+            .. " on " .. (t.link or "your enchant target") .. ".")
+    else
+        -- the player answers this one; a Yes covers this target from now on
+        self._askGuid, self._askAt = t.guid, GetTime()
+    end
+end
+
+-- Hooks the Yes button of the game's prompt once; the dialog may not be
+-- defined yet when the events register, so each prompt tries again.
+function TSF:HookReplaceYes()
+    if self._yesHooked then return end
+    self._yesHooked = addon.Source:OnReplaceConfirmed(function() self:OnReplaceYes() end)
+end
+
+-- The player clicked Yes in the game's prompt
+function TSF:OnReplaceYes()
+    local t = self.enchantTarget
+    if self._askGuid and t and self._askGuid == t.guid then
+        self._replaceOK = t.guid
+    end
+    self._askGuid = nil
+end
+
+function TSF:RegisterEnchantTargetEvents()
+    if self._enchantEventsRegistered or not addon.Source.ENCHANT_TARGET then return end
+    self._enchantEventsRegistered = true
+    addon:RegisterEvent(addon.Source.REPLACE_EVENT, function(_, existing, replacement)
+        self:OnReplaceEnchantPrompt(existing, replacement)
+    end)
+    self:HookReplaceYes()
+    -- gone: cleared; still here: redraw, since equipping it from the bags
+    -- turns (bags) into (equipped)
+    local function gone()
+        if self:DropGoneEnchantTarget() then return end
+        if self.enchantTarget and self.enchantSlot:IsShown() then
+            self:ShowEnchantSlot(self:GetSelectedRecipe())
+        end
+    end
+    addon:RegisterEvent("BAG_UPDATE_DELAYED", gone)
+    addon:RegisterEvent("PLAYER_EQUIPMENT_CHANGED", gone)
 end
 
 ----------------------------------------------------------------------

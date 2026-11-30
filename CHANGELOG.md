@@ -2,6 +2,26 @@
 
 Every ProfessionBuddy release, newest first. Each entry lists what is new, what changed and what was fixed, and whether it works with older versions.
 
+## 2.2.4 - 2026-11-29
+
+Profession cooldowns start the moment you craft, the profession window shows which ones are ready, and on WoW: Forever you can pick the item an enchant goes on and ProfessionBuddy records where recipe patterns drop.
+
+<!-- more -->
+
+**Changes**
+
+- ProfessionBuddy knows which recipes have a cooldown, how long it lasts, and which recipes share one timer, from each game's own spell data: 29 recipes on TBC Classic Anniversary and 15 on WoW: Forever. On TBC Classic Anniversary every transmute shares one 20 hour timer, and Prismatic Sphere and Void Sphere share a 48 hour one. On WoW: Forever, Transmute: Arcanite and Transmute: Legionite take 47 hours on the shared transmute timer, while Iron to Gold and Mithril to Truesilver have 1 hour timers of their own.
+- When you craft a recipe with a cooldown, ProfessionBuddy starts its timer straight away, along with every other recipe you know on the same shared timer. On TBC Classic Anniversary, for example, one transmute starts the timer on all your transmutes. This works whether you craft from ProfessionBuddy's window or the game's own.
+- The profession window shows which cooldown crafts are ready. In the detail panel, a recipe with a cooldown that is not running says Cooldown ready in green under Can make. While a recipe is on cooldown, its Can make count is red, because you have the materials but not the time, and a pocket watch shows after its counts in the recipe list. For an alt or a friend, these show the cooldown as of their last update.
+- WoW: Forever: you can pick the item an enchant goes on before you craft, as in the game's own enchanting window. For an enchant, a slot shows at the right of the craft bar. Click it and choose one of your worn items or an item in your bags, and each press of Craft puts the enchant on that item. Right-click the slot to clear it. The item stays picked when you switch recipes, and shows on every enchant that can go on it. On an enchant that can't go on it, the slot greys the item, gives it a red border, and says it can't take this enchant. If the item leaves your bags and gear, ProfessionBuddy clears the slot and says so in chat. When the enchant would replace one already on the item, the game asks first. After you answer Yes once, ProfessionBuddy answers Yes for you on later crafts onto the same item and says in chat what it replaced. With no item picked, Craft puts the enchant on your cursor as before. rokartm asked for it on CurseForge.
+- WoW: Forever: ProfessionBuddy records where recipe patterns drop. When a loot window holds a recipe item, it notes the mob it came from, by name where the game gives one, and the zone. Loot from a chest, or from a mob the game does not name, is noted by zone. Chat says so the first time for each pattern and source, and looting the same corpse again counts once. The recipe's Source line then shows Drop with up to 3 mobs and then how many more, in place of Undetermined, on known recipes too. Hovering it lists every mob and zone with how many times it dropped. In a group that rolls on loot, a pattern rolled on is recorded when the roll ends, for each player with ProfessionBuddy who could roll on it, under the boss the game's loot history names for it, else the zone. Type /pb drops for a copy box of everything you recorded, to paste into a comment on CurseForge or a GitHub issue so drops can go into ProfessionBuddy's data for everyone. Drops are not shared with friends yet.
+- WoW: Forever recipe data is from game build 1.60.1.71139. It adds the Leatherworking recipe Centaur Hoofwarmers, taught by Pattern: Centaur Hoofwarmers, and six clam recipes, such as Clam Chowder, move from Everyday Meals to Stamina Food in Cooking. Gathering, vendor and trainer data come from VMaNGOS 6a1409d, with nothing else changed.
+
+**Fixes**
+
+- TBC Classic Anniversary: opening Enchanting cleared the cooldown on Prismatic Sphere and Void Sphere, so ProfessionBuddy never showed when they would be ready. It now reads each sphere's cooldown from the Enchanting window, as the game's own window does.
+- With a cooldown line under it, Can make moved right to the middle of that line. Every line under Can make now starts at the left edge.
+
 ## 2.2.3 - 2026-11-24
 
 A Craftsman's Writ you already turned in today shows as done, Can make can leave out what a vendor sells, the craft bar estimates how long a batch takes, and a Fishing Rack's tooltip no longer runs away.

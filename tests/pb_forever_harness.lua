@@ -457,9 +457,10 @@ for prof, recipes in pairs(RDB.data) do
     end
 end
 -- 2354 at the launch build 1.60.1.70790 (Enchant Boots - Speed, and Gray
--- Leather Boots as its own recipe); 13 and 2347 without Comprehension (the
--- mage's spellbook skill, 7 entries), which has no profession window
-EXPECT(nProf == 13 and nRec == 2347, "expected 13 professions / 2347 recipes, got " .. nProf .. " / " .. nRec)
+-- Leather Boots as its own recipe); 13 and 2348 without Comprehension (the
+-- mage's spellbook skill, 7 entries), which has no profession window;
+-- 2348 from build 1.60.1.71139 (Centaur Hoofwarmers)
+EXPECT(nProf == 13 and nRec == 2348, "expected 13 professions / 2348 recipes, got " .. nProf .. " / " .. nRec)
 -- Tanning and Gardening open the Skinning and Herbalism windows; they are
 -- not recipes (the game does not list them)
 EXPECT(RDB.data.Skinning.Tanning == nil and RDB.data.Herbalism.Gardening == nil, "a profession window spell baked as a recipe")
@@ -4129,7 +4130,7 @@ do
     m:Hide()
     UnitInParty, UnitInRaid = keepUIP, keepUIR
     local csrc = assert(io.open(PB_BASE .. "/Core.lua")):read("*a")
-    EXPECT(csrc:find('title:SetText("ProfessionBuddy Bug Report")', 1, true)
+    EXPECT(csrc:find('self:ShowCopyBox("ProfessionBuddy Bug Report",', 1, true)
            and csrc:find('"== ProfessionBuddy Bug Report =="', 1, true), "bug report window title and text differ")
     local osrc = assert(io.open(PB_BASE .. "/UI/OrdersPanel.lua")):read("*a")
     EXPECT(osrc:find('split     = "Split or discuss"', 1, true), "order details do not say Split or discuss")
@@ -4383,7 +4384,8 @@ do
     rawset(menu, "SetScale", function(self, v) rawset(self, "_scale", v) end)
     UI:MatchScale(menu, anchor)
     EXPECT(rawget(menu, "_scale") == 1.3, "a menu does not take its window's size")
-    for file, n in pairs({ ["UI/TradeSkillFrame.lua"] = 1, ["UI/GuildPanel.lua"] = 1, ["UI/OrdersPanel.lua"] = 1,
+    -- TradeSkillFrame: Share, and the enchant target menu (2.2.4)
+    for file, n in pairs({ ["UI/TradeSkillFrame.lua"] = 2, ["UI/GuildPanel.lua"] = 1, ["UI/OrdersPanel.lua"] = 1,
                            ["UI/FriendsPanel.lua"] = 1, ["UI/MailHelper.lua"] = 1 }) do
         local fsrc = assert(io.open(PB_BASE .. "/" .. file)):read("*a")
         local _, c = fsrc:gsub("UI:MatchScale%(m, ", "")
@@ -8907,23 +8909,16 @@ local function F120()
     rawset(sc, "GetLeft", function() return 0 end)
     rawset(sc, "GetWidth", function() return 400 end)
     draw()
-    local just
-    rawset(line, "SetJustifyH", function(_, j) just = j end)
-    rawset(line, "GetJustifyH", function() return "CENTER" end)
-    TSF._canMakeJustify = nil   -- read again from the stub
-    draw()
-    EXPECT(can() == "|cff00ff00Can make: 5|r\n|cffa0a0a0(vendor items skipped)|r" and just == "LEFT", "too long: " .. can() .. " " .. tostring(just))
+    -- the wrapped note starts at the left edge: the whole line is left
+    -- aligned from its creation (2.2.4 CD-B)
+    EXPECT(can() == "|cff00ff00Can make: 5|r\n|cffa0a0a0(vendor items skipped)|r" and line:GetJustifyH() == "LEFT",
+           "too long: " .. can() .. " " .. tostring(line:GetJustifyH()))
     rawset(line, "GetUnboundedStringWidth", function() return 300 end)
     draw()
-    EXPECT(can() == "|cff00ff00Can make: 5|r|cffa0a0a0 (vendor items skipped)|r" and just == "CENTER", "fits again: " .. can() .. " " .. tostring(just))
-    -- a recipe of another kind next: the line's own setting back
-    rawset(line, "GetUnboundedStringWidth", function() return 380 end)
-    draw()
+    EXPECT(can() == "|cff00ff00Can make: 5|r|cffa0a0a0 (vendor items skipped)|r", "fits again: " .. can())
     TSF:ClearDetailPanel()
-    EXPECT(just == "CENTER", "the left edge stayed after the panel cleared: " .. tostring(just))
+    EXPECT(line:GetJustifyH() == "LEFT", "the left edge went after the panel cleared: " .. tostring(line:GetJustifyH()))
     rawset(line, "GetUnboundedStringWidth", nil); rawset(line, "GetLeft", nil)
-    rawset(line, "SetJustifyH", nil); rawset(line, "GetJustifyH", nil)
-    TSF._canMakeJustify = nil
     rawset(sc, "GetLeft", nil); rawset(sc, "GetWidth", nil)
     -- the game's count stays: Craft stays off, the box's limit is the game's
     -- (Settings may still be up from an earlier test: the craft bar hides under it)
@@ -9265,4 +9260,732 @@ end
 F123()
 print("  PASS F123 2.2.3: Est. under the quantity box: the box's crafts at the batch bar's rate in its format (8s, 1m 30s); shown before crafting with the batch bar setting on; hidden only while the batch bar is on screen; counts down a craft at a time with the bar off; none for an unknown recipe, an empty box or no box")
 
-print("ALL FOREVER TESTS PASS (123)")
+-- F124 2.2.4 CD-A (m4ru 11-24): the baked cooldown table, Forever's own
+-- (Data/Forever/Cooldowns.lua, tools/cooldown_db.py): every entry is a
+-- recipe PB knows, with seconds and, for a shared timer, a category that
+-- has a name. Anchors from the game's spell tables.
+do
+    local PB = ProfBuddy
+    local C, G = PB.Cooldowns, PB.CooldownGroups
+    EXPECT(type(C) == "table" and type(G) == "table", "no Forever cooldown table")
+    for _, toc in ipairs({ "ProfessionBuddy_Forever.toc", "ProfessionBuddy_Mainline.toc" }) do
+        local src = assert(io.open(PB_BASE .. "/" .. toc)):read("*a")
+        EXPECT(src:find("\nData/Forever/Cooldowns.lua", 1, true) and not src:find("\nData/Cooldowns.lua", 1, true),
+               toc .. ": Forever cooldown table")
+    end
+    local n = 0
+    for sid, e in pairs(C) do
+        n = n + 1
+        EXPECT(PB.RecipeDB:GetRecipeBySpell(sid), "cooldown for spell " .. sid .. ", not a recipe")
+        EXPECT(type(e[1]) == "number" and e[1] > 0 and (e[2] == nil or G[e[2]]),
+               "cooldown entry for spell " .. sid)
+    end
+    EXPECT(n == 15, "Forever cooldown recipes: " .. n)
+    -- Legionite and Arcanite 47h shared, Iron to Gold 1h own, Mooncloth 95h own
+    EXPECT(C[1317279][1] == 169200 and C[1317279][2] == 310 and C[17187][2] == 310
+           and C[11479][1] == 3600 and C[11479][2] == nil and C[18560][1] == 342000
+           and G[310] == "Transmute - Alchemy", "Forever cooldown anchors")
+    EXPECT(C[2881] == nil, "Light Leather has no cooldown")
+end
+print("  PASS F124 2.2.4 CD-A: Forever's baked cooldown table loads from both Forever tocs; 15 recipes, each a known recipe with seconds and a named shared timer or none (Legionite 47h shared, Iron to Gold 1h own, Mooncloth 95h)")
+
+-- F125 2.2.4 CD-D (m4ru 11-24/25): a cooldown craft's cast success starts
+-- the timer for it and every recipe the character knows on the same shared
+-- timer, at the cast recipe's length; its own-timer recipes and other
+-- characters are untouched. Any window counts (no craft tracked here).
+do
+    local PB = ProfBuddy
+    local DS, SC, TSF = PB.DataStore, PB.Scanner, PB.TradeSkillFrame
+    local me = DS:GetCharacter()
+    local keepAlch = me.professions.Alchemy
+    me.professions.Alchemy = { skillLevel = 300, maxSkill = 300, recipes = {
+        ["Transmute: Arcanite"]       = { spellID = 17187 },
+        ["Transmute: Air to Fire"]    = { spellID = 17559 },
+        ["Transmute: Elemental Fire"] = { spellID = 25146 },
+        ["Transmute: Iron to Gold"]   = { spellID = 11479 },
+        ["Elixir of Lion's Strength"] = { spellID = 2329 },
+    } }
+    local A = me.professions.Alchemy.recipes
+    local function ready(n) return A[n].cooldownReadyAt end
+    local refreshed, listed = 0, 0
+    local keepRefresh, keepFrame, keepList = TSF.RefreshDetailPanel, TSF.frame, TSF.UpdateListRows
+    TSF.RefreshDetailPanel = function() refreshed = refreshed + 1 end
+    TSF.UpdateListRows = function() listed = listed + 1 end
+    TSF.frame = { IsShown = function() return true end }
+
+    -- not the player, or not a cooldown recipe: nothing
+    FIRE("UNIT_SPELLCAST_SUCCEEDED", "party1", "Cast-1", 17187)
+    FIRE("UNIT_SPELLCAST_SUCCEEDED", "player", "Cast-2", 2329)
+    FIRE("UNIT_SPELLCAST_SUCCEEDED", "player", "Cast-3", 2881)
+    EXPECT(not ready("Transmute: Arcanite") and not ready("Elixir of Lion's Strength")
+           and refreshed == 0, "CD-D: a cast that is not a cooldown craft set a time")
+
+    -- Arcanite: 47h on all three shared transmutes, Iron to Gold (own) not
+    local t = time()
+    FIRE("UNIT_SPELLCAST_SUCCEEDED", "player", "Cast-4", 17187)
+    for _, n in ipairs({ "Transmute: Arcanite", "Transmute: Air to Fire", "Transmute: Elemental Fire" }) do
+        EXPECT(ready(n) and ready(n) >= t + 169200 and ready(n) <= time() + 169200,
+               "CD-D: " .. n .. " ready time " .. tostring(ready(n)))
+    end
+    EXPECT(not ready("Transmute: Iron to Gold") and not ready("Elixir of Lion's Strength"),
+           "CD-D: an own-timer recipe was set by a shared-timer cast")
+    EXPECT(refreshed == 1, "CD-D: detail panel refreshed " .. refreshed)
+    EXPECT(listed == 1, "CD-D: list redrawn " .. listed .. " times (CD-B's pocket watches)")
+
+    -- Iron to Gold: 1h on itself only
+    local arc = ready("Transmute: Arcanite")
+    FIRE("UNIT_SPELLCAST_SUCCEEDED", "player", "Cast-5", 11479)
+    EXPECT(ready("Transmute: Iron to Gold") and ready("Transmute: Iron to Gold") <= time() + 3600
+           and ready("Transmute: Iron to Gold") >= t + 3600 and ready("Transmute: Arcanite") == arc,
+           "CD-D: Iron to Gold set only itself")
+
+    -- it returns how many recipes it set
+    EXPECT(SC:OnCooldownCast(17559) == 3, "CD-D: recipes set by Air to Fire")
+
+    -- another character's Alchemy is never touched; a closed window is not refreshed
+    TSF.frame = { IsShown = function() return false end }
+    local other = { professions = { Alchemy = { recipes = { ["Transmute: Arcanite"] = { spellID = 17187 } } } } }
+    PB.db.characters["Testalt-TestRealm"] = other
+    refreshed, listed = 0, 0
+    FIRE("UNIT_SPELLCAST_SUCCEEDED", "player", "Cast-6", 17187)
+    EXPECT(other.professions.Alchemy.recipes["Transmute: Arcanite"].cooldownReadyAt == nil,
+           "CD-D: another character's recipe was set")
+    EXPECT(refreshed == 0 and listed == 0, "CD-D: refreshed a hidden window")
+    PB.db.characters["Testalt-TestRealm"] = nil
+
+    TSF.RefreshDetailPanel, TSF.frame, TSF.UpdateListRows = keepRefresh, keepFrame, keepList
+    me.professions.Alchemy = keepAlch
+end
+print("  PASS F125 2.2.4 CD-D: a cooldown craft's cast success sets the ready time on it and every known recipe on its shared timer at the cast's length (Arcanite: 3 transmutes 47h, Iron to Gold untouched; Iron to Gold: itself 1h); other casts, other units and other characters untouched; the open list and detail panel refresh")
+
+-- F126 2.2.4 CD-B (m4ru 11-25): a cooldown craft off cooldown says
+-- "Cooldown ready" in green under Can make; on cooldown its Can make is red
+-- (reagents yes, time no) and the list row ends with a pocket watch; the
+-- Can make lines start at the left edge. Its own function: the main
+-- chunk is at Lua's 200-local limit.
+;(function()
+    local PB = ProfBuddy
+    if not (TSF.frame and TSF.frame:IsShown()) then C_TradeSkillUI.OpenTradeSkill(165); TS_LIST_READY(); FLUSH() end
+    local TSF, DS = PB.TradeSkillFrame, PB.DataStore
+    local st = TSF.state
+    local keepOff, keepView, keepSel, keepLinked = st.scrollOffset, st._viewCharKey, st.selected, st._isLinkedView
+    st._viewCharKey, st._isLinkedView = nil, nil
+    EXPECT(PB.Cooldowns[17187] and not PB.Cooldowns[3753], "Arcanite is not a cooldown recipe, or PB Test Belt's spell is")
+    local prof = DS:GetProfession(PB:PlayerKey(), st.profName)
+    EXPECT(prof and prof.recipes, "no saved " .. tostring(st.profName))
+    -- a cooldown craft and a plain one, no reagents (no bank count)
+    local cdRec = { name = "Transmute: Arcanite", isKnown = true, numAvail = 0, itemID = 12360, spellID = 17187, reagents = {} }
+    local plain = { name = "PB Test Belt", isKnown = true, numAvail = 0, itemID = 4239, spellID = 3753, reagents = {} }
+    local saved = { [cdRec.name] = { spellID = 17187 }, [plain.name] = { spellID = 3753 } }
+    for n, r in pairs(saved) do prof.recipes[n] = r end
+    table.insert(st.recipes, 1, cdRec)
+    st.scrollOffset = 0
+    local row = TSF.listRows[1]
+    local WATCH = "|TInterface\\Icons\\INV_Misc_PocketWatch_01:14:14|t"
+    local function show(rec) st.recipes[1], st.selected = rec, rec.name; TSF:UpdateListRows(); TSF:RefreshDetailPanel() end
+    local function list() return row.rightText:GetText() or "" end
+    local function can() return TSF.detCanMake:GetText() or "" end
+    local READY = "\n|cff00ff00Cooldown ready|r"
+
+    -- ready, no reagents: the timer line only, no watch
+    show(cdRec)
+    EXPECT(can() == "|cffff4444Can make: 0 (missing reagents)|r" .. READY, "ready, none: " .. can())
+    EXPECT(not list():find(WATCH, 1, true), "ready: a watch in the list " .. list())
+    -- ready, reagents for 3: green count, the ready line under it
+    cdRec.numAvail = 3
+    show(cdRec)
+    EXPECT(can():find("^|cff00ff00Can make: 3") and can():sub(-#READY) == READY, "ready, 3: " .. can())
+    -- on cooldown: red count, the orange line, no ready line, the watch
+    saved[cdRec.name].cooldownReadyAt = time() + 5 * 3600
+    show(cdRec)
+    EXPECT(can():find("^|cffff4444Can make: 3") and can():find("\n|cffff8800On cooldown: ready in 5h 0m|r", 1, true)
+           and not can():find("Cooldown ready", 1, true), "on cooldown, 3: " .. can())
+    EXPECT(list():sub(-#WATCH - 1) == " " .. WATCH, "on cooldown: no watch at the end of the list row " .. list())
+    EXPECT(TSF.detCanMake:GetJustifyH() == "LEFT", "Can make is not left aligned")
+    -- the counts and watch end 8 px in on Classic (4 px off its scroll bar)
+    local rp, gap = rawget(row.rightText, "_lastPoint"), ProfBuddy.Theme:IsClassic() and -8 or -4
+    EXPECT(rp and rp[1] == "RIGHT" and rp[2] == gap and rp[3] == 0,
+           "list counts not " .. gap .. " px in: " .. tostring(rp and rp[2]))
+    -- on cooldown, none made: as before, plus the watch
+    cdRec.numAvail = 0
+    show(cdRec)
+    EXPECT(can() == "|cffff4444Can make: 0|r\n|cffff8800On cooldown: ready in 5h 0m|r", "on cooldown, 0: " .. can())
+    EXPECT(list() == " " .. WATCH or list():sub(-#WATCH - 1) == " " .. WATCH, "on cooldown, 0: " .. list())
+    -- the time passed: ready again, no watch
+    saved[cdRec.name].cooldownReadyAt = time() - 10
+    show(cdRec)
+    EXPECT(can():sub(-#READY) == READY and not list():find(WATCH, 1, true), "expired: " .. can() .. " / " .. list())
+    -- a linked list: no ready line
+    st._isLinkedView = true
+    show(cdRec)
+    EXPECT(not can():find("Cooldown ready", 1, true), "linked: " .. can())
+    st._isLinkedView = nil
+    -- not a cooldown craft: never "Cooldown ready"; a cooldown the game
+    -- reports on it still shows, with the watch, and the count turns red
+    plain.numAvail = 2
+    show(plain)
+    EXPECT(can() == "|cff00ff00Can make: 2 (2)|r" or can() == "|cff00ff00Can make: 2|r", "plain: " .. can())
+    EXPECT(not list():find(WATCH, 1, true), "plain: " .. list())
+    saved[plain.name].cooldownReadyAt = time() + 600
+    show(plain)
+    EXPECT(can():find("^|cffff4444Can make: 2") and can():find("On cooldown", 1, true)
+           and not can():find("Cooldown ready", 1, true) and list():find(WATCH, 1, true), "plain on cooldown: " .. can() .. " / " .. list())
+    saved[plain.name].cooldownReadyAt = time() - 10
+    show(plain)
+    EXPECT(not can():find("ooldown", 1, true) and not list():find(WATCH, 1, true), "plain expired: " .. can() .. " / " .. list())
+
+    table.remove(st.recipes, 1)
+    for n in pairs(saved) do prof.recipes[n] = nil end
+    st.scrollOffset, st._viewCharKey, st.selected, st._isLinkedView = keepOff, keepView, keepSel, keepLinked
+    TSF:UpdateListRows(); TSF:RefreshDetailPanel()
+end)()
+print("  PASS F126 2.2.4 CD-B: a cooldown craft off cooldown shows Cooldown ready in green under Can make (with or without reagents, and once its time has passed; not in a linked list); on cooldown its Can make is red, the orange line shows, and its list row ends with a pocket watch; a recipe that is no cooldown craft never says Cooldown ready but shows a cooldown the game reports; Can make is left aligned")
+
+-- F127 2.2.4 enchant target (rokartm's CurseForge request, m4ru 11-26):
+-- a slot where Craft 1 to Craft 20 sit picks a bag or worn item, and Craft
+-- enchants it with CraftEnchant. The target stays across recipes, goes
+-- when it leaves bags and gear, and the "replace this enchant?" prompt is
+-- the player's once per target; then PB answers Yes itself, only to the
+-- one prompt after its own Craft.
+;(function()
+    local st = TSF.state
+    C_TradeSkillUI.OpenTradeSkill(333)
+    TS_LIST_READY()
+    FLUSH()
+    EXPECT(st.profName == "Enchanting", "Enchanting did not open")
+    local slot, label = TSF.enchantSlot, TSF.enchantLabel
+    EXPECT(slot and label, "no enchant target slot on Forever")
+    rawset(slot.icon, "SetTexture", function(t, v) rawset(t, "_tex", v) end)
+    rawset(slot.icon, "SetDesaturated", function(t, v) rawset(t, "_desat", v and true or false) end)
+    local BAD, OK = ProfBuddy.Theme:Style().border.enchantTargetBad, ProfBuddy.Theme:Style().border.input
+    rawset(slot, "SetBackdropBorderColor", function(t, r) rawset(t, "_edge", r) end)
+    local hides = 0
+    local keepHide = rawget(_G, "StaticPopup_Hide")
+    StaticPopup_Hide = function(which) if which == "REPLACE_TRADESKILL_ENCHANT" then hides = hides + 1 end end
+    local BAG = "|cff1eff00|Hitem:2000::::::::|h[Green Bracers]|h|r"
+    local WORN = "|cffffffff|Hitem:2001::::::::|h[Worn Bracers]|h|r"
+    ITEM_GUIDS["G-bag"] = { link = BAG, icon = 111 }
+    ITEM_GUIDS["G-worn"] = { link = WORN, icon = 222, worn = true }
+    ENCHANT_ITEMS[7457] = { "G-bag", "G-worn" }
+    -- the game's prompt, as Mainline/GameDialogDefs.lua defines it
+    StaticPopupDialogs.REPLACE_TRADESKILL_ENCHANT = { OnAccept = function() C_Item.ReplaceTradeskillEnchant() end }
+    local function YES() StaticPopupDialogs.REPLACE_TRADESKILL_ENCHANT.OnAccept() end
+    TSF:SetEnchantTarget(nil)
+    st.selected = "Enchant Bracer - Minor Stamina"; TSF:UpdateCraftBar()
+    EXPECT(slot:IsShown() and label:IsShown() and label:GetText():find("No target picked", 1, true),
+           "no empty slot: " .. tostring(label:GetText()))
+    EXPECT(TSF.craftBtns[1]:IsShown() and not TSF.craftBtns[2]:IsShown() and not TSF.craftBtns[6]:IsShown()
+           and not TSF.qtyBox:IsShown(), "the enchant bar is not Craft and the slot only")
+    -- no target: the enchant goes on the cursor, as before
+    TS_CALLS = {}
+    TSF:DoCraft()
+    EXPECT(called("CraftRecipe:7457x1") and #TS_CALLS == 1, "no target did not cast as before: " .. table.concat(TS_CALLS, ", "))
+    TSF:StopCraftTracking()
+
+    -- the menu: worn first, then bags; a pick sets the target
+    slot:GetScript("OnClick")(slot, "LeftButton")
+    local m = TSF._targetMenu
+    EXPECT(m and m:IsShown() and m.buttons[1].text:GetText() == WORN .. " |cff9d9d9d(equipped)|r"
+           and m.buttons[2].text:GetText() == BAG, "menu rows wrong: " .. tostring(m and m.buttons[1].text:GetText()))
+    m.buttons[2]:GetScript("OnClick")(m.buttons[2])
+    EXPECT(not m:IsShown() and TSF.enchantTarget and TSF.enchantTarget.guid == "G-bag", "the pick did not set the target")
+    EXPECT(label:GetText() == BAG .. "\n(bags)" and rawget(slot.icon, "_tex") == 111 and not rawget(slot.icon, "_desat") and rawget(slot, "_edge") == OK[1], "slot shows " .. tostring(label:GetText()))
+
+    -- a Yes to a prompt PB's Craft did not raise approves nothing
+    C_Item.ReplaceTradeskillEnchant()
+    EXPECT(not TSF._replaceOK, "a Yes to someone else's prompt approved the target")
+    -- Craft enchants it: one CraftEnchant on that item, tracked
+    TS_CALLS = {}
+    TSF:DoCraft()
+    EXPECT(#TS_CALLS == 1 and called("CraftEnchant:7457x1:G-bag") and TSF._craftingActive,
+           "Craft did not enchant the target: " .. table.concat(TS_CALLS, ", "))
+    TSF:StopCraftTracking()
+
+    -- the first prompt is the player's: PB answers nothing
+    TS_CALLS = {}
+    FIRE("REPLACE_TRADESKILL_ENCHANT", "Minor Health", "Minor Stamina")
+    FLUSH()
+    EXPECT(#TS_CALLS == 0 and hides == 0 and TSF._askGuid == "G-bag" and not TSF._replaceOK, "PB answered the first prompt")
+    -- the player's Yes in the game's prompt covers this target from now on
+    YES()
+    EXPECT(TSF._replaceOK == "G-bag" and not TSF._askGuid, "the player's Yes was not kept")
+    -- next Craft: PB answers Yes itself, hides the prompt, says what it replaced
+    TS_CALLS = {}
+    TSF:DoCraft()
+    FIRE("REPLACE_TRADESKILL_ENCHANT", "Minor Health", "Minor Stamina")
+    FLUSH()
+    EXPECT(called("ReplaceTradeskillEnchant") and hides == 2, "PB did not answer: " .. table.concat(TS_CALLS, ", ") .. " hides " .. hides)
+    EXPECT(PRINTED("Replaced Minor Health with Minor Stamina on " .. BAG .. "."), "no Replaced line")
+    EXPECT(TSF._replaceOK == "G-bag", "PB's own Yes lost the approval")
+    TSF:StopCraftTracking()
+    -- the cap: one prompt per Craft; a prompt with no Craft before it, or
+    -- one after the window, is never answered
+    TS_CALLS = {}
+    FIRE("REPLACE_TRADESKILL_ENCHANT", "Minor Health", "Minor Stamina")
+    EXPECT(not called("ReplaceTradeskillEnchant"), "PB answered a prompt it did not cause")
+    TSF:DoCraft()
+    local keepTime = GetTime
+    GetTime = function() return keepTime() + 6 end
+    TS_CALLS = {}
+    FIRE("REPLACE_TRADESKILL_ENCHANT", "Minor Health", "Minor Stamina")
+    GetTime = keepTime
+    EXPECT(not called("ReplaceTradeskillEnchant"), "PB answered a prompt after its window")
+    TSF:StopCraftTracking()
+
+    -- the target stays across recipes: hidden on the wand, back on the enchant
+    st.selected = "Lesser Magic Wand"; TSF:UpdateCraftBar()
+    EXPECT(not slot:IsShown() and TSF.craftBtns[2]:IsShown() and TSF.enchantTarget, "the wand shows the slot or lost the target")
+    ENCHANT_ITEMS[14293] = { "G-bag" }
+    TS_CALLS = {}
+    TSF:DoCraftImmediate(2)
+    ENCHANT_ITEMS[14293] = nil
+    EXPECT(called("CraftRecipe:14293x2") and not called("CraftEnchant"), "the wand went to the enchant target: " .. table.concat(TS_CALLS, ", "))
+    TSF:StopCraftTracking()
+    st.selected = "Enchant Bracer - Minor Stamina"; TSF:UpdateCraftBar()
+    EXPECT(slot:IsShown() and label:GetText() == BAG .. "\n(bags)", "the target did not stay")
+    -- an enchant that cannot take it: says so, greys it, Craft uses the cursor
+    ENCHANT_ITEMS[7457] = { "G-worn" }
+    TSF:UpdateCraftBar()
+    EXPECT(label:GetText() == BAG .. "\n|cffff2020can't take this enchant|r" and rawget(slot.icon, "_desat") and rawget(slot, "_edge") == BAD[1], "unfit target shows " .. tostring(label:GetText()))
+    TS_CALLS = {}
+    TSF:DoCraft()
+    EXPECT(called("CraftRecipe:7457x1") and not called("CraftEnchant"), "an unfit target was enchanted")
+    TSF:StopCraftTracking()
+    ENCHANT_ITEMS[7457] = { "G-bag", "G-worn" }
+    TSF:UpdateCraftBar()
+    EXPECT(rawget(slot, "_edge") == OK[1] and not rawget(slot.icon, "_desat"), "the red border stayed on a fitting target")
+
+    -- a new target needs its own Yes
+    TSF:SetEnchantTarget("G-worn")
+    EXPECT(not TSF._replaceOK and label:GetText() == WORN .. "\n(equipped)", "a new target kept the old Yes")
+    -- right-click clears
+    slot:GetScript("OnClick")(slot, "RightButton")
+    EXPECT(not TSF.enchantTarget and label:GetText():find("No target picked", 1, true) and rawget(slot, "_edge") == OK[1], "right-click did not clear, or left the slot red")
+
+    -- gone from bags and gear: cleared at the bag event, and before a Craft
+    TSF:SetEnchantTarget("G-bag")
+    ITEM_GUIDS["G-bag"] = nil
+    FIRE("BAG_UPDATE_DELAYED")
+    EXPECT(not TSF.enchantTarget and PRINTED(BAG .. " is no longer in your bags or gear, so the enchant target is cleared."),
+           "a gone target stayed")
+    ITEM_GUIDS["G-bag"] = { link = BAG, icon = 111 }
+    TSF:SetEnchantTarget("G-bag")
+    ITEM_GUIDS["G-bag"] = nil
+    TS_CALLS = {}
+    TSF:DoCraft()
+    EXPECT(#TS_CALLS == 0 and not TSF.enchantTarget, "Craft cast onto a gone target: " .. table.concat(TS_CALLS, ", "))
+    -- equipping it from the bags keeps it (same GUID) and says (equipped)
+    ITEM_GUIDS["G-bag"] = { link = BAG, icon = 111 }
+    TSF:SetEnchantTarget("G-bag")
+    ITEM_GUIDS["G-bag"].worn = true
+    FIRE("PLAYER_EQUIPMENT_CHANGED", 9, true)
+    EXPECT(TSF.enchantTarget and TSF.enchantTarget.guid == "G-bag" and label:GetText() == BAG .. "\n(equipped)",
+           "equipping the target: " .. tostring(label:GetText()))
+
+    -- nothing can take it: the menu says so
+    ENCHANT_ITEMS[7457] = {}
+    TSF:ShowEnchantTargetMenu(slot)
+    EXPECT(m.buttons[1].text:GetText():find("Nothing in your bags or gear can take this enchant", 1, true)
+           and not m.buttons[2]:IsShown(), "empty menu wrong")
+    m:Hide()
+
+    TSF:SetEnchantTarget(nil)
+    ENCHANT_ITEMS, ITEM_GUIDS = {}, {}
+    StaticPopup_Hide = keepHide
+    C_TradeSkillUI.OpenTradeSkill(165)
+    TS_LIST_READY()
+    FLUSH()
+end)()
+print("  PASS F127 2.2.4 enchant target: a slot where Craft 1 to Craft 20 sit; the menu lists worn items then bags; Craft enchants the pick with CraftEnchant, or uses the cursor with none or an unfit pick; an unfit pick is greyed with a red border, an empty or fitting slot keeps the plain one; the target stays across recipes, is cleared with a chat line when it leaves bags and gear (at the bag event and before a Craft), says (equipped) once worn, and right-click clears it; a Yes to a prompt PB did not raise approves nothing; the replace prompt is the player's once per target, then PB answers Yes itself only to the one prompt after its own Craft, within 5 s, and says what it replaced")
+
+-- F128: SRC-A, recipe drops. Any loot window with a recipe item records
+-- the mob it came from (by NPC ID, named by the game's tooltip, else the
+-- target or mouseover, else no name) or, with no mob, the zone. One chat
+-- line per new item and source; the same corpse looted again counts once.
+-- The Source line shows up to 3 then "and N more"; drops are not shared yet.
+;(function()
+    local KN = ProfBuddy.Knowledge
+    local names = { "GetNumLootItems", "GetLootSlotLink", "GetLootSlotInfo", "GetLootSourceInfo",
+                    "C_TooltipInfo", "UnitGUID", "UnitName", "GetRealZoneText", "GetSubZoneText",
+                    "issecretvalue", "type" }
+    local real = {}
+    for _, k in ipairs(names) do real[k] = rawget(_G, k) end
+    local ITEM = 252772
+    local rid = KN:TeachIndex()[ITEM] and KN:TeachIndex()[ITEM][1]
+    EXPECT(rid == 1255135, "pattern 252772 does not teach Trapper's Leather Armor: " .. tostring(rid))
+    local keep = ProfBuddyDB.knowledge and ProfBuddyDB.knowledge[rid]
+    ProfBuddyDB.knowledge = ProfBuddyDB.knowledge or {}
+    ProfBuddyDB.knowledge[rid] = nil
+    KN._lootSeen, KN._lootSeenN = nil, nil
+    KN._skinDone, KN._skinStart = nil, nil
+    local slots, src, tipName, targetGUID, reads = {}, nil, nil, nil, 0
+    local link = "|cffffffff|Hitem:" .. ITEM .. "::::::::|h[Pattern: Trapper's Leather Armor]|h|r"
+    GetNumLootItems = function() return #slots end
+    GetLootSlotLink = function(i) reads = reads + 1; return slots[i] end
+    GetLootSlotInfo = function(i) return 134939, "x", 1, nil, 2 end
+    GetLootSourceInfo = function() return src, 1 end
+    C_TooltipInfo = { GetHyperlink = function(h)
+        if tipName and h == "unit:" .. tostring(src) then return { lines = { { leftText = tipName } } } end
+        return nil
+    end }
+    UnitGUID = function(u) if u == "target" then return targetGUID end return "Player-1-00000001" end
+    UnitName = function(u) if u == "target" then return "Targeted Mob" end return "Me" end
+    GetRealZoneText = function() return "Wailing Caverns" end
+    GetSubZoneText = function() return "" end
+    local function loot(guid, name, items)
+        src, tipName = guid, name
+        slots = items or { link }
+        FIRE("LOOT_OPENED", false, false)
+    end
+    local function said() local n = 0 for _, l in ipairs(PRINTS) do if l:find("Recorded: ", 1, true) then n = n + 1 end end return n end
+    PRINTS = {}
+    local KRESH = "Creature-0-1-2-3-3653-0000AAAA"
+    loot(KRESH, "Kresh")
+    local e = ProfBuddyDB.knowledge[rid]
+    local d = e and e.drops and e.drops[3653]
+    EXPECT(d and d.name == "Kresh" and d.zone == "Wailing Caverns" and d.n == 1 and d.itemID == ITEM,
+           "a drop not recorded under its NPC ID")
+    EXPECT(said() == 1 and PRINTED("Recorded: " .. link .. " drops from Kresh (Wailing Caverns)."),
+           "the chat line: " .. tostring(PRINTS[#PRINTS]))
+    loot(KRESH, "Kresh")
+    EXPECT(d.n == 1 and said() == 1, "the same corpse looted again counted twice or spoke")
+    loot("Creature-0-1-2-3-3653-0000BBBB", nil)
+    EXPECT(d.n == 2 and d.name == "Kresh" and said() == 1, "a second Kresh: n " .. tostring(d.n) .. ", name lost or a second line")
+    -- not a recipe item: nothing recorded
+    loot("Creature-0-1-2-3-9999-0000CCCC", "Rat", { "|cffffffff|Hitem:2934::::::::|h[Ruined Leather Scraps]|h|r" })
+    EXPECT(not e.drops[9999], "a non-recipe item recorded")
+    -- no tooltip name: the target's, when it is that mob
+    targetGUID = "Creature-0-1-2-3-3654-0000DDDD"
+    loot(targetGUID, nil)
+    EXPECT(e.drops[3654] and e.drops[3654].name == "Targeted Mob", "the target's name not used")
+    -- the target is another mob: no name, the zone stands in
+    loot("Creature-0-1-2-3-3655-0000EEEE", nil)
+    EXPECT(e.drops[3655] and e.drops[3655].name == nil, "a wrong unit's name used")
+    EXPECT(PRINTED("drops from Wailing Caverns."), "the zone-only chat line")
+    targetGUID = nil
+    -- a chest (no creature) and a secret source: keyed by zone
+    loot("GameObject-0-1-2-3-12345-0000FFFF", nil)
+    EXPECT(e.drops["z:Wailing Caverns"] and e.drops["z:Wailing Caverns"].n == 1, "a chest not recorded by zone")
+    local SECRET = newproxy(true)
+    getmetatable(SECRET).__index = function() error("secret indexed") end
+    issecretvalue = function(v) return rawequal(v, SECRET) end
+    local realType = type
+    type = function(v) if rawequal(v, SECRET) then return "string" end return realType(v) end
+    local okS = pcall(loot, SECRET, nil)
+    type, issecretvalue = realType, real.issecretvalue
+    EXPECT(okS and not PRINTED("Recipe drop record failed") and e.drops["z:Wailing Caverns"].n == 2,
+           "a secret source not recorded by zone")
+    -- Source line: 3 then "and N more", replacing Undetermined, on known recipes too
+    local m = KN:MergeSources({ { method = "undetermined" } }, rid, "Alliance")
+    local detail = m[1] and m[1].detail or ""
+    -- the unnamed mob and the chest both read "Wailing Caverns": once
+    EXPECT(#m == 1 and m[1].method == "drop" and select(2, detail:gsub("Wailing Caverns,", "")) == 1
+           and detail:find("Kresh (Wailing Caverns)", 1, true) and detail:find("Targeted Mob (Wailing Caverns)", 1, true)
+           and not detail:find("more", 1, true), "the Source line: " .. detail)
+    for i = 1, 3 do
+        loot("Creature-0-1-2-3-" .. (3700 + i) .. "-0000" .. i, "Mob " .. i)
+    end
+    m = KN:MergeSources({ { method = "undetermined" } }, rid, "Alliance")
+    detail = m[1] and m[1].detail or ""
+    EXPECT(detail:find(", and 3 more", 1, true) and select(2, detail:gsub(", ", "")) == 3
+           and not detail:find("Rat", 1, true), "3 then and N more: " .. detail)
+    for i = 1, 3 do ProfBuddyDB.knowledge[rid].drops[3700 + i] = nil end
+    local known = KN:MergeSources({}, rid, "Horde")
+    EXPECT(known[1] and known[1].method == "drop", "a known recipe's Source line lacks the drop")
+    local tip = table.concat(KN:TooltipLines(rid, "Horde") or {}, "\n")
+    EXPECT(tip:find("Drops", 1, true) and tip:find("Kresh - Wailing Caverns", 1, true)
+           and tip:find("x2", 1, true) and tip:find("Targeted Mob", 1, true), "the tooltip: " .. tip)
+    -- drops alone are not shared (no wire change before COMM_REV 13)
+    local prof = { Leatherworking = true }
+    local share = KN:BuildShare(0, prof, 9999, 10, 10, 10, 10)
+    EXPECT(not share.r[rid], "a drops-only record was shared")
+    e.learnLevel = 85
+    share = KN:BuildShare(0, prof, 9999, 10, 10, 10, 10)
+    EXPECT(share.r[rid] and share.r[rid].d == nil and share.r[rid].drops == nil, "drops went on the wire")
+    e.learnLevel = nil
+    -- the hard cap on slots read
+    reads, slots = 0, {}
+    for i = 1, 200 do slots[i] = "|cffffffff|Hitem:2934::::::::|h[x]|h|r" end
+    src = "Creature-0-1-2-3-9998-0000ABCD"
+    FIRE("LOOT_OPENED", false, false)
+    EXPECT(reads > 0 and reads <= 40 + 200, "loot reads: " .. reads)
+    reads = 0
+    EXPECT(KN:NoteLootRecipes() == 0 and reads == 40, "the 40-slot cap: " .. reads)
+    -- /pb drops: the copy box with every source
+    local rep = KN:DropsReport()
+    EXPECT(rep:find("recipe drops (WoW: Forever)", 1, true) and rep:find("Trapper's Leather Armor (Leatherworking, recipe 1255135, item 252772)", 1, true)
+           and rep:find("  Kresh (NPC 3653), Wailing Caverns, x2, ", 1, true)
+           and rep:find("  ? (NPC 3655), Wailing Caverns, x1", 1, true)
+           and rep:find("  no mob named, Wailing Caverns, x2", 1, true), "the report: " .. rep)
+    PRINTS = {}
+    SlashCmdList.PROFBUDDY("drops"); FLUSH()
+    local f = ProfBuddy.bugFrame
+    EXPECT(f and f:IsShown() and f.title:GetText() == "ProfessionBuddy Recipe Drops", "the /pb drops box")
+    f:Hide()
+    SlashCmdList.PROFBUDDY("bug"); FLUSH()
+    EXPECT(f:IsShown() and f.title:GetText() == "ProfessionBuddy Bug Report", "the /pb bug box after /pb drops")
+    f:Hide()
+    for _, k in ipairs(names) do _G[k] = real[k] end
+    ProfBuddyDB.knowledge[rid] = keep
+    KN._lootSeen, KN._lootSeenN = nil, nil
+    -- a fresh account: the report says none yet
+    local all = ProfBuddyDB.knowledge
+    ProfBuddyDB.knowledge = {}
+    EXPECT(KN:DropsReport():find("(none yet:", 1, true), "the empty report")
+    ProfBuddyDB.knowledge = all
+end)()
+print("  PASS F128 SRC-A recipe drops: a recipe item in any loot window is recorded under its mob's NPC ID, named by the game's tooltip, else the target, else no name; a chest or secret source by zone; one chat line per new item and source, the same corpse counted once; the Source line shows 3 then and N more over Undetermined, known recipes too; drops-only records are not shared; 40 loot slots at most; /pb drops shows every source and /pb bug still works")
+
+-- F129: SRC-c, recipe items in loot rolls. A roll on a recipe item waits
+-- for the roll's time, then records the boss the loot history named, else
+-- the zone; a roll on an item your own loot window had is skipped.
+;(function()
+    local KN = ProfBuddy.Knowledge
+    local names = { "GetLootRollItemLink", "C_LootHistory", "GetRealZoneText", "GetSubZoneText",
+                    "GetTime", "GetNumLootItems", "GetLootSlotLink", "GetLootSlotInfo",
+                    "GetLootSourceInfo", "C_TooltipInfo", "issecretvalue" }
+    local real = {}
+    for _, k in ipairs(names) do real[k] = rawget(_G, k) end
+    local keepAfter = C_Timer.After
+    local timers = {}
+    C_Timer.After = function(sec, fn) timers[#timers + 1] = { sec = sec, fn = fn } end
+    local function runTimers()
+        local t = timers
+        timers = {}
+        for _, x in ipairs(t) do x.fn() end
+    end
+    local ITEM = 252772
+    local rid = KN:TeachIndex()[ITEM][1]
+    local keep = ProfBuddyDB.knowledge[rid]
+    ProfBuddyDB.knowledge[rid] = nil
+    KN._rolls, KN._rollsN, KN._lootItemAt, KN._lootSeen, KN._lootSeenN = nil, nil, nil, nil, nil
+    KN._skinDone, KN._skinStart = nil, nil
+    local link = "|cffffffff|Hitem:" .. ITEM .. "::::::::|h[Pattern: Trapper's Leather Armor]|h|r"
+    local junk = "|cffffffff|Hitem:2934::::::::|h[Ruined Leather Scraps]|h|r"
+    local rollLinks, now = {}, 1000
+    GetLootRollItemLink = function(id) return rollLinks[id] end
+    GetTime = function() return now end
+    GetRealZoneText = function() return "Wailing Caverns" end
+    GetSubZoneText = function() return "" end
+    local drops = {}
+    C_LootHistory = {
+        GetSortedInfoForDrop = function(enc, key) return drops[enc .. ":" .. key] end,
+        GetInfoForEncounter = function(enc)
+            if enc == 585 then return { encounterName = "Lord Cobrahn", encounterID = 585 } end
+        end,
+    }
+    local function said() local n = 0 for _, l in ipairs(PRINTS) do if l:find("Recorded: ", 1, true) then n = n + 1 end end return n end
+    PRINTS = {}
+    -- a roll on something else: nothing waits
+    rollLinks[1] = junk
+    FIRE("START_LOOT_ROLL", 1, 60000)
+    EXPECT(#timers == 0 and not (KN._rolls and KN._rolls[1]), "a non-recipe roll waited")
+    -- a boss's pattern: the history names the boss, recorded when the roll ends
+    rollLinks[2] = link
+    FIRE("START_LOOT_ROLL", 2, 60000)
+    EXPECT(#timers == 1 and timers[1].sec == 60, "the roll's wait: " .. tostring(timers[1] and timers[1].sec))
+    EXPECT(not (ProfBuddyDB.knowledge[rid] and ProfBuddyDB.knowledge[rid].drops), "recorded before the roll ended")
+    FIRE("START_LOOT_ROLL", 2, 60000)
+    EXPECT(#timers == 1, "the same roll started twice waited twice")
+    drops["585:1"] = { itemHyperlink = link }
+    FIRE("LOOT_HISTORY_UPDATE_DROP", 585, 1)
+    EXPECT(KN._rolls[2].boss == "Lord Cobrahn", "the loot history's boss not taken")
+    runTimers()
+    local e = ProfBuddyDB.knowledge[rid]
+    local d = e and e.drops and e.drops["e:585"]
+    EXPECT(d and d.name == "Lord Cobrahn" and d.zone == "Wailing Caverns" and d.n == 1 and d.itemID == ITEM,
+           "a boss roll not recorded under its encounter")
+    EXPECT(said() == 1 and PRINTED("Recorded: " .. link .. " drops from Lord Cobrahn (Wailing Caverns)."),
+           "the boss roll's chat line: " .. tostring(PRINTS[#PRINTS]))
+    EXPECT(not KN._rolls[2] and KN._rollsN == 0, "a finished roll still waits")
+    -- trash: no history, the zone
+    now = 2000
+    rollLinks[3] = link
+    FIRE("START_LOOT_ROLL", 3, 60000)
+    runTimers()
+    EXPECT(e.drops["z:Wailing Caverns"] and e.drops["z:Wailing Caverns"].n == 1 and said() == 2
+           and PRINTED("drops from Wailing Caverns."), "a trash roll not recorded by zone")
+    -- a history entry for another boss or item names nothing
+    rollLinks[4] = link
+    FIRE("START_LOOT_ROLL", 4, 60000)
+    drops["586:1"] = { itemHyperlink = link }
+    drops["585:2"] = { itemHyperlink = junk }
+    FIRE("LOOT_HISTORY_UPDATE_DROP", 586, 1)
+    FIRE("LOOT_HISTORY_UPDATE_DROP", 585, 2)
+    EXPECT(KN._rolls[4].encounterID == nil, "an unnamed encounter or another item named the roll")
+    runTimers()
+    EXPECT(e.drops["z:Wailing Caverns"].n == 2 and not e.drops["e:586"], "the unnamed roll")
+    -- your own loot window had it, before the roll or after: skipped
+    local slots = { link }
+    GetNumLootItems = function() return #slots end
+    GetLootSlotLink = function(i) return slots[i] end
+    GetLootSlotInfo = function() return 134939, "x", 1, nil, 2 end
+    GetLootSourceInfo = function() return "Creature-0-1-2-3-3653-0000AAAA", 1 end
+    C_TooltipInfo = { GetHyperlink = function() return { lines = { { leftText = "Kresh" } } } end }
+    now = 3000
+    FIRE("LOOT_OPENED", false, false)
+    now = 3002
+    rollLinks[5] = link
+    FIRE("START_LOOT_ROLL", 5, 60000)
+    now = 3005
+    rollLinks[6] = link
+    FIRE("START_LOOT_ROLL", 6, 60000)
+    GetLootSourceInfo = function() return "Creature-0-1-2-3-3653-0000BBBB", 1 end
+    now = 3006
+    FIRE("LOOT_OPENED", false, false)
+    local before = said()
+    runTimers()
+    EXPECT(said() == before and e.drops["z:Wailing Caverns"].n == 2 and e.drops[3653].n == 2,
+           "a roll on your own loot window's item recorded again")
+    -- a loot window long before the roll does not count
+    now = 4000
+    rollLinks[7] = link
+    FIRE("START_LOOT_ROLL", 7, 60000)
+    runTimers()
+    EXPECT(e.drops["z:Wailing Caverns"].n == 3, "an old loot window hid a new roll")
+    -- the wait: seconds, none, or too long are kept between 5 and 180
+    for id, t in pairs({ [8] = 30, [9] = 0, [10] = 9999999 }) do
+        rollLinks[id] = link
+        timers = {}
+        FIRE("START_LOOT_ROLL", id, t)
+        local want = ({ [8] = 30, [9] = 5, [10] = 180 })[id]
+        EXPECT(timers[1] and timers[1].sec == want, "roll time " .. t .. " waited " .. tostring(timers[1] and timers[1].sec))
+        runTimers()
+    end
+    -- the hard cap on waiting rolls
+    timers = {}
+    for id = 100, 124 do rollLinks[id] = link; FIRE("START_LOOT_ROLL", id, 60000) end
+    EXPECT(#timers == 20 and KN._rollsN == 20, "waiting rolls past the cap: " .. #timers)
+    FIRE("START_LOOT_ROLL", 125, 60000)
+    EXPECT(#timers == 20, "a roll past the cap waited")
+    runTimers()
+    EXPECT(KN._rollsN == 0 and not next(KN._rolls), "the cap's rolls still wait")
+    EXPECT(KN:FinishRoll(999) == 0, "an unknown roll recorded")
+    -- a secret roll ID: nothing, no error
+    local SECRET = newproxy(true)
+    issecretvalue = function(v) return rawequal(v, SECRET) end
+    EXPECT(KN:NoteRollStart(SECRET, 60000) == false, "a secret roll ID")
+    issecretvalue = real.issecretvalue
+    EXPECT(not PRINTED("Recipe roll record failed"), "a roll handler failed")
+    -- the Source line, tooltip and /pb drops name the boss
+    local m = KN:MergeSources({ { method = "undetermined" } }, rid, "Alliance")
+    local detail = m[1] and m[1].detail or ""
+    EXPECT(m[1] and m[1].method == "drop" and detail:find("Lord Cobrahn (Wailing Caverns)", 1, true)
+           and detail:find("Kresh (Wailing Caverns)", 1, true), "the Source line: " .. detail)
+    local tip = table.concat(KN:TooltipLines(rid, "Horde") or {}, "\n")
+    EXPECT(tip:find("Lord Cobrahn - Wailing Caverns", 1, true), "the tooltip: " .. tip)
+    local rep = KN:DropsReport()
+    EXPECT(rep:find("  Lord Cobrahn (boss encounter 585), Wailing Caverns, x1, ", 1, true)
+           and rep:find("  Kresh (NPC 3653), Wailing Caverns, x2, ", 1, true), "the report: " .. rep)
+    -- drops from rolls are not shared either
+    local share = KN:BuildShare(0, { Leatherworking = true }, 9999, 10, 10, 10, 10)
+    EXPECT(not share.r[rid], "a drops-only record was shared")
+    C_Timer.After = keepAfter
+    for _, k in ipairs(names) do _G[k] = real[k] end
+    ProfBuddyDB.knowledge[rid] = keep
+    KN._rolls, KN._rollsN, KN._lootItemAt, KN._lootSeen, KN._lootSeenN = nil, nil, nil, nil, nil
+    -- a client without the roll events: Init still finishes (last: this
+    -- registers every handler a second time)
+    local f = _G.ProfBuddyEventFrame
+    local reg = f.RegisterEvent
+    local asked = {}
+    f.RegisterEvent = function(fr, ev)
+        asked[ev] = true
+        if ev == "START_LOOT_ROLL" or ev == "LOOT_HISTORY_UPDATE_DROP" then error("unknown event " .. ev) end
+        return reg(fr, ev)
+    end
+    local okI, errI = pcall(KN.Init, KN)
+    f.RegisterEvent = reg
+    EXPECT(okI and asked.MERCHANT_UPDATE and asked.START_LOOT_ROLL and asked.LOOT_HISTORY_UPDATE_DROP,
+           "Init without the roll events: " .. tostring(errI))
+end)()
+print("  PASS F129 SRC-c recipe rolls: a roll on a recipe item waits for the roll's time (5 to 180 seconds), then records the boss the loot history named, else the zone; one chat line per new item and source; a roll on an item your own loot window had is skipped; 20 waiting rolls at most; the Source line, tooltip and /pb drops name the boss; not shared")
+
+-- F130 2.2.4 enchant target, the No that did not stand (m4ru's paladin
+-- test, 11-29): only a click on the prompt's Yes button approves a target.
+-- A call to C_Item.ReplaceTradeskillEnchant from PB or another addon is no
+-- Yes, a No stands through later prompts, a prompt PB did not cause drops
+-- the ask, and the event's same-frame copy keeps it.
+;(function()
+    local st = TSF.state
+    C_TradeSkillUI.OpenTradeSkill(333)
+    TS_LIST_READY()
+    FLUSH()
+    EXPECT(st.profName == "Enchanting", "Enchanting did not open")
+    StaticPopup_Hide = function() end
+    local WORN = "|cffffffff|Hitem:2001::::::::|h[Worn Bracers]|h|r"
+    ITEM_GUIDS["G-worn"] = { link = WORN, icon = 222, worn = true }
+    ENCHANT_ITEMS[7457] = { "G-worn" }
+    local function YES() StaticPopupDialogs.REPLACE_TRADESKILL_ENCHANT.OnAccept() end
+    local function PROMPT() FIRE("REPLACE_TRADESKILL_ENCHANT", "Minor Stamina", "Minor Stamina"); FLUSH() end
+    local keepTime, now = GetTime, 5000
+    GetTime = function() return now end
+    st.selected = "Enchant Bracer - Minor Stamina"
+    TSF:SetEnchantTarget("G-worn")
+
+    -- Craft, the prompt, No (nothing is called); then a stray call to the
+    -- game's replace function, as PB's own Yes or another addon makes
+    TS_CALLS = {}
+    TSF:DoCraft(); PROMPT()
+    EXPECT(called("CraftEnchant:7457x1:G-worn") and TSF._askGuid == "G-worn" and not TSF._replaceOK,
+           "the first prompt did not wait for the player: " .. table.concat(TS_CALLS, ", "))
+    TSF:StopCraftTracking()
+    C_Item.ReplaceTradeskillEnchant()
+    EXPECT(not TSF._replaceOK, "a stray ReplaceTradeskillEnchant approved the target after a No")
+    -- the next Craft asks again, and PB answers nothing
+    now = now + 10
+    TS_CALLS = {}
+    TSF:DoCraft(); PROMPT()
+    EXPECT(not called("ReplaceTradeskillEnchant") and TSF._askGuid == "G-worn" and not TSF._replaceOK,
+           "the Craft after a No did not ask: " .. table.concat(TS_CALLS, ", "))
+    TSF:StopCraftTracking()
+
+    -- No, then a prompt PB did not cause (an enchant on the cursor), Yes
+    -- there: the target stays unapproved
+    now = now + 10
+    PROMPT()
+    EXPECT(not TSF._askGuid, "a prompt PB did not cause kept the ask")
+    YES()
+    EXPECT(not TSF._replaceOK, "a Yes to a prompt PB did not cause approved the target")
+
+    -- the game sends the event twice in one frame: the Yes still counts
+    now = now + 10
+    TSF:DoCraft()
+    PROMPT(); PROMPT()
+    EXPECT(TSF._askGuid == "G-worn", "the event's same-frame copy dropped the ask")
+    TSF:StopCraftTracking()
+    YES()
+    EXPECT(TSF._replaceOK == "G-worn" and not TSF._askGuid, "the player's Yes after a doubled event was not kept")
+
+    -- PB's own Yes does not run the player's Yes again
+    local yes = 0
+    local keepYes = TSF.OnReplaceYes
+    TSF.OnReplaceYes = function(...) yes = yes + 1; return keepYes(...) end
+    now = now + 10
+    TS_CALLS = {}
+    TSF:DoCraft(); PROMPT()
+    EXPECT(called("ReplaceTradeskillEnchant") and yes == 0, "PB's own Yes ran OnReplaceYes " .. yes .. " times")
+    EXPECT(PRINTED("Replaced Minor Stamina with Minor Stamina on " .. WORN .. "."), "no Replaced line")
+    TSF.OnReplaceYes = keepYes
+    TSF:StopCraftTracking()
+
+    -- the Yes hook is placed once, however many prompts come
+    local placed = 0
+    local keepHook = ProfBuddy.Source.OnReplaceConfirmed
+    ProfBuddy.Source.OnReplaceConfirmed = function(...) placed = placed + 1; return keepHook(...) end
+    PROMPT(); PROMPT()
+    ProfBuddy.Source.OnReplaceConfirmed = keepHook
+    EXPECT(placed == 0, "the Yes hook was placed again: " .. placed)
+
+    -- with the dialog not defined yet, the hook waits for a prompt
+    local keepDlg = StaticPopupDialogs.REPLACE_TRADESKILL_ENCHANT
+    StaticPopupDialogs.REPLACE_TRADESKILL_ENCHANT = nil
+    EXPECT(ProfBuddy.Source:OnReplaceConfirmed(function() end) == false, "OnReplaceConfirmed hooked a missing dialog")
+    StaticPopupDialogs.REPLACE_TRADESKILL_ENCHANT = keepDlg
+
+    GetTime = keepTime
+    TSF:SetEnchantTarget(nil)
+end)()
+print("  PASS F130 2.2.4 enchant target: only a click on the prompt's Yes approves a target; a stray ReplaceTradeskillEnchant after a No approves nothing and the next Craft asks again; a prompt PB did not cause drops the ask, so its Yes approves nothing; the event's same-frame copy keeps the ask; PB's own Yes is no player Yes; the hook is placed once and waits for a missing dialog")
+
+print("ALL FOREVER TESTS PASS (130)")
