@@ -2,7 +2,7 @@
 
 Every ProfessionBuddy release, newest first. Each entry lists what is new, what changed and what was fixed, and whether it works with older versions.
 
-## 2.2.5 - unreleased
+## 2.2.5 - 2026-12-01
 
 Other windows can come in front of ProfessionBuddy, and recipes indent under their category.
 
