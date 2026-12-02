@@ -345,6 +345,13 @@ function COMBAT_SWEEP(roots, events)
     BLOCKED, BLOCKED_TRACE = {}, {}
     return sites, errors
 end
+-- A frame's layer and toplevel flag, and how often it was raised, for the
+-- window layering checks (2.2.5)
+function F:SetFrameStrata(s) rawset(self, "_strata", s) end
+function F:GetFrameStrata() return rawget(self, "_strata") or "MEDIUM" end
+function F:SetToplevel(v) rawset(self, "_toplevel", v and true or false) end
+function F:IsToplevel() return rawget(self, "_toplevel") == true end
+function F:Raise() rawset(self, "_raised", (rawget(self, "_raised") or 0) + 1) end
 -- The calls Blizzard's API documentation marks IsProtectedFunction
 -- (Simple*APIDocumentation, classic_era and classic, 2026-11-10) that PB
 -- can reach, plus SetAttribute, which the secure environment guards.

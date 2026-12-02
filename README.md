@@ -93,6 +93,7 @@ The first time a profession opens, ProfessionBuddy asks how to show the recipes 
 - **Skip vendor items.** Tick the checkbox left of the search box and Can make leaves out thread, vials and other materials a vendor sells, so the counts show what your rarer materials cover.
 - **Share a recipe.** Open the chat box on guild, party, raid, or say with a recipe's link typed.
 - **State preservation.** Window position, filters, sort, search, and selection persist between sessions.
+- **Windows that layer like the game's own.** Click a ProfessionBuddy window and it comes to the front with the panels beside it, and another window you click comes in front of it. Tick Keep ProfessionBuddy on top in Settings to keep its windows above most others.
 
 ### On WoW: Forever
 

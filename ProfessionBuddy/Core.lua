@@ -6,7 +6,7 @@
 ProfBuddy = ProfBuddy or {}
 
 local addon = ProfBuddy
-addon.version = "2.2.4"
+addon.version = "2.2.5"
 addon.modules = {}
 
 -- Professions with a browsable recipe list in the static DB. The gathering
@@ -711,6 +711,7 @@ addon:RegisterEvent("ADDON_LOADED", function(_, loadedName)
         replaceTradeSkill   = true,
         openBesideBlizzard  = false, -- Replace off: also open PB's window beside Blizzard's
         rememberWindowState = true,
+        keepOnTop           = false, -- PB's windows above most others (2.2.5, Kluga)
         showAllProfessions  = false,
         showItemInfo        = true,  -- the recipe panel's Item info box (2.2.0, #12)
         craftBarCast        = true,  -- the craft strip's current cast bar (2.2.0)
