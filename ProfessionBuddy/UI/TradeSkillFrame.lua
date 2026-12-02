@@ -2404,7 +2404,9 @@ function TSF:EnsureFrame()
         else fr:StopMovingOrSizing() end
     end)
     f:SetClampedToScreen(true)
-    f:SetFrameStrata("HIGH")
+    -- the normal layer, or HIGH with "Keep ProfessionBuddy on top"
+    -- (UI:LayerWindow in Main.lua)
+    addon.UI:LayerWindow(f)
     f:Hide()
     f.TitleText:SetText("ProfessionBuddy")
 
@@ -3687,8 +3689,11 @@ function TSF:UpdateListRows()
                 row.rightText:SetText("|cff888888(" .. entry.count .. ")|r")
                 row.headerBg:Show()
             else
-                -- Indent recipes under subcategories (only in Category sort)
-                local recipeIndent = ((state.sortBy == "Category" or state.sortBy == "Rarity") and entry.subcategory) and 14 or 0
+                -- 2.2.5 (Avo): recipes indent under their header, one step
+                -- more under a subcategory. Only a list with headers
+                -- (Category and Rarity sort, not the Vendor view) indents.
+                local recipeIndent = 0
+                if self._listGrouped then recipeIndent = entry.subcategory and 28 or 14 end
 
                 -- Icons resolve lazily, HERE, for the ~20 rows actually on
                 -- screen: the item icon for a missing recipe (LoadRecipes used
@@ -4183,10 +4188,11 @@ function TSF:BuildDetailPanel(parent)
     self.itemTooltipDivider = itemTooltipDivider
 
     -- We use a real GameTooltip-style frame embedded in the panel
-    -- GameTooltipTemplate sets strata to TOOLTIP; override to HIGH so the
-    -- transient hover GameTooltip (TOOLTIP strata) always renders on top.
+    -- GameTooltipTemplate sets strata to TOOLTIP; kept on the window's layer
+    -- so the transient hover GameTooltip (TOOLTIP strata) always renders on
+    -- top, and a window in front of this one covers it.
     local embeddedTip = CreateFrame("GameTooltip", "ProfBuddyDetailTooltip", sc, "GameTooltipTemplate")
-    embeddedTip:SetFrameStrata("HIGH")
+    addon.UI:LayerInside(self.frame, embeddedTip)
     embeddedTip:SetOwner(sc, "ANCHOR_NONE")
     embeddedTip:SetPoint("TOPLEFT", 0, 0)
     embeddedTip:SetScale(0.9)
@@ -4200,7 +4206,7 @@ function TSF:BuildDetailPanel(parent)
     embeddedTip.IsEmbedded = true
     if embeddedTip.NineSlice then embeddedTip.NineSlice:Hide() end
     local box = CreateFrame("Frame", nil, sc)
-    box:SetFrameStrata("HIGH")
+    addon.UI:LayerInside(self.frame, box)
     box:SetScale(0.9)
     box:SetAllPoints(embeddedTip)
     if NineSliceUtil and NineSliceUtil.GetLayout and NineSlicePanelMixin and Mixin then
@@ -5246,7 +5252,6 @@ function TSF:BuildCalcPanel()
     calc:SetPoint("TOPLEFT", self.frame, "TOPRIGHT", 4, 0)
     calc:EnableMouse(true)
     calc:SetClampedToScreen(true)
-    calc:SetFrameStrata("HIGH")
     calc:Hide()
     calc:SetScript("OnShow", function(s)
         s:ClearAllPoints()
@@ -5259,6 +5264,8 @@ function TSF:BuildCalcPanel()
         self:UpdateCalcBtnState()
         if addon.UI and addon.UI.UpdateSideClamp then addon.UI:UpdateSideClamp(self.frame, { s }, s) end
     end)
+    -- after its OnShow script, which would drop the raise hooked on it
+    addon.UI:LayerWindow(calc)
 
     calc.TitleText:SetText("Material Calculator")
 
@@ -7570,6 +7577,16 @@ function TSF:BuildSettingsPanel(parent)
     UpdateKeepCB()
     self.rememberCB, self.keepCB = rememberCB, keepCB
     yLeft = yLeft - 30
+    -- 2.2.5 (Kluga): off, PB's windows sit on the normal layer and the one
+    -- you click comes to the front; on, they stay above most other windows
+    -- (UI:ApplyWindowLayers in Main.lua)
+    local onTopCB = MakeCheckbox("Keep ProfessionBuddy on top", "keepOnTop", yLeft)
+    onTopCB:SetScript("OnClick", function(cb)
+        settings.keepOnTop = cb:GetChecked() and true or false
+        addon.UI:ApplyWindowLayers()
+    end)
+    self.onTopCB = onTopCB
+    yLeft = yLeft - 30
     local allProfCB = MakeCheckbox("Show all professions in tabs", "showAllProfessions", yLeft)
     allProfCB:SetScript("OnClick", function(self)
         settings.showAllProfessions = self:GetChecked()
@@ -8769,6 +8786,8 @@ function TSF:LoadRecipes(unknown)
     -- Rarity keeps the category headers and sorts inside each one
     local byRarity = (sortBy == "Rarity") and not vendorView
     local useCategories = (sortBy == "Category" or byRarity) and not vendorView
+    -- the list has headers: UpdateListRows indents the recipes under them
+    self._listGrouped = useCategories
 
     -- Skill Ups duration helper (shared by Category and Skill Ups sorts)
     local sk = state.skillLevel or 0

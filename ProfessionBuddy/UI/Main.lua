@@ -35,11 +35,9 @@ function UI:Init()
     if self.frame then return end
 
     local f = CreateFrame("Frame", "ProfBuddyMainFrame", UIParent, "BasicFrameTemplateWithInset")
-    -- Layer above other addons' default-strata frames (e.g. a stray durability
-    -- or item bar) so they can't bleed over the Characters/Friends/Orders
-    -- panels. Matches the profession window (also HIGH) for consistent PB
-    -- layering. Child panels inherit this strata.
-    f:SetFrameStrata("HIGH")
+    -- the normal layer, or HIGH with "Keep ProfessionBuddy on top"
+    -- (UI:LayerWindow). Child panels inherit it.
+    self:LayerWindow(f)
     f:SetSize(FRAME_WIDTH, FRAME_HEIGHT)
     f:SetPoint("CENTER")
     f:SetMovable(true)
@@ -450,7 +448,55 @@ addon:RegisterEvent("PLAYER_REGEN_ENABLED", function()
         if act == "show" then UI.frame:Show() elseif act == "hide" then UI.frame:Hide() end
     end
     if UI._stripDirty and UI.frame and UI.frame:IsShown() then UI:UpdateStrip() end
+    if UI._layerDirty then UI:ApplyWindowLayers() end
 end)
+
+----------------------------------------------------------------------
+-- Window layering (2.2.5, Kluga). PB's windows sit on the normal layer
+-- and are toplevel, as Blizzard's own panels are: whichever window you
+-- click comes to the front, and a PB window comes to the front when it
+-- opens. Settings > "Keep ProfessionBuddy on top" puts them on HIGH,
+-- above most other windows, the layer they had from 1.0.1 to 2.2.4 (it
+-- kept another addon's durability bar from drawing over the main
+-- window). A window holding secure buttons can't change layer in
+-- combat, so a change made then waits for combat to end.
+----------------------------------------------------------------------
+UI.layered = {}
+
+function UI:WindowStrata()
+    return addon.db and addon.db.settings.keepOnTop and "HIGH" or "MEDIUM"
+end
+
+-- f: one of PB's windows (the main window, the profession window, and the
+-- panels fastened beside them)
+function UI:LayerWindow(f)
+    local w = { f = f, inside = {} }
+    self.layered[#self.layered + 1] = w
+    f:SetToplevel(true)
+    f:SetFrameStrata(self:WindowStrata())
+    f:HookScript("OnShow", function(s) if not InCombatLockdown() then s:Raise() end end)
+    return w
+end
+
+-- child: a frame inside window f that would take another layer of its
+-- own (a GameTooltip takes TOOLTIP), kept on the window's
+function UI:LayerInside(f, child)
+    for _, w in ipairs(self.layered) do
+        if w.f == f then w.inside[#w.inside + 1] = child end
+    end
+    child:SetFrameStrata(self:WindowStrata())
+end
+
+-- the setting changed: every PB window takes the new layer
+function UI:ApplyWindowLayers()
+    if InCombatLockdown() then self._layerDirty = true; return end
+    self._layerDirty = nil
+    local strata = self:WindowStrata()
+    for _, w in ipairs(self.layered) do
+        w.f:SetFrameStrata(strata)
+        for _, c in ipairs(w.inside) do c:SetFrameStrata(strata) end
+    end
+end
 
 ----------------------------------------------------------------------
 -- Drag to scale (2.0.2, RESIZE-scope.md): a grip in a window's bottom-right

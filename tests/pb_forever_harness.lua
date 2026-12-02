@@ -44,6 +44,9 @@ FIRE("PLAYER_ENTERING_WORLD", true, false)
 FLUSH()
 for _, l in ipairs(PRINTS) do EXPECT(not l:find("failed to load", 1, true), "module init error: " .. l) end
 EXPECT(PRINTED("loaded. Type /pb or /profbuddy."), "no loaded line")
+-- 2.2.5 (F131): a fresh install starts with Keep ProfessionBuddy on top
+-- unticked, so PB's windows sit on the normal layer
+EXPECT(ProfBuddyDB.settings.keepOnTop == false, "a fresh install has Keep ProfessionBuddy on top " .. tostring(ProfBuddyDB.settings.keepOnTop))
 do
     local function count()
         local n = 0
@@ -9988,4 +9991,138 @@ print("  PASS F129 SRC-c recipe rolls: a roll on a recipe item waits for the rol
 end)()
 print("  PASS F130 2.2.4 enchant target: only a click on the prompt's Yes approves a target; a stray ReplaceTradeskillEnchant after a No approves nothing and the next Craft asks again; a prompt PB did not cause drops the ask, so its Yes approves nothing; the event's same-frame copy keeps the ask; PB's own Yes is no player Yes; the hook is placed once and waits for a missing dialog")
 
-print("ALL FOREVER TESTS PASS (130)")
+-- F131 2.2.5 window layering (Kluga): PB's windows sit on the normal
+-- layer and are toplevel, so the window you click comes to the front, and
+-- each comes to the front when it opens. Settings > Keep ProfessionBuddy
+-- on top puts every one of them, and the recipe panel's Item info box, on
+-- HIGH, and unticked back; ticked in combat, it waits for combat to end.
+;(function()
+    local PB = ProfBuddy
+    local UI, OP, S = PB.UI, PB.OrdersPanel, PB.db.settings
+    local keepTop, keepICL = S.keepOnTop, InCombatLockdown
+    -- (a fresh install's unticked box is checked at F2)
+    S.keepOnTop = false
+    C_TradeSkillUI.OpenTradeSkill(333)
+    TS_LIST_READY()
+    FLUSH()
+    UI:Show()
+    OP:BuildFindPanel(); OP:BuildHistoryPanel()
+    local wins = {
+        main = UI.frame, profession = TSF.frame, calculator = TSF.calcPanel,
+        findCrafter = OP.findFrame, orderHistory = OP.histFrame,
+    }
+    local inside = { itemInfo = _G.ProfBuddyDetailTooltip }
+    for _, w in ipairs(UI.layered) do
+        if w.f == TSF.frame then for i, c in ipairs(w.inside) do inside["inside" .. i] = c end end
+    end
+    EXPECT(#UI.layered == 5, "PB layers " .. #UI.layered .. " windows, not 5")
+    local function all(strata)
+        for name, f in pairs(wins) do
+            EXPECT(f and f:GetFrameStrata() == strata, name .. " is on " .. tostring(f and f:GetFrameStrata()) .. ", not " .. strata)
+            EXPECT(f and f:IsToplevel(), name .. " is not toplevel")
+        end
+        for name, f in pairs(inside) do
+            EXPECT(f:GetFrameStrata() == strata, name .. " is on " .. tostring(f:GetFrameStrata()) .. ", not " .. strata)
+        end
+    end
+    -- a fresh install: unticked, the normal layer
+    all("MEDIUM")
+    -- opening a window raises it; in combat it does not try
+    for name, f in pairs(wins) do
+        f:Hide(); rawset(f, "_raised", 0); f:Show()
+        EXPECT(rawget(f, "_raised") == 1, name .. " was raised " .. tostring(rawget(f, "_raised")) .. " times when it opened")
+    end
+    InCombatLockdown = function() return true end
+    TSF.calcPanel:Hide(); rawset(TSF.calcPanel, "_raised", 0); TSF.calcPanel:Show()
+    EXPECT(rawget(TSF.calcPanel, "_raised") == 0, "a window was raised in combat")
+    InCombatLockdown = keepICL
+    -- ticked: HIGH, every window; unticked: back
+    local cb = TSF.onTopCB
+    -- the box as the player leaves it (the stand-in check box reads unticked)
+    local function tick(v) rawset(cb, "GetChecked", function() return v end); cb:GetScript("OnClick")(cb) end
+    tick(true)
+    EXPECT(S.keepOnTop == true, "ticking did not save the setting")
+    all("HIGH")
+    tick(false)
+    EXPECT(S.keepOnTop == false, "unticking did not save the setting")
+    all("MEDIUM")
+    -- ticked in combat: nothing changes until combat ends
+    InCombatLockdown = function() return true end
+    tick(true)
+    all("MEDIUM")
+    InCombatLockdown = keepICL
+    FIRE("PLAYER_REGEN_ENABLED"); FLUSH()
+    all("HIGH")
+    EXPECT(not UI._layerDirty, "the waiting change stayed after combat")
+    -- a window built while the box is ticked starts on HIGH
+    EXPECT(UI:WindowStrata() == "HIGH", "WindowStrata does not follow the setting")
+    tick(false)
+    for _, f in pairs(wins) do f:Hide() end
+    rawset(cb, "GetChecked", nil)
+    S.keepOnTop = keepTop
+end)()
+print("  PASS F131 2.2.5 window layering: the main window, profession window, Material Calculator, Find a Crafter and Order history sit on the normal layer and are toplevel; each is raised when it opens, never in combat; Keep ProfessionBuddy on top moves all of them and the Item info box to HIGH and back; ticked in combat it waits for combat to end")
+
+-- F132 2.2.5 recipe indent (Avo's mockup): in a list with headers,
+-- recipes indent 14 px under their category and 28 under a subcategory.
+-- Name sort and the Vendor view have no headers and no indent.
+;(function()
+    local PB = ProfBuddy
+    local st, S = TSF.state, PB.db.settings
+    C_TradeSkillUI.OpenTradeSkill(333)
+    TS_LIST_READY()
+    FLUSH()
+    local keepSort, keepTab, keepOff, keepPrices = st.sortBy, st.showTab, st.scrollOffset, S.showPrices
+    local head = { isHeader = true, headerType = "category", headerKey = "PB Test", name = "PB Test", count = 3 }
+    local plain = { name = "PB Plain", isKnown = true, icon = 111, category = "PB Test", reagents = {} }
+    local sub = { name = "PB Sub", isKnown = true, icon = 112, category = "PB Test", subcategory = "PB Sub", reagents = {} }
+    local bare = { name = "PB Bare", isKnown = true, category = "PB Test", reagents = {} }
+    local function draw()
+        st.recipes, st.scrollOffset = { head, plain, sub, bare }, 0
+        TSF:UpdateListRows()
+    end
+    -- the list's icons are textures, which keep no point here: record it
+    -- the list's icons are textures, which keep no point here, and a name
+    -- also takes a RIGHT point: record each part's LEFT point
+    local function leftOf(self, ...) if (...) == "LEFT" then rawset(self, "_left", { ... }) end end
+    local keepNamePt = TSF.listRows[4].nameText.SetPoint
+    for i = 2, 4 do
+        rawset(TSF.listRows[i].icon, "SetPoint", leftOf)
+        rawset(TSF.listRows[i].nameText, "SetPoint", function(self, ...) leftOf(self, ...); return keepNamePt(self, ...) end)
+    end
+    local function x(row, part)
+        local p = rawget(row[part], "_left")
+        return p and p[2]
+    end
+    local function check(grouped, why)
+        draw()
+        local r = TSF.listRows
+        local a, b, c = grouped and 14 or 0, grouped and 28 or 0, grouped and 14 or 0
+        EXPECT(x(r[2], "icon") == 2 + a, why .. ": a recipe's icon at " .. tostring(x(r[2], "icon")) .. ", not " .. (2 + a))
+        EXPECT(x(r[3], "icon") == 2 + b, why .. ": a subcategory recipe's icon at " .. tostring(x(r[3], "icon")) .. ", not " .. (2 + b))
+        EXPECT(x(r[4], "nameText") == 4 + c, why .. ": a recipe with no icon at " .. tostring(x(r[4], "nameText")) .. ", not " .. (4 + c))
+    end
+    for _, sort in ipairs({ "Category", "Rarity" }) do
+        st.sortBy, st.showTab = sort, "known"
+        TSF:RefreshRecipeList()
+        EXPECT(TSF._listGrouped == true, sort .. " sort is not grouped")
+        check(true, sort)
+    end
+    st.sortBy = "Name"
+    TSF:RefreshRecipeList()
+    EXPECT(TSF._listGrouped == false, "Name sort is grouped")
+    check(false, "Name")
+    S.showPrices = true
+    st.sortBy, st.showTab = "Category", "vendor"
+    TSF:RefreshRecipeList()
+    EXPECT(st.showTab == "vendor", "the Vendor view did not open")
+    EXPECT(TSF._listGrouped == false, "the Vendor view is grouped")
+    check(false, "Vendor view")
+    st.sortBy, st.showTab, S.showPrices = keepSort, keepTab, keepPrices
+    for i = 2, 4 do rawset(TSF.listRows[i].icon, "SetPoint", nil); rawset(TSF.listRows[i].nameText, "SetPoint", nil) end
+    TSF:RefreshRecipeList()
+    st.scrollOffset = keepOff
+end)()
+print("  PASS F132 2.2.5 recipe indent: in Category and Rarity sort a recipe's icon sits 14 px in under its category and 28 under a subcategory, a recipe with no icon the same; Name sort and the Vendor view have no headers and no indent")
+
+print("ALL FOREVER TESTS PASS (132)")

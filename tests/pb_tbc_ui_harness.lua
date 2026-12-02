@@ -2058,4 +2058,79 @@ do
 end
 print("  PASS " .. TAG .. "41 2.2.4 enchant target: none on TBC Anniversary; no slot, no replace prompt event, and Craft never takes the target path")
 
-print("ALL TBC WINDOW TESTS PASS (" .. LOOK .. ", 41)")
+-- U42/C42 2.2.5 window layering (Kluga) on TBC Anniversary: both windows
+-- and the panels beside them sit on the normal layer and are toplevel;
+-- Keep ProfessionBuddy on top moves them to HIGH and back. The main
+-- window holds secure buttons here, so a change in combat waits.
+do
+    if TBC.open ~= "trade" then OPEN_TRADE() end
+    local TSF, UI, OP, S = PB.TradeSkillFrame, PB.UI, PB.OrdersPanel, PB.db.settings
+    local keepTop, keepICL = S.keepOnTop, InCombatLockdown
+    S.keepOnTop = false
+    OP:BuildFindPanel(); OP:BuildHistoryPanel()
+    local wins = { main = UI.frame, profession = TSF.frame, calculator = TSF.calcPanel,
+                   findCrafter = OP.findFrame, orderHistory = OP.histFrame,
+                   itemInfo = _G.ProfBuddyDetailTooltip }
+    local function all(strata)
+        for name, f in pairs(wins) do
+            EXPECT(f and f:GetFrameStrata() == strata, name .. " is on " .. tostring(f and f:GetFrameStrata()) .. ", not " .. strata)
+            EXPECT(name == "itemInfo" or f:IsToplevel(), name .. " is not toplevel")
+        end
+    end
+    all("MEDIUM")
+    local cb = TSF.onTopCB
+    local function tick(v) rawset(cb, "GetChecked", function() return v end); cb:GetScript("OnClick")(cb) end
+    tick(true); all("HIGH")
+    tick(false); all("MEDIUM")
+    InCombatLockdown = function() return true end
+    tick(true); all("MEDIUM")
+    InCombatLockdown = keepICL
+    FIRE("PLAYER_REGEN_ENABLED"); FLUSH()
+    all("HIGH")
+    tick(false)
+    rawset(cb, "GetChecked", nil)
+    S.keepOnTop = keepTop
+end
+print("  PASS " .. TAG .. "42 2.2.5 window layering on TBC Anniversary: both windows, the Material Calculator, Find a Crafter, Order history and the Item info box on the normal layer, toplevel; Keep ProfessionBuddy on top moves them to HIGH and back; in combat it waits for combat to end")
+
+-- U43/C43 2.2.5 recipe indent (Avo's mockup) on TBC Anniversary, in both
+-- looks: 14 px under a category, 28 under a subcategory, none without
+-- headers (Name sort)
+do
+    if TBC.open ~= "trade" then OPEN_TRADE() end
+    local TSF = PB.TradeSkillFrame
+    local st = TSF.state
+    local keepSort, keepOff, keepRecipes = st.sortBy, st.scrollOffset, st.recipes
+    local head = { isHeader = true, headerType = "category", headerKey = "PB Test", name = "PB Test", count = 3 }
+    local plain = { name = "PB Plain", isKnown = true, icon = 111, category = "PB Test", reagents = {} }
+    local sub = { name = "PB Sub", isKnown = true, icon = 112, category = "PB Test", subcategory = "PB Sub", reagents = {} }
+    local bare = { name = "PB Bare", isKnown = true, category = "PB Test", reagents = {} }
+    local function leftOf(self, ...) if (...) == "LEFT" then rawset(self, "_left", { ... }) end end
+    local keepNamePt = TSF.listRows[4].nameText.SetPoint
+    for i = 2, 4 do
+        rawset(TSF.listRows[i].icon, "SetPoint", leftOf)
+        rawset(TSF.listRows[i].nameText, "SetPoint", function(self, ...) leftOf(self, ...); return keepNamePt(self, ...) end)
+    end
+    local function x(row, part) local p = rawget(row[part], "_left"); return p and p[2] end
+    local function check(grouped, why)
+        st.recipes, st.scrollOffset = { head, plain, sub, bare }, 0
+        TSF:UpdateListRows()
+        local r = TSF.listRows
+        local a, b = grouped and 14 or 0, grouped and 28 or 0
+        EXPECT(x(r[2], "icon") == 2 + a, why .. ": a recipe's icon at " .. tostring(x(r[2], "icon")) .. ", not " .. (2 + a))
+        EXPECT(x(r[3], "icon") == 2 + b, why .. ": a subcategory recipe's icon at " .. tostring(x(r[3], "icon")) .. ", not " .. (2 + b))
+        EXPECT(x(r[4], "nameText") == 4 + a, why .. ": a recipe with no icon at " .. tostring(x(r[4], "nameText")) .. ", not " .. (4 + a))
+    end
+    st.sortBy = "Category"; TSF:RefreshRecipeList()
+    EXPECT(TSF._listGrouped == true, "Category sort is not grouped")
+    check(true, "Category")
+    st.sortBy = "Name"; TSF:RefreshRecipeList()
+    EXPECT(TSF._listGrouped == false, "Name sort is grouped")
+    check(false, "Name")
+    for i = 2, 4 do rawset(TSF.listRows[i].icon, "SetPoint", nil); rawset(TSF.listRows[i].nameText, "SetPoint", nil) end
+    st.sortBy = keepSort; TSF:RefreshRecipeList()
+    st.scrollOffset = keepOff
+end
+print("  PASS " .. TAG .. "43 2.2.5 recipe indent on TBC Anniversary: a recipe's icon 14 px in under its category and 28 under a subcategory, a recipe with no icon the same; Name sort has no headers and no indent")
+
+print("ALL TBC WINDOW TESTS PASS (" .. LOOK .. ", 43)")

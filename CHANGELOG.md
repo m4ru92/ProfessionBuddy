@@ -2,6 +2,17 @@
 
 Every ProfessionBuddy release, newest first. Each entry lists what is new, what changed and what was fixed, and whether it works with older versions.
 
+## 2.2.5 - unreleased
+
+Other windows can come in front of ProfessionBuddy, and recipes indent under their category.
+
+<!-- more -->
+
+**Changes**
+
+- ProfessionBuddy's windows now sit on the same layer as most other windows, so whichever window you click comes to the front, and a ProfessionBuddy window comes to the front when it opens. Until now they always stayed on top. To keep them on top as before, tick Keep ProfessionBuddy on top in Settings. Kluga asked for it.
+- In the profession window's recipe list, recipes indent under their category heading, and recipes under a subcategory indent one step further, so the list is easier to read. This is in Category and Rarity sort, the sorts with headings. Avo asked for it.
+
 ## 2.2.4 - 2026-11-29
 
 Profession cooldowns start the moment you craft, the profession window shows which ones are ready, and on WoW: Forever you can pick the item an enchant goes on and ProfessionBuddy records where recipe patterns drop.
