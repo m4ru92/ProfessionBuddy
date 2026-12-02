@@ -10036,6 +10036,46 @@ print("  PASS F130 2.2.4 enchant target: only a click on the prompt's Yes approv
     TSF.calcPanel:Hide(); rawset(TSF.calcPanel, "_raised", 0); TSF.calcPanel:Show()
     EXPECT(rawget(TSF.calcPanel, "_raised") == 0, "a window was raised in combat")
     InCombatLockdown = keepICL
+    -- a click anywhere on a window or a panel beside it brings the window
+    -- and its panels forward, the clicked one last (2.2.5 TEST-2)
+    local names, order = {}, {}
+    for name, f in pairs(wins) do
+        names[f] = name
+        rawset(f, "Raise", function(s) order[#order + 1] = names[s] end)
+    end
+    local keepFoci = GetMouseFoci
+    local function click(region)
+        order = {}
+        GetMouseFoci = function() return { region } end
+        FIRE("GLOBAL_MOUSE_DOWN")
+        return table.concat(order, ",")
+    end
+    local function has(list, name) return ("," .. list .. ","):find("," .. name .. ",", 1, true) ~= nil end
+    local calcBtn = CreateFrame("Button", nil, TSF.calcPanel)
+    EXPECT(click(calcBtn) == "profession,calculator", "a click in the calculator raised " .. click(calcBtn))
+    EXPECT(click(TSF.frame) == "calculator,profession", "a click on the profession window raised " .. click(TSF.frame))
+    local mainBtn = CreateFrame("Button", nil, CreateFrame("Frame", nil, UI.frame))
+    local got = click(mainBtn)
+    EXPECT(got:match("main$") and has(got, "findCrafter") and has(got, "orderHistory") and #order == 3,
+        "a click deep in the main window raised " .. got)
+    got = click(OP.findFrame)
+    EXPECT(got:match("^main,") and got:match("findCrafter$") and #order == 3, "a click on Find a Crafter raised " .. got)
+    OP.histFrame:Hide()
+    got = click(UI.frame)
+    EXPECT(got == "findCrafter,main", "a hidden Order history was raised, or the main window was not: " .. got)
+    OP.histFrame:Show()
+    EXPECT(click(UIParent) == "", "a click outside PB raised a PB window")
+    GetMouseFoci = function() return {} end
+    order = {}; FIRE("GLOBAL_MOUSE_DOWN")
+    EXPECT(#order == 0, "a click on nothing raised a PB window")
+    -- a frame that is its own parent: the climb stops, nothing raised
+    local loop = CreateFrame("Frame"); rawset(loop, "GetParent", function(s) return s end)
+    EXPECT(click(loop) == "", "a frame that is its own parent raised a PB window")
+    InCombatLockdown = function() return true end
+    EXPECT(click(calcBtn) == "", "a click in combat raised a PB window")
+    InCombatLockdown = keepICL
+    GetMouseFoci = keepFoci
+    for _, f in pairs(wins) do rawset(f, "Raise", nil) end
     -- ticked: HIGH, every window; unticked: back
     local cb = TSF.onTopCB
     -- the box as the player leaves it (the stand-in check box reads unticked)
@@ -10061,7 +10101,7 @@ print("  PASS F130 2.2.4 enchant target: only a click on the prompt's Yes approv
     rawset(cb, "GetChecked", nil)
     S.keepOnTop = keepTop
 end)()
-print("  PASS F131 2.2.5 window layering: the main window, profession window, Material Calculator, Find a Crafter and Order history sit on the normal layer and are toplevel; each is raised when it opens, never in combat; Keep ProfessionBuddy on top moves all of them and the Item info box to HIGH and back; ticked in combat it waits for combat to end")
+print("  PASS F131 2.2.5 window layering: the main window, profession window, Material Calculator, Find a Crafter and Order history sit on the normal layer and are toplevel; each is raised when it opens, never in combat; a click on a window or a panel beside it raises both, the clicked one on top; Keep ProfessionBuddy on top moves all of them and the Item info box to HIGH and back; ticked in combat it waits for combat to end")
 
 -- F132 2.2.5 recipe indent (Avo's mockup): in a list with headers,
 -- recipes indent 14 px under their category and 28 under a subcategory.

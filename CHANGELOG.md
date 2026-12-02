@@ -10,7 +10,7 @@ Other windows can come in front of ProfessionBuddy, and recipes indent under the
 
 **Changes**
 
-- ProfessionBuddy's windows now sit on the same layer as most other windows, so whichever window you click comes to the front, and a ProfessionBuddy window comes to the front when it opens. Until now they always stayed on top. To keep them on top as before, tick Keep ProfessionBuddy on top in Settings. Kluga asked for it.
+- ProfessionBuddy's windows now sit on the same layer as most other windows, so whichever window you click comes to the front, and a ProfessionBuddy window comes to the front when it opens. A window and the panels beside it, like the Material Calculator, come to the front together. Until now they always stayed on top. To keep them on top as before, tick Keep ProfessionBuddy on top in Settings. Kluga asked for it.
 - In the profession window's recipe list, recipes indent under their category heading, and recipes under a subcategory indent one step further, so the list is easier to read. This is in Category and Rarity sort, the sorts with headings. Avo asked for it.
 
 ## 2.2.4 - 2026-11-29

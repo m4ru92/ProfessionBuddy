@@ -1977,7 +1977,7 @@ function OP:BuildFindPanel()
         if addon.UI and addon.UI.UpdateSideClamp then addon.UI:UpdateSideClamp(addon.UI.frame, addon.UI.scaleFollowers, f) end
     end)
     -- after its OnShow script, which would drop the raise hooked on it
-    if addon.UI and addon.UI.LayerWindow then addon.UI:LayerWindow(f) end
+    if addon.UI and addon.UI.LayerWindow then addon.UI:LayerWindow(f, addon.UI.frame) end
     f.TitleText:SetText("Find a Crafter")
     f:Hide()
     table.insert(UISpecialFrames, "ProfBuddyFindCrafter")
@@ -2228,7 +2228,7 @@ function OP:BuildHistoryPanel()
         if addon.UI and addon.UI.UpdateSideClamp then addon.UI:UpdateSideClamp(addon.UI.frame, addon.UI.scaleFollowers, f) end
     end)
     -- after its OnShow script, which would drop the raise hooked on it
-    if addon.UI and addon.UI.LayerWindow then addon.UI:LayerWindow(f) end
+    if addon.UI and addon.UI.LayerWindow then addon.UI:LayerWindow(f, addon.UI.frame) end
     f.TitleText:SetText("Order history")
     f:Hide()
     table.insert(UISpecialFrames, "ProfBuddyOrderHistory")

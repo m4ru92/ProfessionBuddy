@@ -468,15 +468,58 @@ function UI:WindowStrata()
 end
 
 -- f: one of PB's windows (the main window, the profession window, and the
--- panels fastened beside them)
-function UI:LayerWindow(f)
-    local w = { f = f, inside = {} }
+-- panels fastened beside them); owner: the window a panel is fastened to
+function UI:LayerWindow(f, owner)
+    local w = { f = f, owner = owner, inside = {} }
     self.layered[#self.layered + 1] = w
     f:SetToplevel(true)
     f:SetFrameStrata(self:WindowStrata())
-    f:HookScript("OnShow", function(s) if not InCombatLockdown() then s:Raise() end end)
+    f:HookScript("OnShow", function(s) UI:RaiseGroup(s) end)
     return w
 end
+
+-- A window and the panels fastened beside it come to the front together,
+-- f (the one opened or clicked) last so it ends on top. The game raises
+-- only the window clicked, which left the Material Calculator behind
+-- another window when you clicked the profession window (2.2.5 TEST-1).
+-- Never in combat.
+function UI:RaiseGroup(f)
+    if InCombatLockdown() then return end
+    local top
+    for _, w in ipairs(self.layered) do
+        if w.f == f then top = w.owner or f end
+    end
+    if not top then return end
+    if top ~= f and top:IsShown() then top:Raise() end
+    for _, w in ipairs(self.layered) do
+        if w.owner == top and w.f ~= f and w.f:IsShown() then w.f:Raise() end
+    end
+    f:Raise()
+end
+
+-- a mouse click on a PB window, or anything inside one, raises its group.
+-- The climb from the clicked frame to its window stops after 50 parents.
+local function layeredUnder(region)
+    for _ = 1, 50 do
+        if not region then return end
+        for _, w in ipairs(UI.layered) do
+            if w.f == region then return region end
+        end
+        region = region.GetParent and region:GetParent()
+    end
+end
+local clickWatch = CreateFrame("Frame")
+-- (pcall: a client without the event registers nothing, and only the
+-- clicked window comes forward, as in TEST-1)
+pcall(clickWatch.RegisterEvent, clickWatch, "GLOBAL_MOUSE_DOWN")
+clickWatch:SetScript("OnEvent", function()
+    if InCombatLockdown() then return end
+    local foci = GetMouseFoci and GetMouseFoci() or { GetMouseFocus and GetMouseFocus() }
+    for _, region in ipairs(foci) do
+        local f = layeredUnder(region)
+        if f then UI:RaiseGroup(f); return end
+    end
+end)
 
 -- child: a frame inside window f that would take another layer of its
 -- own (a GameTooltip takes TOOLTIP), kept on the window's

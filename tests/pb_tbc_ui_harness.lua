@@ -2078,6 +2078,22 @@ do
         end
     end
     all("MEDIUM")
+    -- a click in the profession window raises the calculator beside it
+    -- too, the profession window last (2.2.5 TEST-2); the older focus
+    -- call works where GetMouseFoci is missing
+    TSF.frame:Show(); TSF.calcPanel:Show()
+    local order = {}
+    for _, f in ipairs({ TSF.frame, TSF.calcPanel }) do
+        rawset(f, "Raise", function(s) order[#order + 1] = s == TSF.frame and "profession" or "calculator" end)
+    end
+    local keepFoci, keepFocus = GetMouseFoci, GetMouseFocus
+    GetMouseFoci = nil; REMOVED.GetMouseFoci = true
+    GetMouseFocus = function() return CreateFrame("Button", nil, TSF.frame) end
+    FIRE("GLOBAL_MOUSE_DOWN")
+    EXPECT(table.concat(order, ",") == "calculator,profession", "a click in the profession window raised " .. table.concat(order, ","))
+    REMOVED.GetMouseFoci = nil; GetMouseFoci, GetMouseFocus = keepFoci, keepFocus
+    for _, f in ipairs({ TSF.frame, TSF.calcPanel }) do rawset(f, "Raise", nil) end
+    TSF.calcPanel:Hide()
     local cb = TSF.onTopCB
     local function tick(v) rawset(cb, "GetChecked", function() return v end); cb:GetScript("OnClick")(cb) end
     tick(true); all("HIGH")
@@ -2091,7 +2107,7 @@ do
     rawset(cb, "GetChecked", nil)
     S.keepOnTop = keepTop
 end
-print("  PASS " .. TAG .. "42 2.2.5 window layering on TBC Anniversary: both windows, the Material Calculator, Find a Crafter, Order history and the Item info box on the normal layer, toplevel; Keep ProfessionBuddy on top moves them to HIGH and back; in combat it waits for combat to end")
+print("  PASS " .. TAG .. "42 2.2.5 window layering on TBC Anniversary: both windows, the Material Calculator, Find a Crafter, Order history and the Item info box on the normal layer, toplevel; a click in the profession window raises the calculator too; Keep ProfessionBuddy on top moves them to HIGH and back; in combat it waits for combat to end")
 
 -- U43/C43 2.2.5 recipe indent (Avo's mockup) on TBC Anniversary, in both
 -- looks: 14 px under a category, 28 under a subcategory, none without

@@ -5265,7 +5265,7 @@ function TSF:BuildCalcPanel()
         if addon.UI and addon.UI.UpdateSideClamp then addon.UI:UpdateSideClamp(self.frame, { s }, s) end
     end)
     -- after its OnShow script, which would drop the raise hooked on it
-    addon.UI:LayerWindow(calc)
+    addon.UI:LayerWindow(calc, self.frame)
 
     calc.TitleText:SetText("Material Calculator")
 
