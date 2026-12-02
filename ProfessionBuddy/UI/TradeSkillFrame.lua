@@ -2780,7 +2780,8 @@ function TSF:UpdateLinkButton()
 end
 
 ----------------------------------------------------------------------
--- Persistent bottom nav strip (Characters / Friends / Guild / Orders / Shuffle)
+-- Persistent bottom nav strip (Characters / Friends / Guild / Orders /
+-- Shuffle / Cooldowns)
 -- Mirrors the main /pb window's bottom tabs so navigation is the same
 -- everywhere. From the profession window these navigate by swapping to
 -- the main window on that tab (same behavior the old top Friends icon
@@ -2805,6 +2806,10 @@ function TSF:BuildNavStrip(parent)
         -- the vendor shuffle (2.2.0), as on the main window
         { text = "Shuffle", toggle = function()
             if addon.ShufflePanel then addon.ShufflePanel:Toggle() end
+        end },
+        -- profession cooldowns (2.2.6), as on the main window
+        { text = "Cooldowns", toggle = function()
+            if addon.CooldownsPanel then addon.CooldownsPanel:Toggle() end
         end },
     }
 
@@ -3924,6 +3929,8 @@ local function fmtCooldown(secs)
     if m > 0 then return m .. "m" end
     return "<1m"
 end
+-- the Cooldowns tab's times read the same (UI/CooldownsPanel.lua)
+TSF.FormatCooldown = fmtCooldown
 
 -- Orange "\nOn cooldown: ready in ..." suffix for the viewed character's recipe
 -- (self or a scanned alt), or "" if none active. Uses the absolute readyAt from

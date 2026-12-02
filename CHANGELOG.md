@@ -2,6 +2,17 @@
 
 Every ProfessionBuddy release, newest first. Each entry lists what is new, what changed and what was fixed, and whether it works with older versions.
 
+## 2.2.6 - 2026-12-02
+
+A Cooldowns tab shows every cooldown craft you and your alts know and when each is ready.
+
+<!-- more -->
+
+**Changes**
+
+- A Cooldowns tab, in the main window and at the bottom of the profession window, lists every recipe with a cooldown that you and your alts know, grouped by character. Each row shows the recipe, who knows it, the time left or Ready in green, and the profession. Hover a row for the exact day and hour it is ready. Recipes on one shared timer, like transmutes, are one row, such as Transmutes (2), and hovering it lists them. Characters with something ready come first, then the soonest. Click a character's heading to collapse their rows into one line, like 2 ready, next in 4h 12m; ProfessionBuddy remembers it after a /reload. Untick Show ready to list only what is still on cooldown. Click the Who heading to sort characters by name. Click a row to open that recipe in the profession window.
+- Type /pb cooldowns to open the Cooldowns tab, and /pb shuffle to open the Shuffle tab.
+
 ## 2.2.5 - 2026-12-01
 
 Other windows can come in front of ProfessionBuddy, and recipes indent under their category.

@@ -3,7 +3,7 @@
 ## Notes: Cross-character profession management, recipe tracking, and material calculator for TBC Classic Anniversary
 ## IconTexture: Interface\Icons\Spell_Fire_Fire
 ## Author: m4ru
-## Version: 2.2.5
+## Version: 2.2.6
 ## SavedVariables: ProfBuddyDB
 ## OptionalDeps: Auctionator, TradeSkillMaster
 ## DefaultState: enabled
@@ -51,6 +51,7 @@ UI/FriendsPanel.lua
 UI/GuildPanel.lua
 UI/OrdersPanel.lua
 UI/ShufflePanel.lua
+UI/CooldownsPanel.lua
 UI/MailHelper.lua
 UI/TradeSkillFrame.lua
 UI/Trainer.lua

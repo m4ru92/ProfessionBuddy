@@ -6,7 +6,7 @@
 ProfBuddy = ProfBuddy or {}
 
 local addon = ProfBuddy
-addon.version = "2.2.5"
+addon.version = "2.2.6"
 addon.modules = {}
 
 -- Professions with a browsable recipe list in the static DB. The gathering
@@ -1041,6 +1041,18 @@ SlashCmdList["PROFBUDDY"] = function(msg)
     elseif msg == "guild" then
         if addon.GuildPanel then
             addon.GuildPanel:Toggle()
+        end
+
+    -- the Shuffle and Cooldowns tabs (2.2.6); each keeps an open
+    -- profession behind it, as the bottom tabs do
+    elseif msg == "shuffle" then
+        if addon.ShufflePanel then
+            addon.ShufflePanel:Toggle()
+        end
+
+    elseif msg == "cooldowns" then
+        if addon.CooldownsPanel then
+            addon.CooldownsPanel:Toggle()
         end
 
     elseif msg:sub(1, 4) == "comm" or msg:sub(1, 5) == "share" then

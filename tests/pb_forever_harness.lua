@@ -6081,7 +6081,7 @@ local function F92()
     -- the profession window holds secure buttons: the game protects it
     EXPECT(TSF.frame:IsProtected(), "harness: the profession window is not protected")
     -- the bottom tabs, each in combat
-    local names = { "Characters", "Friends", "Guild", "Orders", "Shuffle" }
+    local names = { "Characters", "Friends", "Guild", "Orders", "Shuffle", "Cooldowns" }
     for i, name in ipairs(names) do
         clean(); open()
         fight(true); PRINTS = {}
@@ -6097,8 +6097,9 @@ local function F92()
     -- /pb, /pb friends with the profession window open
     -- every one parks it, as each does out of combat (2.2.0: /pb and /pb
     -- friends closed it until TEST-a6)
-    local parks = { [""] = true, friends = true, chars = true, guild = true, orders = true }
-    for _, cmd in ipairs({ "", "friends", "chars", "guild", "orders" }) do
+    local parks = { [""] = true, friends = true, chars = true, guild = true, orders = true,
+                    shuffle = true, cooldowns = true }
+    for _, cmd in ipairs({ "", "friends", "chars", "guild", "orders", "shuffle", "cooldowns" }) do
         clean(); open()
         fight(true); PRINTS = {}
         SlashCmdList.PROFBUDDY(cmd); FLUSH()
@@ -7010,9 +7011,9 @@ local function F101()
         cast(); cast()
         EXPECT(not TSF._craftingActive and TSF.qtyBox:GetText() == "1", label .. ": the batch did not end at zero")
     end
-    local names = { "Characters", "Friends", "Guild", "Orders", "Shuffle" }
+    local names = { "Characters", "Friends", "Guild", "Orders", "Shuffle", "Cooldowns" }
     for i, name in ipairs(names) do run(name .. " tab, Back", tab(i), backBtn) end
-    for _, cmd in ipairs({ "", "friends", "chars", "guild", "orders" }) do
+    for _, cmd in ipairs({ "", "friends", "chars", "guild", "orders", "shuffle", "cooldowns" }) do
         run("/pb " .. cmd .. ", Back", slash(cmd), backBtn)
     end
     run("Characters tab, the parked icon", tab(1), cover)
@@ -10165,4 +10166,149 @@ print("  PASS F131 2.2.5 window layering: the main window, profession window, Ma
 end)()
 print("  PASS F132 2.2.5 recipe indent: in Category and Rarity sort a recipe's icon sits 14 px in under its category and 28 under a subcategory, a recipe with no icon the same; Name sort and the Vendor view have no headers and no indent")
 
-print("ALL FOREVER TESTS PASS (132)")
+-- F133 2.2.6 Cooldowns tab, build A: a 6th tab and bottom tab, also
+-- /pb cooldowns. One group per character (you and your alts; a friend
+-- is not listed yet), one row per recipe with a cooldown, one row per
+-- shared timer ("Transmutes (2)"). Groups go by their soonest cooldown,
+-- or by name from the Who heading; Show ready hides the ready rows; a
+-- heading click collapses its group and the state is saved; a row click
+-- opens that recipe; a cast repaints the tab.
+;(function()
+    local PB = ProfBuddy
+    local CDP, UI, TSF = PB.CooldownsPanel, PB.UI, PB.TradeSkillFrame
+    local me = PB:PlayerKey()
+    local chars = PB.db.characters
+    local keepChars = {}
+    for k, v in pairs(chars) do keepChars[k] = v end
+    local keepContacts, keepTime = PB.db.contacts, time
+    local keepAlch, keepTail = chars[me].professions.Alchemy, chars[me].professions.Tailoring
+    local now = 100000
+    time = function() return now end
+    -- you: two transmutes on the shared timer (one saved later than the
+    -- other), Iron to Gold on its own timer and ready
+    chars[me].professions.Alchemy = { recipes = {
+        ["Transmute: Arcanite"] = { spellID = 17187, cooldownReadyAt = now + 3600 },
+        ["Transmute: Air to Fire"] = { spellID = 17559, cooldownReadyAt = now + 7200 },
+        ["Transmute: Iron to Gold"] = { spellID = 11479 },
+        ["Elixir of Lesser Agility"] = { spellID = 2333 } } }
+    -- an alt: Mooncloth 2 days away; a friend: not listed in build A
+    chars["Altcd-Realm"] = { class = "MAGE", professions = { Tailoring = { recipes = {
+        ["Mooncloth"] = { spellID = 18560, cooldownReadyAt = now + 2 * 86400 + 3 * 3600 } } } } }
+    chars["Palcd-Realm"] = { isRemote = true, professions = { Alchemy = { recipes = {
+        ["Transmute: Arcanite"] = { spellID = 17187 } } } } }
+    PB.db.contacts = { ["Palcd-Realm"] = { name = "Palcd" } }
+    PB.db.cooldownsCollapsed = nil
+
+    -- the tabs: 6th on the main window and the profession window
+    EXPECT(UI.frame.tabs[6] and UI.frame.tabs[6].name == "cooldowns" and #UI.frame.tabs == 6, "Cooldowns is not the 6th tab")
+    TSF:EnsureFrame()
+    EXPECT(#TSF.navTabs == 6 and TSF.navTabs[6]:GetText() == "Cooldowns", "the profession window has no Cooldowns bottom tab")
+    SlashCmdList.PROFBUDDY("cooldowns"); FLUSH()
+    EXPECT(UI.frame:IsShown() and UI.frame.tabs[UI.activeTab].name == "cooldowns", "/pb cooldowns did not open the tab")
+    SlashCmdList.PROFBUDDY("shuffle"); FLUSH()
+    EXPECT(UI.frame.tabs[UI.activeTab].name == "shuffle", "/pb shuffle did not open the Shuffle tab")
+    SlashCmdList.PROFBUDDY("cooldowns"); FLUSH()
+    -- the tab as it opens for a player (F93's combat clicks untick the box)
+    CDP.whoFilter, CDP.showReady, CDP.sortKey, CDP.sortAsc = "Everyone", true, "cooldown", true
+    CDP:Refresh()
+
+    local function lines()
+        local out = {}
+        for _, l in ipairs(CDP.list) do
+            out[#out + 1] = l.group and ("G:" .. PB:ShortName(l.group.key)) or ("R:" .. l.entry.label .. "=" .. l.entry.left)
+        end
+        return table.concat(out, ", ")
+    end
+    local mine = PB:ShortName(me)
+    local want = "G:" .. mine .. ", R:Transmute: Iron to Gold=0, R:Transmutes (2)=7200, G:Altcd, R:Mooncloth=" .. (2 * 86400 + 3 * 3600)
+    EXPECT(lines() == want, "the list: " .. lines())
+    -- the rows as shown
+    local r = CDP.rows
+    EXPECT(r[1].headText:GetText():find(mine, 1, true) and r[1].headText:GetText():find("1 ready, next in 2h 0m", 1, true),
+           "your heading: " .. tostring(r[1].headText:GetText()))
+    EXPECT(r[2].cdText:GetText() == "|cff00ff00Ready|r" and r[3].cdText:GetText() == "2h 0m"
+           and r[5].cdText:GetText() == "2d 3h" and r[5].whoText:GetText() == "Altcd" and r[5].profText:GetText() == "Tailoring",
+           "the times: " .. tostring(r[2].cdText:GetText()) .. " " .. tostring(r[3].cdText:GetText()) .. " " .. tostring(r[5].cdText:GetText()))
+    -- a shared timer's tooltip lists its recipes and the exact time
+    local tip = {}
+    rawset(GameTooltip, "_lines", tip)
+    CDP:ShowRowTip(r[3])
+    local t = table.concat(tip, "\n")
+    EXPECT(t:find("One shared timer for:", 1, true) and t:find("  Transmute: Air to Fire", 1, true)
+           and t:find("  Transmute: Arcanite", 1, true) and t:find("Ready in 2h 0m | ", 1, true), "the shared timer's tooltip: " .. t)
+    -- a heading's tooltip lists every cooldown that character has
+    for i = #tip, 1, -1 do tip[i] = nil end
+    CDP:ShowRowTip(r[1])
+    t = table.concat(tip, "\n")
+    EXPECT(t:find("Transmute: Iron to Gold | |cff00ff00Ready|r", 1, true) and t:find("Transmutes (2) | 2h 0m", 1, true)
+           and t:find("Click to hide the rows.", 1, true), "your heading's tooltip: " .. t)
+    rawset(GameTooltip, "_lines", nil)
+
+    -- a row click opens that recipe, in the View as it is
+    local keepOpen, opened = TSF.OpenRecipeFor, nil
+    TSF.OpenRecipeFor = function(_, ...) opened = { ... } end
+    r[3]:GetScript("OnClick")(r[3])
+    EXPECT(opened and opened[1] == me and opened[2] == "Alchemy" and opened[3] == "Transmute: Air to Fire" and opened[4] == false,
+           "a row click opened " .. tostring(opened and opened[3]))
+    TSF.OpenRecipeFor = keepOpen
+
+    -- Show ready off: the ready row goes; a group with only ready rows goes
+    rawset(CDP.readyCheck, "GetChecked", function() return false end)
+    CDP.readyCheck:GetScript("OnClick")(CDP.readyCheck)
+    EXPECT(lines() == "G:" .. mine .. ", R:Transmutes (2)=7200, G:Altcd, R:Mooncloth=" .. (2 * 86400 + 3 * 3600), "Show ready off: " .. lines())
+    -- unticked, a character goes by the rows shown: the alt's 10 minutes
+    -- beats your 2 hours though your Iron to Gold is ready
+    local moon = chars["Altcd-Realm"].professions.Tailoring.recipes["Mooncloth"]
+    local keepMoon = moon.cooldownReadyAt
+    moon.cooldownReadyAt = now + 600; CDP:Refresh()
+    EXPECT(lines() == "G:Altcd, R:Mooncloth=600, G:" .. mine .. ", R:Transmutes (2)=7200", "Show ready off, by the rows shown: " .. lines())
+    moon.cooldownReadyAt = keepMoon; CDP:Refresh()
+    rawset(CDP.readyCheck, "GetChecked", function() return true end)
+    CDP.readyCheck:GetScript("OnClick")(CDP.readyCheck)
+    rawset(CDP.readyCheck, "GetChecked", nil)
+
+    -- Who: by name, both ways; then back to the soonest
+    CDP.headerBtns.who:GetScript("OnClick")(CDP.headerBtns.who)
+    local asc = { mine, "Altcd" }
+    table.sort(asc, function(a, b) return a:lower() < b:lower() end)
+    EXPECT(PB:ShortName(CDP.list[1].group.key) == asc[1], "Who A to Z: " .. lines())
+    EXPECT(CDP.headerBtns.who.label:GetText() == "Who ^", "the Who heading: " .. tostring(CDP.headerBtns.who.label:GetText()))
+    CDP.headerBtns.who:GetScript("OnClick")(CDP.headerBtns.who)
+    EXPECT(PB:ShortName(CDP.list[1].group.key) == asc[2], "Who Z to A: " .. lines())
+    CDP.headerBtns.cooldown:GetScript("OnClick")(CDP.headerBtns.cooldown)
+    EXPECT(lines() == want, "back to Cooldown: " .. lines())
+
+    -- collapse: one line for the character, saved by its key
+    r[1]:GetScript("OnClick")(r[1])
+    EXPECT(lines() == "G:" .. mine .. ", G:Altcd, R:Mooncloth=" .. (2 * 86400 + 3 * 3600), "collapsed: " .. lines())
+    EXPECT(PB.db.cooldownsCollapsed and PB.db.cooldownsCollapsed[PB:NormKey(me)] == true, "the collapse was not saved")
+    EXPECT(r[1].headText:GetText():find("1 ready, next in 2h 0m", 1, true), "the collapsed summary: " .. tostring(r[1].headText:GetText()))
+    CDP:Refresh()
+    EXPECT(lines() == "G:" .. mine .. ", G:Altcd, R:Mooncloth=" .. (2 * 86400 + 3 * 3600), "collapsed after a refresh: " .. lines())
+    r[1]:GetScript("OnClick")(r[1])
+    EXPECT(lines() == want and PB.db.cooldownsCollapsed[PB:NormKey(me)] == nil, "expanded again: " .. lines())
+
+    -- a cast: Iron to Gold's own hour starts and the tab repaints
+    EXPECT(PB.Scanner:OnCooldownCast(11479) == 1, "the cast set no recipe")
+    EXPECT(lines() == "G:" .. mine .. ", R:Transmute: Iron to Gold=3600, R:Transmutes (2)=7200, G:Altcd, R:Mooncloth="
+           .. (2 * 86400 + 3 * 3600), "after the cast: " .. lines())
+    -- time passes: the tab counts down on its own
+    now = now + 3600
+    CDP.listFrame:GetScript("OnUpdate")(CDP.listFrame, 30)
+    EXPECT(CDP.rows[2].cdText:GetText() == "|cff00ff00Ready|r", "an hour on, Iron to Gold: " .. tostring(CDP.rows[2].cdText:GetText()))
+
+    -- Who: Friends shows nothing yet; You and alts both
+    CDP.whoFilter = "Friends"; CDP:Repaint()
+    EXPECT(#CDP.list == 0 and CDP.empty:IsShown() and CDP.empty:GetText() == "No one here knows a recipe with a cooldown.",
+           "Friends: " .. lines())
+    CDP.whoFilter = "Everyone"; CDP:Repaint()
+
+    UI:Hide(); FLUSH()
+    time = keepTime
+    for k in pairs(chars) do if keepChars[k] == nil then chars[k] = nil end end
+    chars[me].professions.Alchemy, chars[me].professions.Tailoring = keepAlch, keepTail
+    PB.db.contacts, PB.db.cooldownsCollapsed = keepContacts, nil
+end)()
+print("  PASS F133 2.2.6 Cooldowns tab A: the 6th tab, its bottom tab, /pb cooldowns and /pb shuffle; you and your alts grouped, soonest first, a shared timer as one row with its recipes in the tooltip, Ready in green and times as 2d 3h / 2h 0m; Show ready, Who sorting both ways, a saved collapse with its summary, a row click opening the recipe, a cast and the countdown repainting it; no friend rows yet")
+
+print("ALL FOREVER TESTS PASS (133)")
