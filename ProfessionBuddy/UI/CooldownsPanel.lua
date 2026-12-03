@@ -1,10 +1,12 @@
 -- ProfessionBuddy  --  UI/CooldownsPanel.lua
--- The Cooldowns tab (2.2.6): every recipe with a cooldown that you and your
--- alts know, grouped by character, with when each is ready. Which recipes
--- have a cooldown and which share one timer come from the baked
--- addon.Cooldowns (Data/Cooldowns.lua, Data/Forever/Cooldowns.lua); the
--- ready times are the ones the scan and a cast save (Scanner.lua). Built
--- like the Shuffle tab (UI/ShufflePanel.lua).
+-- The Cooldowns tab (2.2.6): every recipe with a cooldown that you, your
+-- alts, your friends and your guildmates know, grouped by character, with
+-- when each is ready. Which recipes have a cooldown and which share one
+-- timer come from the baked addon.Cooldowns (Data/Cooldowns.lua,
+-- Data/Forever/Cooldowns.lua); the ready times are the ones the scan and a
+-- cast save (Scanner.lua), and a friend's or guildmate's come with their
+-- recipes in a sync (Comm.lua). Built like the Shuffle tab
+-- (UI/ShufflePanel.lua).
 
 local addon = ProfBuddy
 local CDP = addon:NewModule("CooldownsPanel")
@@ -32,6 +34,7 @@ local COLS = {
     { key = "who",      label = "Who",        x = 242, w = 146 },
     { key = "cooldown", label = "Cooldown",   x = 392, w = 100 },
     { key = "prof",     label = "Profession", x = 496, w = 120 },
+    { key = "synced",   label = "Synced",     x = 620, w = 84 },
 }
 local COL = {}
 for _, c in ipairs(COLS) do COL[c.key] = c end
@@ -43,9 +46,8 @@ local WHO_ALLOWS = {
     ["Friends"]      = { friend = true },
     ["Guild"]        = { guild = true },
 }
--- Rows for these only: friends' and guildmates' synced times are not
--- listed yet
-local LISTED = { you = true, alt = true }
+-- Friends and guildmates: their times are as of their last sync
+local REMOTE = { friend = true, guild = true }
 
 -- PB's own names for the shared timers (the game's are in
 -- addon.CooldownGroups): one row stands for every recipe on it
@@ -58,10 +60,30 @@ local function Fmt(secs)
     return TSF and TSF.FormatCooldown and TSF.FormatCooldown(secs) or tostring(math.floor(secs))
 end
 
--- "Ready" in green, or the time left
-local function LeftText(e)
-    if e.left <= 0 then return GREEN .. "Ready|r" end
-    return Fmt(e.left)
+-- "Ready" in green, or the time left; gray when the sync is old
+local function LeftText(e, old)
+    if e.left <= 0 then return (old and GREY or GREEN) .. "Ready|r" end
+    return old and (GREY .. Fmt(e.left) .. "|r") or Fmt(e.left)
+end
+
+-- "4h ago": how long since a friend's or guildmate's recipes came
+local function AgoText(age)
+    local FP = addon.FriendsPanel
+    if FP and FP.FormatElapsed then return FP:FormatElapsed(age) end
+    return Fmt(age) .. " ago"
+end
+
+-- Settings > Friend data > "Cooldowns turn gray after" (1, 3 or 7 days)
+function CDP:StaleDays()
+    local d = tonumber(addon.db and addon.db.settings and addon.db.settings.cooldownStaleDays)
+    return (d and d > 0) and d or 3
+end
+
+-- A friend's or guildmate's group or row synced longer ago than that, or
+-- never: they may have used a cooldown since
+function CDP:IsOld(x)
+    if not REMOTE[x.rel] then return false end
+    return not x.age or x.age > self:StaleDays() * 86400
 end
 
 -- The collapsed characters, saved across /reload and relog by their
@@ -124,8 +146,15 @@ function CDP:Build()
     local now = time()
     for key, charData in pairs(DS:GetAllCharacters() or {}) do
         local rel = type(charData) == "table" and SP:Relation(key, charData)
-        if rel and LISTED[rel] and charData.professions
+        if rel and charData.professions
            and (rel == "you" or addon:ShowsFaction(charData, key)) then
+            -- a friend's or guildmate's recipes came when they last synced
+            -- (recipesSync; before 2.2.6 only lastSync was kept)
+            local age
+            if REMOTE[rel] then
+                local at = tonumber(charData.recipesSync) or tonumber(charData.lastSync) or 0
+                age = at > 0 and math.max(0, now - at) or nil
+            end
             local byTimer, rows = {}, {}
             for profName, prof in pairs(charData.professions) do
                 for name, rec in pairs(type(prof) == "table" and prof.recipes or {}) do
@@ -137,13 +166,18 @@ function CDP:Build()
                         local e = byTimer[id]
                         if not e then
                             e = { key = key, rel = rel, prof = profName, timer = cd[2],
-                                  recipes = {}, readyAt = 0 }
+                                  recipes = {}, readyAt = 0, age = age }
                             byTimer[id] = e
                             rows[#rows + 1] = e
                         end
                         e.recipes[#e.recipes + 1] = name
                         e.icon = e.icon or rec.icon
                         e.itemID = e.itemID or rec.itemID
+                        if not (e.icon or e.itemID) then
+                            -- a synced recipe has no icon: the item it makes
+                            local st = addon.RecipeDB and addon.RecipeDB:GetRecipeBySpell(sid)
+                            e.itemID = st and st.itemID
+                        end
                         -- the game locks every recipe on a shared timer for
                         -- the same time: the latest one saved stands for it
                         if (rec.cooldownReadyAt or 0) > e.readyAt then e.readyAt = rec.cooldownReadyAt end
@@ -152,7 +186,7 @@ function CDP:Build()
             end
             if #rows > 0 then
                 local g = { key = key, rel = rel, class = charData.class, rows = rows,
-                            ready = 0, soonest = nil, nextLeft = nil }
+                            ready = 0, soonest = nil, nextLeft = nil, age = age }
                 for _, e in ipairs(rows) do
                     table.sort(e.recipes)
                     e.open = e.recipes[1]
@@ -195,14 +229,17 @@ function CDP:SortValue(e, key)
     if key == "recipe" then return e.label end
     if key == "who" then return addon:ShortName(e.key) end
     if key == "prof" then return e.prof end
+    if key == "synced" then return e.age end
     return e.left
 end
 
--- "2 ready, next in 4h 12m": a character's summary
+-- "2 ready, next in 4h 12m": a character's summary, and when an old
+-- sync's times came
 function CDP:Summary(g)
     local parts = {}
     if g.ready > 0 then parts[#parts + 1] = g.ready .. " ready" end
     if g.nextLeft then parts[#parts + 1] = "next in " .. Fmt(g.nextLeft) end
+    if self:IsOld(g) then parts[#parts + 1] = g.age and ("synced " .. AgoText(g.age)) or "never synced" end
     return table.concat(parts, ", ")
 end
 
@@ -263,7 +300,7 @@ end
 ----------------------------------------------------------------------
 function CDP:CreateRow(parent)
     local row = CreateFrame("Button", nil, parent)
-    row:RegisterForClicks("LeftButtonUp")
+    row:RegisterForClicks("LeftButtonUp", "RightButtonUp")
 
     -- a character's heading: the background and one line across the row
     local bg = row:CreateTexture(nil, "BACKGROUND")
@@ -295,14 +332,20 @@ function CDP:CreateRow(parent)
     row.whoText  = cell(COL.who)
     row.cdText   = cell(COL.cooldown)
     row.profText = cell(COL.prof)
+    row.syncText = cell(COL.synced)
 
     local hl = row:CreateTexture(nil, "HIGHLIGHT")
     hl:SetAllPoints()
     Theme:Fill(hl, "guildRowHover")
 
-    row:SetScript("OnClick", function(r)
+    row:SetScript("OnClick", function(r, button)
         local line = r._line
         if not line then return end
+        if button == "RightButton" then
+            -- a friend or guildmate: the Guild tab's Whisper and Invite menu
+            CDP:ShowMenu(r, (line.group or line.entry).key, (line.group or line.entry).rel)
+            return
+        end
         if line.group then
             -- a heading opens or closes its character's rows
             local g = line.group
@@ -343,11 +386,14 @@ function CDP:ShowRowTip(row)
             if a.left ~= b.left then return a.left < b.left end
             return a.label < b.label
         end)
+        local old = self:IsOld(g)
         for _, e in ipairs(all) do
-            GameTooltip:AddDoubleLine(e.label, LeftText(e), 0.9, 0.9, 0.9, 1, 1, 1)
+            GameTooltip:AddDoubleLine(e.label, LeftText(e, old), 0.9, 0.9, 0.9, 1, 1, 1)
         end
+        self:AddSyncLines(g)
         GameTooltip:AddLine(self:IsCollapsed(g.key) and "Click to show the rows." or "Click to hide the rows.",
             0.5, 0.5, 0.5)
+        if REMOTE[g.rel] then GameTooltip:AddLine("Right-click to whisper or invite.", 0.5, 0.5, 0.5) end
     else
         local e = line.entry
         GameTooltip:SetText(e.label, 1, 1, 1)
@@ -361,9 +407,54 @@ function CDP:ShowRowTip(row)
         else
             GameTooltip:AddDoubleLine("Ready in " .. Fmt(e.left), ReadyAtText(e), 1, 0.82, 0, 1, 1, 1)
         end
+        self:AddSyncLines(e)
         GameTooltip:AddLine("Click to open " .. e.open .. ".", 0.5, 0.5, 0.5)
+        if REMOTE[e.rel] then GameTooltip:AddLine("Right-click to whisper or invite.", 0.5, 0.5, 0.5) end
     end
     GameTooltip:Show()
+end
+
+-- A friend's or guildmate's tooltip: when their times came, and whether
+-- that is old
+function CDP:AddSyncLines(x)
+    if not REMOTE[x.rel] then return end
+    if not x.age then
+        GameTooltip:AddLine("Never synced, so these times may be out of date.", 0.5, 0.5, 0.5, true)
+    elseif self:IsOld(x) then
+        GameTooltip:AddLine("Synced " .. AgoText(x.age) .. ", so these times may be out of date.", 0.5, 0.5, 0.5, true)
+    else
+        -- "Just now" heads the Synced column; mid-sentence it is lower case
+        GameTooltip:AddLine("Synced " .. AgoText(x.age):gsub("^Just now", "just now") .. ".", 0.7, 0.7, 0.7)
+    end
+end
+
+----------------------------------------------------------------------
+-- Right-click on a friend's or guildmate's row: the Guild tab's menu
+-- (GuildPanel.lua, GP:ShowMemberMenu), Whisper and Invite. Your own and
+-- your alts' rows have none.
+----------------------------------------------------------------------
+-- Online: true or false when the guild roster or your friends list
+-- knows, nil when neither does
+function CDP:OnlineState(key, name)
+    local C = addon.Comm
+    if C and C.IsGuildMember and C:IsGuildMember(key) and C.GuildOnline then
+        local online = C:GuildOnline(key)
+        if online ~= nil then return online end
+    end
+    local get = C_FriendList and C_FriendList.GetFriendInfo
+    local info = get and name and get(name)
+    if type(info) == "table" then return info.connected and true or false end
+    return nil
+end
+
+function CDP:ShowMenu(row, key, rel)
+    local GP = addon.GuildPanel
+    if not (REMOTE[rel] and GP and GP.ShowMemberMenu) then return end
+    local C = addon.Comm
+    local name = C and C.WhisperName and C:WhisperName(key) or addon:ShortName(key)
+    -- greyed only when PB knows they are offline: a whisper to someone
+    -- offline just gets the game's "No player named" line
+    GP:ShowMemberMenu(row, { name = name, charKey = key, online = self:OnlineState(key, name) ~= false })
 end
 
 function CDP:CreateContent(parent)
@@ -562,7 +653,7 @@ function CDP:UpdateRows()
             row.headText:SetText(arrow .. name .. you .. "  " .. GREY .. self:Summary(g) .. "|r")
             row.bg:Show(); row.headText:Show()
             row.icon:Hide()
-            for _, fs in ipairs({ row.nameText, row.whoText, row.cdText, row.profText }) do fs:Hide() end
+            for _, fs in ipairs({ row.nameText, row.whoText, row.cdText, row.profText, row.syncText }) do fs:Hide() end
             row:Show()
         elseif line then
             local e = line.entry
@@ -574,11 +665,18 @@ function CDP:UpdateRows()
             end
             row.icon:SetTexture(icon or "Interface\\Icons\\INV_Misc_QuestionMark")
             row.icon:Show()
-            row.nameText:SetText(e.label)
-            row.whoText:SetText(addon:ShortName(e.key))
-            row.cdText:SetText(LeftText(e))
-            row.profText:SetText(e.prof)
-            for _, fs in ipairs({ row.nameText, row.whoText, row.cdText, row.profText }) do fs:Show() end
+            -- an old sync: the whole row gray
+            local old = self:IsOld(e)
+            local g1, g2 = old and GREY or "", old and "|r" or ""
+            row.nameText:SetText(g1 .. e.label .. g2)
+            row.whoText:SetText(g1 .. addon:ShortName(e.key) .. g2)
+            row.cdText:SetText(LeftText(e, old))
+            row.profText:SetText(g1 .. e.prof .. g2)
+            local synced = ""
+            if REMOTE[e.rel] then synced = e.age and AgoText(e.age) or "Never" end
+            row.syncText:SetText(synced ~= "" and ((old and GREY or "|cffb3b3b3") .. synced .. "|r") or "")
+            row.icon:SetDesaturated(old)
+            for _, fs in ipairs({ row.nameText, row.whoText, row.cdText, row.profText, row.syncText }) do fs:Show() end
             row:Show()
         else
             row:Hide()

@@ -7767,7 +7767,23 @@ function TSF:BuildSettingsPanel(parent)
         end
     end)
     TSF.guildFillCB = guildFillCB
-    yLeft = yLeft - 28   -- the 24 px check box and 4 px, matching the top
+    yLeft = yLeft - 30
+    -- 2.2.6: friends' and guildmates' cooldowns synced longer ago than this
+    -- show gray in the Cooldowns tab (UI/CooldownsPanel.lua)
+    local CD_STALE_ORDER = { 1, 3, 7 }
+    local cdStaleOpts = {}
+    for i, d in ipairs(CD_STALE_ORDER) do cdStaleOpts[i] = d .. (d == 1 and " day" or " days") end
+    local cdStale = tonumber(settings.cooldownStaleDays) or 3
+    local cdStaleDD = CreateDropdown(content, 322, cdStaleOpts, cdStale .. (cdStale == 1 and " day" or " days"),
+        function(val)
+            settings.cooldownStaleDays = tonumber(val:match("^(%d+)")) or 3
+            local CDP = addon.CooldownsPanel
+            if CDP and CDP.parent then CDP:Repaint() end
+        end,
+        "Cooldowns turn gray after: ")
+    cdStaleDD:SetPoint("TOPLEFT", content, "TOPLEFT", COL_LEFT + 4, yLeft)
+    self.cooldownStaleDD = cdStaleDD
+    yLeft = yLeft - 24   -- the 20 px dropdown and 4 px, matching the top
 
     -- ── Prices section (Prices.lua) ───────────────────────────
     yLeft = yLeft - 20

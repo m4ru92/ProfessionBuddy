@@ -408,13 +408,27 @@ local function normFullKey(key)
     return addon:NormKey(key)
 end
 
-function Comm:SendWhisper(msgType, data, target, prio)
-    -- Same-realm targets are addressed by short name. A cross-realm target
-    -- keeps its full Name-Realm: stripping it would deliver the payload to a
-    -- same-named STRANGER on our own realm.
-    if type(target) ~= "string" then return end
+-- The name a whisper to this key goes to, and its short name. Same-realm
+-- targets are addressed by short name. A cross-realm target keeps its full
+-- Name-Realm: stripping it would deliver the whisper to a same-named
+-- STRANGER on our own realm. WoW: Forever: "First Surname" reaches a player
+-- on any connected realm, and "First Surname-Realm" is the
+-- "FirstName-SecondName" form the game reads as a surname, so a realm is
+-- never sent there. Also the Cooldowns tab's Whisper (UI/CooldownsPanel.lua).
+function Comm:WhisperName(target)
+    if type(target) ~= "string" then return nil end
     local name, realm = target:match("^([^-]+)%-?(.*)$")
-    if not name then return end
+    if not name then return nil end
+    if addon.Source and addon.Source.REALM_TOKEN then return name, name end
+    if realm ~= "" and addon:NormRealm(realm) ~= addon:NormRealm(GetRealmName()) then
+        return name .. "-" .. realm, name
+    end
+    return name, name
+end
+
+function Comm:SendWhisper(msgType, data, target, prio)
+    local to, name = self:WhisperName(target)
+    if not to then return end
     -- Remember who we just whispered so the "no player named" system line can be
     -- attributed to an addon whisper rather than something the user typed.
     self._recentWhispers = self._recentWhispers or {}
@@ -427,16 +441,7 @@ function Comm:SendWhisper(msgType, data, target, prio)
     -- dozen "No player named" lines in chat).
     local whispers = self._recentWhispers
     local function onChunk() whispers[name] = time() end
-    -- WoW: Forever: "First Surname" reaches a player on any connected realm,
-    -- and "First Surname-Realm" is the "FirstName-SecondName" form the game
-    -- reads as a surname, so a realm is never sent there.
-    if addon.Source and addon.Source.REALM_TOKEN then
-        self:Send(msgType, data, "WHISPER", name, prio, onChunk)
-    elseif realm ~= "" and addon:NormRealm(realm) ~= addon:NormRealm(GetRealmName()) then
-        self:Send(msgType, data, "WHISPER", name .. "-" .. realm, prio, onChunk)
-    else
-        self:Send(msgType, data, "WHISPER", name, prio, onChunk)
-    end
+    self:Send(msgType, data, "WHISPER", to, prio, onChunk)
 end
 
 function Comm:SendGroup(msgType, data)
@@ -1902,6 +1907,9 @@ function Comm:NotifyUIRefresh()
             tsf:RefreshCalcPanel()
         end
     end
+    -- Cooldowns tab: a friend's or guildmate's synced cooldowns
+    local CDP = addon.CooldownsPanel
+    if CDP and CDP.parent and CDP.parent:IsVisible() then CDP:Refresh() end
 end
 
 ----------------------------------------------------------------------
@@ -2190,6 +2198,9 @@ function Comm:HandleSyncData(sender, data, distribution)
         isRemote = true,
         lastSync = time(),
         lastSeen = time(),
+        -- when the recipes and cooldown times came: an inventory change
+        -- moves lastSync but not these (the Cooldowns tab's Synced)
+        recipesSync = time(),
     }
     if partial then
         charRecord.inventory   = (prev and prev.inventory) or { bags = {}, bank = {} }

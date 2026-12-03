@@ -703,6 +703,7 @@ addon:RegisterEvent("ADDON_LOADED", function(_, loadedName)
         priceBetterSale     = false, -- only the better of the two (auction less 5%, vendor)
         priceListProfit     = false, -- Profit column in the recipe list
         priceHideLoss       = false, -- hide recipes that lose money
+        cooldownStaleDays   = 3,    -- friends' and guildmates' cooldowns synced longer ago show gray (2.2.6)
         showAltInDetail     = true,
         showAltInTooltips   = true,
         showCrossFactionAlts = false,
@@ -851,6 +852,8 @@ addon:RegisterEvent("ADDON_LOADED", function(_, loadedName)
     ProfBuddyDB.windows = ProfBuddyDB.windows or {}
     -- TEST-c G2: guildmates' recipes filled in the background (UI/GuildPanel.lua)
     if ProfBuddyDB.settings.guildKeepRecipes == nil then ProfBuddyDB.settings.guildKeepRecipes = true end
+    -- 2.2.6: the Cooldowns tab's old data (UI/CooldownsPanel.lua)
+    if ProfBuddyDB.settings.cooldownStaleDays == nil then ProfBuddyDB.settings.cooldownStaleDays = 3 end
     -- 2.0.2: before this setting, Replace off always opened both windows.
     -- Players who had it off keep that; everyone else starts with it off.
     if ProfBuddyDB.settings.openBesideBlizzard == nil then

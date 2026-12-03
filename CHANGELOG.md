@@ -4,7 +4,7 @@ Every ProfessionBuddy release, newest first. Each entry lists what is new, what 
 
 ## 2.2.6 - 2026-12-02
 
-A Cooldowns tab shows every cooldown craft you and your alts know and when each is ready.
+A Cooldowns tab shows every cooldown craft you, your alts, your friends and your guildmates know and when each is ready.
 
 <!-- more -->
 
@@ -12,6 +12,7 @@ A Cooldowns tab shows every cooldown craft you and your alts know and when each 
 
 - A Cooldowns tab, in the main window and at the bottom of the profession window, lists every recipe with a cooldown that you and your alts know, grouped by character. Each row shows the recipe, who knows it, the time left or Ready in green, and the profession. Hover a row for the exact day and hour it is ready. Recipes on one shared timer, like transmutes, are one row, such as Transmutes (2), and hovering it lists them. Characters with something ready come first, then the soonest. Click a character's heading to collapse their rows into one line, like 2 ready, next in 4h 12m; ProfessionBuddy remembers it after a /reload. Untick Show ready to list only what is still on cooldown. Click the Who heading to sort characters by name. Click a row to open that recipe in the profession window.
 - Type /pb cooldowns to open the Cooldowns tab, and /pb shuffle to open the Shuffle tab.
+- The Cooldowns tab also lists your friends' and guildmates' cooldown crafts, from their last sync. The Synced column shows how long ago that was, like 4h ago. A friend's or guildmate's rows turn gray when their last sync is older than the setting Cooldowns turn gray after, under Friend data in Settings: 1 day, 3 days or 7 days, 3 days to start. Right-click a friend's or guildmate's row to whisper them or invite them to your group, the same menu as on the Guild tab.
 
 ## 2.2.5 - 2026-12-01
 

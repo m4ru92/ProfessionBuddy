@@ -2210,4 +2210,64 @@ do
 end
 print("  PASS " .. TAG .. "44 2.2.6 Cooldowns tab on TBC Anniversary: the 6th tab and its bottom tab, /pb cooldowns, Spheres (2) and Transmutes (2) as one row each, the heading's +/- in this look, a row click opening the recipe, a collapse saved")
 
-print("ALL TBC WINDOW TESTS PASS (" .. LOOK .. ", 44)")
+-- U45/C45 2.2.6 Cooldowns tab B on TBC Anniversary, in both looks: a
+-- friend on another realm and an old guildmate, the Synced column and
+-- the gray rows, the setting in Settings, and right-click Whisper to
+-- Name-Realm (a same-realm name goes short)
+do
+    local CDP, UI, TSF, GP, Comm = PB.CooldownsPanel, PB.UI, PB.TradeSkillFrame, PB.GuildPanel, PB.Comm
+    local me = PB:PlayerKey()
+    local realm = me:match("%-(.*)$")
+    local FRIEND, GUILD = "Palcd-Otherrealm", "Gildcd-" .. realm
+    local chars = PB.db.characters
+    local keepContacts, keepTime = PB.db.contacts, time
+    local keepIsGuild, keepGuildOn = Comm.IsGuildMember, Comm.GuildOnline
+    local keepTell, keepCFU = rawget(_G, "ChatFrame_SendTell"), rawget(_G, "ChatFrameUtil")
+    local now = 1000000
+    time = function() return now end
+    chars[FRIEND] = { isRemote = true, class = "PALADIN", recipesSync = now - 3 * 3600,
+        professions = { Enchanting = { recipes = {
+            ["Prismatic Sphere"] = { isKnown = true, spellID = 28027, cooldownReadyAt = now + 5 * 3600 } } } } }
+    chars[GUILD] = { isRemote = true, class = "MAGE", recipesSync = now - 8 * 86400,
+        professions = { Tailoring = { recipes = { ["Primal Mooncloth"] = { isKnown = true, spellID = 26751 } } } } }
+    PB.db.contacts = { [FRIEND] = { trusted = true, autoSync = false, lastSync = now } }
+    Comm.IsGuildMember = function(_, k) return PB:SameKey(k, GUILD) end
+    Comm.GuildOnline = function(_, k) return true end
+    SlashCmdList.PROFBUDDY("cooldowns"); FLUSH()
+    CDP.whoFilter, CDP.showReady, CDP.sortKey, CDP.sortAsc = "Everyone", true, "cooldown", true
+    CDP:Refresh()
+    local fr, gr
+    for _, r in ipairs(CDP.rows) do
+        local e = r._line and r._line.entry
+        if e and e.key == FRIEND then fr = r end
+        if e and e.key == GUILD then gr = r end
+    end
+    EXPECT(fr and fr.nameText:GetText() == "Spheres (1)" and fr.cdText:GetText() == "5h 0m"
+           and fr.syncText:GetText() == "|cffb3b3b33h ago|r", "the friend's row: " .. tostring(fr and fr.syncText:GetText()))
+    EXPECT(gr and gr.cdText:GetText() == "|cff808080Ready|r" and gr.syncText:GetText() == "|cff8080808d ago|r",
+           "the old guildmate's row: " .. tostring(gr and gr.cdText:GetText()))
+    TSF:OpenSettings("main")
+    EXPECT(TSF.cooldownStaleDD and TSF.cooldownStaleDD.selectedValue == "3 days", "Settings has no Cooldowns turn gray after")
+    TSF:CloseSettings()
+    SlashCmdList.PROFBUDDY("cooldowns"); FLUSH()
+    -- Whisper: another realm keeps it, ours goes short
+    EXPECT(Comm:WhisperName(FRIEND) == "Palcd-Otherrealm" and Comm:WhisperName(GUILD) == "Gildcd", "WhisperName")
+    local told = {}
+    ChatFrameUtil = { SendTell = function(n) told[#told + 1] = n end }
+    fr:GetScript("OnClick")(fr, "RightButton")
+    local m = GP._memberMenu
+    EXPECT(m and m:IsShown() and m.buttons[1]:IsEnabled(), "the friend's menu")
+    m.buttons[1]:GetScript("OnClick")(m.buttons[1])
+    gr:GetScript("OnClick")(gr, "RightButton")
+    m.buttons[1]:GetScript("OnClick")(m.buttons[1])
+    EXPECT(told[1] == "Palcd-Otherrealm" and told[2] == "Gildcd", "Whisper: " .. tostring(told[1]) .. ", " .. tostring(told[2]))
+    UI:Hide(); FLUSH()
+    time = keepTime
+    Comm.IsGuildMember, Comm.GuildOnline = keepIsGuild, keepGuildOn
+    ChatFrameUtil, ChatFrame_SendTell = keepCFU, keepTell
+    chars[FRIEND], chars[GUILD] = nil, nil
+    PB.db.contacts = keepContacts
+end
+print("  PASS " .. TAG .. "45 2.2.6 Cooldowns tab B on TBC Anniversary: a friend's Spheres row and Synced, an old guildmate gray, the old-data setting in Settings, right-click Whisper to Name-Realm for another realm and the short name for ours")
+
+print("ALL TBC WINDOW TESTS PASS (" .. LOOK .. ", 45)")

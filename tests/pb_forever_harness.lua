@@ -10167,8 +10167,8 @@ end)()
 print("  PASS F132 2.2.5 recipe indent: in Category and Rarity sort a recipe's icon sits 14 px in under its category and 28 under a subcategory, a recipe with no icon the same; Name sort and the Vendor view have no headers and no indent")
 
 -- F133 2.2.6 Cooldowns tab, build A: a 6th tab and bottom tab, also
--- /pb cooldowns. One group per character (you and your alts; a friend
--- is not listed yet), one row per recipe with a cooldown, one row per
+-- /pb cooldowns. One group per character (you and your alts here;
+-- friends and guildmates in F134), one row per recipe with a cooldown, one row per
 -- shared timer ("Transmutes (2)"). Groups go by their soonest cooldown,
 -- or by name from the Who heading; Show ready hides the ready rows; a
 -- heading click collapses its group and the state is saved; a row click
@@ -10191,12 +10191,10 @@ print("  PASS F132 2.2.5 recipe indent: in Category and Rarity sort a recipe's i
         ["Transmute: Air to Fire"] = { spellID = 17559, cooldownReadyAt = now + 7200 },
         ["Transmute: Iron to Gold"] = { spellID = 11479 },
         ["Elixir of Lesser Agility"] = { spellID = 2333 } } }
-    -- an alt: Mooncloth 2 days away; a friend: not listed in build A
+    -- an alt: Mooncloth 2 days away
     chars["Altcd-Realm"] = { class = "MAGE", professions = { Tailoring = { recipes = {
         ["Mooncloth"] = { spellID = 18560, cooldownReadyAt = now + 2 * 86400 + 3 * 3600 } } } } }
-    chars["Palcd-Realm"] = { isRemote = true, professions = { Alchemy = { recipes = {
-        ["Transmute: Arcanite"] = { spellID = 17187 } } } } }
-    PB.db.contacts = { ["Palcd-Realm"] = { name = "Palcd" } }
+    PB.db.contacts = {}
     PB.db.cooldownsCollapsed = nil
 
     -- the tabs: 6th on the main window and the profession window
@@ -10297,7 +10295,7 @@ print("  PASS F132 2.2.5 recipe indent: in Category and Rarity sort a recipe's i
     CDP.listFrame:GetScript("OnUpdate")(CDP.listFrame, 30)
     EXPECT(CDP.rows[2].cdText:GetText() == "|cff00ff00Ready|r", "an hour on, Iron to Gold: " .. tostring(CDP.rows[2].cdText:GetText()))
 
-    -- Who: Friends shows nothing yet; You and alts both
+    -- Who: Friends shows nothing with no friends
     CDP.whoFilter = "Friends"; CDP:Repaint()
     EXPECT(#CDP.list == 0 and CDP.empty:IsShown() and CDP.empty:GetText() == "No one here knows a recipe with a cooldown.",
            "Friends: " .. lines())
@@ -10309,6 +10307,200 @@ print("  PASS F132 2.2.5 recipe indent: in Category and Rarity sort a recipe's i
     chars[me].professions.Alchemy, chars[me].professions.Tailoring = keepAlch, keepTail
     PB.db.contacts, PB.db.cooldownsCollapsed = keepContacts, nil
 end)()
-print("  PASS F133 2.2.6 Cooldowns tab A: the 6th tab, its bottom tab, /pb cooldowns and /pb shuffle; you and your alts grouped, soonest first, a shared timer as one row with its recipes in the tooltip, Ready in green and times as 2d 3h / 2h 0m; Show ready, Who sorting both ways, a saved collapse with its summary, a row click opening the recipe, a cast and the countdown repainting it; no friend rows yet")
+print("  PASS F133 2.2.6 Cooldowns tab A: the 6th tab, its bottom tab, /pb cooldowns and /pb shuffle; you and your alts grouped, soonest first, a shared timer as one row with its recipes in the tooltip, Ready in green and times as 2d 3h / 2h 0m; Show ready, Who sorting both ways, a saved collapse with its summary, a row click opening the recipe, a cast and the countdown repainting it")
 
-print("ALL FOREVER TESTS PASS (133)")
+-- F134 2.2.6 Cooldowns tab, build B: friends' and guildmates' cooldowns
+-- from their last sync, with a Synced column (the recipes' own sync time,
+-- recipesSync; lastSync for a record from before 2.2.6). A friend or
+-- guildmate synced longer ago than Settings > Friend data > "Cooldowns
+-- turn gray after" (1, 3 or 7 days, 3 by default) shows gray with a
+-- tooltip line. Right-click on their rows opens the Guild tab's Whisper
+-- and Invite menu, greyed when PB knows they are offline; your own rows
+-- have none. A sync landing repaints the open tab.
+;(function()
+    local PB = ProfBuddy
+    local CDP, UI, TSF, GP, Comm = PB.CooldownsPanel, PB.UI, PB.TradeSkillFrame, PB.GuildPanel, PB.Comm
+    local me = PB:PlayerKey()
+    local realm = me:match("%-(.*)$")
+    local FRIEND, GUILD, STRANGER = "Pal Cd-" .. realm, "Gild Cd-" .. realm, "Strange Cd-" .. realm
+    local chars = PB.db.characters
+    local keepChars = {}
+    for k, v in pairs(chars) do keepChars[k] = v end
+    local keepContacts, keepTime = PB.db.contacts, time
+    local keepAlch, keepTail = chars[me].professions.Alchemy, chars[me].professions.Tailoring
+    local keepIsGuild, keepGuildOn = Comm.IsGuildMember, Comm.GuildOnline
+    local keepFL, keepTell = rawget(_G, "C_FriendList"), ChatFrameUtil.SendTell
+    local S = PB.db.settings
+    EXPECT(S.cooldownStaleDays == 3, "the old-data default is " .. tostring(S.cooldownStaleDays))
+    local now = 1000000
+    time = function() return now end
+    -- you: Arcanite on the transmute timer, an hour away
+    chars[me].professions.Alchemy = { recipes = {
+        ["Transmute: Arcanite"] = { spellID = 17187, cooldownReadyAt = now + 3600 } } }
+    chars[me].professions.Tailoring = nil
+    -- a friend: both transmutes (one shared row), recipes synced 2 hours
+    -- ago, an inventory change a minute ago
+    chars[FRIEND] = { isRemote = true, class = "PALADIN", recipesSync = now - 7200, lastSync = now - 60,
+        professions = { Alchemy = { recipes = {
+            ["Transmute: Arcanite"] = { isKnown = true, spellID = 17187, cooldownReadyAt = now + 1800 },
+            ["Transmute: Air to Fire"] = { isKnown = true, spellID = 17559 } } } } }
+    -- a guildmate from before 2.2.6 (lastSync only), 4 days ago: old
+    chars[GUILD] = { isRemote = true, class = "MAGE", lastSync = now - 4 * 86400,
+        professions = { Tailoring = { recipes = { ["Mooncloth"] = { isKnown = true, spellID = 18560 } } } } }
+    -- neither a contact nor a guildmate: not listed
+    chars[STRANGER] = { isRemote = true, lastSync = now, professions = { Tailoring = { recipes = {
+        ["Mooncloth"] = { isKnown = true, spellID = 18560 } } } } }
+    PB.db.contacts = { [FRIEND] = { trusted = true, autoSync = false, lastSync = now - 60 } }
+    PB.db.cooldownsCollapsed = nil
+    Comm.IsGuildMember = function(_, k) return PB:SameKey(k, GUILD) end
+    Comm.GuildOnline = function(_, k) if PB:SameKey(k, GUILD) then return false end return false end
+
+    SlashCmdList.PROFBUDDY("cooldowns"); FLUSH()
+    CDP.whoFilter, CDP.showReady, CDP.sortKey, CDP.sortAsc = "Everyone", true, "cooldown", true
+    CDP:Refresh()
+    local function lines()
+        local out = {}
+        for _, l in ipairs(CDP.list) do
+            out[#out + 1] = l.group and ("G:" .. PB:ShortName(l.group.key)) or ("R:" .. l.entry.label .. "=" .. l.entry.left)
+        end
+        return table.concat(out, ", ")
+    end
+    local mine = PB:ShortName(me)
+    local want = "G:Gild Cd, R:Mooncloth=0, G:Pal Cd, R:Transmutes (2)=1800, G:" .. mine .. ", R:Transmutes (1)=3600"
+    EXPECT(lines() == want, "the list: " .. lines())
+    local r = CDP.rows
+    -- the old guildmate: gray, with when it came
+    EXPECT(r[1].headText:GetText():find("1 ready, synced 4d ago", 1, true), "the guildmate's heading: " .. tostring(r[1].headText:GetText()))
+    EXPECT(r[2].cdText:GetText() == "|cff808080Ready|r" and r[2].nameText:GetText() == "|cff808080Mooncloth|r"
+           and r[2].whoText:GetText() == "|cff808080Gild Cd|r" and r[2].syncText:GetText() == "|cff8080804d ago|r",
+           "the old row: " .. tostring(r[2].cdText:GetText()) .. " " .. tostring(r[2].syncText:GetText()))
+    -- the friend: as usual, synced when the recipes came, not the inventory
+    EXPECT(r[4].cdText:GetText() == "30m" and r[4].nameText:GetText() == "Transmutes (2)"
+           and r[4].syncText:GetText() == "|cffb3b3b32h ago|r", "the friend's row: " .. tostring(r[4].cdText:GetText())
+           .. " " .. tostring(r[4].syncText:GetText()))
+    EXPECT(not r[3].headText:GetText():find("synced", 1, true), "a fresh heading names its sync: " .. tostring(r[3].headText:GetText()))
+    -- your own: no Synced
+    EXPECT(r[6].syncText:GetText() == "" and r[6].cdText:GetText() == "1h 0m", "your row: " .. tostring(r[6].syncText:GetText()))
+    -- the tooltips
+    local tip = {}
+    rawset(GameTooltip, "_lines", tip)
+    local function tipOf(row)
+        for i = #tip, 1, -1 do tip[i] = nil end
+        CDP:ShowRowTip(row)
+        return table.concat(tip, "\n")
+    end
+    local t = tipOf(r[4])
+    EXPECT(t:find("Synced 2h ago.", 1, true) and t:find("Right-click to whisper or invite.", 1, true), "the friend's tooltip: " .. t)
+    t = tipOf(r[2])
+    EXPECT(t:find("Synced 4d ago, so these times may be out of date.", 1, true), "the old tooltip: " .. t)
+    t = tipOf(r[1])
+    EXPECT(t:find("Mooncloth | |cff808080Ready|r", 1, true) and t:find("Synced 4d ago, so these times may be out of date.", 1, true)
+           and t:find("Right-click to whisper or invite.", 1, true), "the guildmate's heading tooltip: " .. t)
+    t = tipOf(r[6])
+    EXPECT(not t:find("Right-click", 1, true) and not t:find("Synced", 1, true), "your tooltip: " .. t)
+    rawset(GameTooltip, "_lines", nil)
+
+    -- the setting: 7 days, the guildmate is not old; 1 day, nor is the friend
+    TSF:OpenSettings("main")
+    local dd = TSF.cooldownStaleDD
+    local opts = {}
+    for _, o in ipairs(dd and dd.optionBtns or {}) do opts[#opts + 1] = o.value end
+    EXPECT(table.concat(opts, ",") == "1 day,3 days,7 days" and dd.selectedValue == "3 days", "the setting: " .. table.concat(opts, ","))
+    local function choose(v) for _, o in ipairs(dd.optionBtns) do if o.value == v then o:GetScript("OnClick")(o) end end end
+    choose("7 days")
+    EXPECT(S.cooldownStaleDays == 7 and r[2].cdText:GetText() == "|cff00ff00Ready|r" and r[2].nameText:GetText() == "Mooncloth"
+           and not r[1].headText:GetText():find("synced", 1, true), "7 days: " .. tostring(r[2].cdText:GetText()))
+    choose("1 day")
+    EXPECT(S.cooldownStaleDays == 1 and r[4].cdText:GetText() == "30m", "1 day: " .. tostring(r[4].cdText:GetText()))
+    choose("3 days")
+    TSF:CloseSettings()
+    SlashCmdList.PROFBUDDY("cooldowns"); FLUSH()
+
+    -- Who: Friends, Guild, You and alts
+    CDP.whoFilter = "Friends"; CDP:Repaint()
+    EXPECT(lines() == "G:Pal Cd, R:Transmutes (2)=1800", "Friends: " .. lines())
+    CDP.whoFilter = "Guild"; CDP:Repaint()
+    EXPECT(lines() == "G:Gild Cd, R:Mooncloth=0", "Guild: " .. lines())
+    CDP.whoFilter = "You and alts"; CDP:Repaint()
+    EXPECT(lines() == "G:" .. mine .. ", R:Transmutes (1)=3600", "You and alts: " .. lines())
+    CDP.whoFilter = "Everyone"; CDP:Repaint()
+    -- the Synced heading sorts the rows; your own come last either way
+    CDP.headerBtns.synced:GetScript("OnClick")(CDP.headerBtns.synced)
+    EXPECT(CDP.headerBtns.synced.label:GetText() == "Synced ^" and CDP:SortValue(CDP.list[4].entry, "synced") == 7200
+           and CDP:SortValue(CDP.list[6].entry, "synced") == nil, "the Synced sort")
+    CDP.headerBtns.cooldown:GetScript("OnClick")(CDP.headerBtns.cooldown)
+    EXPECT(lines() == want, "back to Cooldown: " .. lines())
+
+    -- right-click: the Guild tab's menu, Whisper to the whisper name
+    local told = {}
+    ChatFrameUtil.SendTell = function(name) told[#told + 1] = name end
+    C_FriendList = nil
+    r[4]:GetScript("OnClick")(r[4], "RightButton")
+    local m = GP._memberMenu
+    EXPECT(m and m:IsShown() and rawget(m.title, "_text") == "Pal Cd", "the friend's menu: " .. tostring(m and rawget(m.title, "_text")))
+    EXPECT(m.buttons[1]:IsEnabled() and m.buttons[2]:IsEnabled(), "the friend's menu greyed with no friends list")
+    m.buttons[1]:GetScript("OnClick")(m.buttons[1])
+    EXPECT(told[1] == Comm:WhisperName(FRIEND) and told[1] == "Pal Cd", "Whisper: " .. tostring(told[1]))
+    -- the friends list says offline: greyed
+    C_FriendList = { GetFriendInfo = function(n) if n == "Pal Cd" then return { connected = false } end end }
+    r[3]:GetScript("OnClick")(r[3], "RightButton")
+    EXPECT(m:IsShown() and not m.buttons[1]:IsEnabled() and not m.buttons[2]:IsEnabled(), "an offline friend's menu not greyed")
+    m:Hide()
+    C_FriendList = { GetFriendInfo = function(n) if n == "Pal Cd" then return { connected = true } end end }
+    r[3]:GetScript("OnClick")(r[3], "RightButton")
+    EXPECT(m:IsShown() and m.buttons[1]:IsEnabled(), "an online friend's menu greyed")
+    m:Hide()
+    -- the guild roster says the guildmate is offline: greyed
+    r[2]:GetScript("OnClick")(r[2], "RightButton")
+    EXPECT(m:IsShown() and rawget(m.title, "_text") == "Gild Cd" and not m.buttons[1]:IsEnabled(), "an offline guildmate's menu")
+    m:Hide()
+    -- your own rows: no menu, and a right-click opens no recipe
+    local keepOpen, opened = TSF.OpenRecipeFor, nil
+    TSF.OpenRecipeFor = function(_, ...) opened = { ... } end
+    r[5]:GetScript("OnClick")(r[5], "RightButton")
+    r[6]:GetScript("OnClick")(r[6], "RightButton")
+    EXPECT(not m:IsShown() and opened == nil, "your own row opened a menu or a recipe")
+    -- a left click on a friend's row opens their recipe
+    r[4]:GetScript("OnClick")(r[4], "LeftButton")
+    EXPECT(opened and opened[1] == FRIEND and opened[2] == "Alchemy" and opened[3] == "Transmute: Air to Fire" and opened[4] == false,
+           "the friend's row opened " .. tostring(opened and opened[3]))
+    TSF.OpenRecipeFor = keepOpen
+    EXPECT(PB.db.cooldownsCollapsed == nil or next(PB.db.cooldownsCollapsed) == nil, "a right-click collapsed a group")
+
+    -- a sync landing: the record and its recipesSync, and the open tab repaints
+    local AS = LibStub("AceSerializer-3.0")
+    local keepSend = Comm.SendWhisper
+    Comm.SendWhisper = function() end
+    now = now + 600
+    Comm:OnMessageReceived("PBuddy", AS:Serialize({ _type = "SYNC_DATA", _commrev = 12, class = "PALADIN", level = 60,
+        faction = chars[me].faction or "Horde", partial = true,
+        professions = { Alchemy = { skillLevel = 300, maxSkill = 300, recipeNames = { "Transmute: Arcanite" },
+                                    recipeSpells = { 17187 }, recipeCooldowns = { now + 900 } } } }), "WHISPER", FRIEND)
+    FLUSH()
+    Comm.SendWhisper = keepSend
+    EXPECT(chars[FRIEND] and chars[FRIEND].recipesSync == now, "the sync kept no recipesSync")
+    local got
+    for _, l in ipairs(CDP.list) do
+        if l.entry and l.entry.key == FRIEND then got = l.entry end
+    end
+    EXPECT(got and got.label == "Transmutes (1)" and got.left == 900 and got.age == 0, "the tab after the sync: " .. lines())
+    EXPECT(r[4].syncText:GetText() == "|cffb3b3b3Just now|r", "Synced after the sync: " .. tostring(r[4].syncText:GetText()))
+    rawset(GameTooltip, "_lines", tip)
+    t = tipOf(r[4])
+    EXPECT(t:find("Synced just now.", 1, true), "the tooltip after the sync: " .. t)
+
+    -- WhisperName: Forever never sends a realm
+    EXPECT(Comm:WhisperName("Bob Stone-" .. realm) == "Bob Stone" and Comm:WhisperName("Bob Stone-Elsewhere") == "Bob Stone",
+           "WhisperName on Forever")
+
+    UI:Hide(); FLUSH()
+    time = keepTime
+    Comm.IsGuildMember, Comm.GuildOnline = keepIsGuild, keepGuildOn
+    C_FriendList, ChatFrameUtil.SendTell = keepFL, keepTell
+    for k in pairs(chars) do if keepChars[k] == nil then chars[k] = nil end end
+    chars[me].professions.Alchemy, chars[me].professions.Tailoring = keepAlch, keepTail
+    PB.db.contacts, PB.db.cooldownsCollapsed = keepContacts, nil
+end)()
+print("  PASS F134 2.2.6 Cooldowns tab B: friends' and guildmates' cooldowns, a stranger's not; Synced from the recipes' own sync time (lastSync before 2.2.6); gray rows, heading and tooltip line past the old-data setting (1, 3 or 7 days, 3 by default); Who filters and the Synced sort; right-click Whisper and Invite, greyed when the roster or friends list says offline, none on your own rows; a sync landing repaints the tab")
+
+print("ALL FOREVER TESTS PASS (134)")
