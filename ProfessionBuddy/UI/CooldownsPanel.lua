@@ -39,12 +39,17 @@ local COLS = {
 local COL = {}
 for _, c in ipairs(COLS) do COL[c.key] = c end
 
-local WHO_FILTERS = { "Everyone", "You and alts", "Friends", "Guild" }
+-- fav: the friends and guildmates starred on the Friends or Guild tab
+-- (addon:IsFavorite), whichever they are
+local WHO_FILTERS = { "Everyone", "You, alts and favorites", "You and alts", "Favorites", "Friends", "Guild" }
+local WHO_DEFAULT = "You, alts and favorites"
 local WHO_ALLOWS = {
-    ["Everyone"]     = { you = true, alt = true, friend = true, guild = true },
-    ["You and alts"] = { you = true, alt = true },
-    ["Friends"]      = { friend = true },
-    ["Guild"]        = { guild = true },
+    ["Everyone"]                = { you = true, alt = true, friend = true, guild = true },
+    ["You, alts and favorites"] = { you = true, alt = true, fav = true },
+    ["You and alts"]            = { you = true, alt = true },
+    ["Favorites"]               = { fav = true },
+    ["Friends"]                 = { friend = true },
+    ["Guild"]                   = { guild = true },
 }
 -- Friends and guildmates: their times are as of their last sync
 local REMOTE = { friend = true, guild = true }
@@ -86,23 +91,50 @@ function CDP:IsOld(x)
     return not x.age or x.age > self:StaleDays() * 86400
 end
 
--- The collapsed characters, saved across /reload and relog by their
--- canonical key; nil = expanded. Created when first needed.
+-- The characters opened or closed, saved across /reload and relog by
+-- their canonical key: true = collapsed, false = expanded, nil = never
+-- clicked, which starts friends and guildmates collapsed (a whole guild
+-- would bury your own rows) and you and your alts expanded. Created when
+-- first needed.
 function CDP:CollapsedSet()
     addon.db.cooldownsCollapsed = addon.db.cooldownsCollapsed or {}
     return addon.db.cooldownsCollapsed
 end
 
-function CDP:IsCollapsed(key)
-    return self:CollapsedSet()[addon:NormKey(key) or key] and true or false
+function CDP:IsCollapsed(key, rel)
+    local v = self:CollapsedSet()[addon:NormKey(key) or key]
+    if v == nil then return REMOTE[rel] or false end
+    return v and true or false
 end
 
 function CDP:SetCollapsed(key, collapsed)
-    self:CollapsedSet()[addon:NormKey(key) or key] = collapsed and true or nil
+    self:CollapsedSet()[addon:NormKey(key) or key] = collapsed and true or false
+end
+
+-- Does the Who filter let this character's group through?
+function CDP:Allows(g)
+    local allow = WHO_ALLOWS[self.whoFilter] or WHO_ALLOWS[WHO_DEFAULT]
+    return allow[g.rel] or (allow.fav and REMOTE[g.rel] and addon:IsFavorite(g.key)) or false
+end
+
+-- The filter bar's Collapse all / Expand all: every character the list
+-- shows now (the Who filter and Show ready), the rest left as they are.
+-- Collapse while any of them is open.
+function CDP:AnyExpanded()
+    for _, g in ipairs(self.visibleGroups or {}) do
+        if not self:IsCollapsed(g.key, g.rel) then return true end
+    end
+    return false
+end
+
+function CDP:SetAllCollapsed(collapsed)
+    for _, g in ipairs(self.visibleGroups or {}) do self:SetCollapsed(g.key, collapsed) end
+    self.scrollOffset = 0
+    self:Repaint()
 end
 
 function CDP:Init()
-    self.whoFilter = "Everyone"
+    self.whoFilter = WHO_DEFAULT
     self.showReady = true
     self.sortKey = "cooldown"
     self.sortAsc = true
@@ -211,9 +243,10 @@ function CDP:Build()
 end
 
 ----------------------------------------------------------------------
--- Sorting: the groups go by each character's soonest cooldown (Ready
--- first), or by name when the Who heading sorts; the rows inside a group
--- by the sorted column, a second click the other way
+-- Sorting: you first, then your favorites, then everyone else; inside
+-- each, the groups go by each character's soonest cooldown (Ready first),
+-- or by name when the Who heading sorts; the rows inside a group by the
+-- sorted column, a second click the other way
 ----------------------------------------------------------------------
 function CDP:SetSort(key)
     if self.sortKey == key then
@@ -246,12 +279,11 @@ end
 -- The groups the Who filter allows, sorted, each with the rows Show ready
 -- lets through, flattened into the lines the list shows
 function CDP:Filter()
-    local allow = WHO_ALLOWS[self.whoFilter] or WHO_ALLOWS["Everyone"]
     local cmp = addon.ShufflePanel.CompareCells
     local key, asc = self.sortKey, self.sortAsc
     local groups = {}
     for _, g in ipairs(self.groups or {}) do
-        if allow[g.rel] then
+        if self:Allows(g) then
             local shown = {}
             for _, e in ipairs(g.rows) do
                 if self.showReady or e.left > 0 then shown[#shown + 1] = e end
@@ -270,24 +302,26 @@ function CDP:Filter()
                 g.order = shown[1].left
                 for _, e in ipairs(shown) do if e.left < g.order then g.order = e.left end end
                 g.name = addon:ShortName(g.key)
+                -- 1 you, 2 a favorite, 3 everyone else
+                g.tier = g.rel == "you" and 1 or (REMOTE[g.rel] and addon:IsFavorite(g.key)) and 2 or 3
                 groups[#groups + 1] = g
             end
         end
     end
     table.sort(groups, function(a, b)
+        if a.tier ~= b.tier then return a.tier < b.tier end
         if key == "who" then
             local first = cmp(a.name, b.name, asc)
             if first ~= nil then return first end
         elseif a.order ~= b.order then
             return a.order < b.order
         end
-        if (a.rel == "you") ~= (b.rel == "you") then return a.rel == "you" end
         return a.key < b.key
     end)
     local lines = {}
     for _, g in ipairs(groups) do
         lines[#lines + 1] = { group = g }
-        if not self:IsCollapsed(g.key) then
+        if not self:IsCollapsed(g.key, g.rel) then
             for _, e in ipairs(g.shown) do lines[#lines + 1] = { entry = e } end
         end
     end
@@ -349,7 +383,7 @@ function CDP:CreateRow(parent)
         if line.group then
             -- a heading opens or closes its character's rows
             local g = line.group
-            CDP:SetCollapsed(g.key, not CDP:IsCollapsed(g.key))
+            CDP:SetCollapsed(g.key, not CDP:IsCollapsed(g.key, g.rel))
             CDP:Repaint()
             CDP:ShowRowTip(r)
             return
@@ -391,7 +425,7 @@ function CDP:ShowRowTip(row)
             GameTooltip:AddDoubleLine(e.label, LeftText(e, old), 0.9, 0.9, 0.9, 1, 1, 1)
         end
         self:AddSyncLines(g)
-        GameTooltip:AddLine(self:IsCollapsed(g.key) and "Click to show the rows." or "Click to hide the rows.",
+        GameTooltip:AddLine(self:IsCollapsed(g.key, g.rel) and "Click to show the rows." or "Click to hide the rows.",
             0.5, 0.5, 0.5)
         if REMOTE[g.rel] then GameTooltip:AddLine("Right-click to whisper or invite.", 0.5, 0.5, 0.5) end
     else
@@ -477,7 +511,8 @@ function CDP:CreateContent(parent)
     self.filterBar = filterBar
 
     if CreateDropdown then
-        local whoDD = CreateDropdown(filterBar, 140, WHO_FILTERS, self.whoFilter, function(val)
+        -- 180 px, wider than build A's 140, for "Who: You, alts and favorites"
+        local whoDD = CreateDropdown(filterBar, 180, WHO_FILTERS, self.whoFilter, function(val)
             self.whoFilter = val
             self:Repaint()
         end, "Who: ")
@@ -504,6 +539,20 @@ function CDP:CreateContent(parent)
     readyLabel:SetPoint("LEFT", readyCheck, "RIGHT", 2, 0)
     readyLabel:SetText("Show ready")
     self.readyCheck = readyCheck
+
+    local allBtn = CreateFrame("Button", nil, filterBar, "UIPanelButtonTemplate")
+    allBtn:SetSize(96, 20)
+    allBtn:SetPoint("RIGHT", -16, 0)
+    allBtn:SetText("Collapse all")
+    allBtn:SetScript("OnClick", function() self:SetAllCollapsed(self:AnyExpanded()) end)
+    allBtn:SetScript("OnEnter", function(b)
+        GameTooltip:SetOwner(b, "ANCHOR_TOP")
+        GameTooltip:SetText(b:GetText())
+        GameTooltip:AddLine("Every character listed now. Click a character's heading to open or close just that one.", 1, 1, 1, true)
+        GameTooltip:Show()
+    end)
+    allBtn:SetScript("OnLeave", function() GameTooltip:Hide() end)
+    self.allBtn = allBtn
 
     -- Column headers: each one sorts (CDP:SetSort)
     local headerBar = CreateFrame("Frame", nil, parent)
@@ -533,7 +582,7 @@ function CDP:CreateContent(parent)
             btn:SetScript("OnEnter", function(b)
                 GameTooltip:SetOwner(b, "ANCHOR_TOP")
                 GameTooltip:SetText("Who")
-                GameTooltip:AddLine("Sorts the characters by name. The other headings sort the rows under each character, and the characters go by their soonest cooldown.", 1, 1, 1, true)
+                GameTooltip:AddLine("Sorts the characters by name. The other headings sort the rows under each character, and the characters go by their soonest cooldown. You stay first, then your favorites.", 1, 1, 1, true)
                 GameTooltip:Show()
             end)
             btn:SetScript("OnLeave", function() GameTooltip:Hide() end)
@@ -618,15 +667,18 @@ function CDP:Repaint()
         btn.label:SetText(btn.colLabel .. addon.ShufflePanel.SortMark(key == self.sortKey, self.sortAsc))
     end
     if self.readyCheck then self.readyCheck:SetChecked(self.showReady) end
+    if self.allBtn then
+        self.allBtn:SetText(self:AnyExpanded() and "Collapse all" or "Expand all")
+        self.allBtn:SetEnabled(#(self.visibleGroups or {}) > 0)
+    end
     local maxScroll = math.max(0, #self.list - Rows())
     self.scrollBar:SetMinMaxValues(0, maxScroll)
     if (self.scrollOffset or 0) > maxScroll then self.scrollOffset = maxScroll end
     self.scrollBar:SetValue(self.scrollOffset or 0)
     if #self.list == 0 then
         local any = false
-        local allow = WHO_ALLOWS[self.whoFilter] or WHO_ALLOWS["Everyone"]
         for _, g in ipairs(self.groups or {}) do
-            if allow[g.rel] then any = true; break end
+            if self:Allows(g) then any = true; break end
         end
         self.empty:SetText(any and "Every cooldown here is ready. Tick Show ready to list them."
             or "No one here knows a recipe with a cooldown.")
@@ -644,7 +696,7 @@ function CDP:UpdateRows()
         row._line = line
         if line and line.group then
             local g = line.group
-            local collapsed = self:IsCollapsed(g.key)
+            local collapsed = self:IsCollapsed(g.key, g.rel)
             local arrow = collapsed and "+ " or "- "
             if Theme:IsClassic() then arrow = Theme:ExpandIcon(collapsed) end
             local name = addon:ShortName(g.key)

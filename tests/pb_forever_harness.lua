@@ -10206,6 +10206,9 @@ print("  PASS F132 2.2.5 recipe indent: in Category and Rarity sort a recipe's i
     SlashCmdList.PROFBUDDY("shuffle"); FLUSH()
     EXPECT(UI.frame.tabs[UI.activeTab].name == "shuffle", "/pb shuffle did not open the Shuffle tab")
     SlashCmdList.PROFBUDDY("cooldowns"); FLUSH()
+    -- 2.2.6 B2: the Who filter starts on You, alts and favorites
+    EXPECT(CDP.whoFilter == "You, alts and favorites" and CDP.whoDD.selectedValue == "You, alts and favorites",
+           "the Who default: " .. tostring(CDP.whoFilter))
     -- the tab as it opens for a player (F93's combat clicks untick the box)
     CDP.whoFilter, CDP.showReady, CDP.sortKey, CDP.sortAsc = "Everyone", true, "cooldown", true
     CDP:Refresh()
@@ -10254,25 +10257,33 @@ print("  PASS F132 2.2.5 recipe indent: in Category and Rarity sort a recipe's i
     rawset(CDP.readyCheck, "GetChecked", function() return false end)
     CDP.readyCheck:GetScript("OnClick")(CDP.readyCheck)
     EXPECT(lines() == "G:" .. mine .. ", R:Transmutes (2)=7200, G:Altcd, R:Mooncloth=" .. (2 * 86400 + 3 * 3600), "Show ready off: " .. lines())
-    -- unticked, a character goes by the rows shown: the alt's 10 minutes
-    -- beats your 2 hours though your Iron to Gold is ready
+    -- unticked, the alt's 10 minutes is sooner than your 2 hours, but you
+    -- stay first (2.2.6 B2)
     local moon = chars["Altcd-Realm"].professions.Tailoring.recipes["Mooncloth"]
     local keepMoon = moon.cooldownReadyAt
     moon.cooldownReadyAt = now + 600; CDP:Refresh()
-    EXPECT(lines() == "G:Altcd, R:Mooncloth=600, G:" .. mine .. ", R:Transmutes (2)=7200", "Show ready off, by the rows shown: " .. lines())
+    EXPECT(lines() == "G:" .. mine .. ", R:Transmutes (2)=7200, G:Altcd, R:Mooncloth=600", "Show ready off, you first: " .. lines())
     moon.cooldownReadyAt = keepMoon; CDP:Refresh()
     rawset(CDP.readyCheck, "GetChecked", function() return true end)
     CDP.readyCheck:GetScript("OnClick")(CDP.readyCheck)
     rawset(CDP.readyCheck, "GetChecked", nil)
 
-    -- Who: by name, both ways; then back to the soonest
+    -- Who: by name, both ways, you first either way (2.2.6 B2: a second
+    -- alt to sort against); then back to the soonest
+    chars["Zltcd-Realm"] = { class = "MAGE", professions = { Tailoring = { recipes = {
+        ["Mooncloth"] = { spellID = 18560 } } } } }
+    CDP:Refresh()
+    local function heads()
+        local t = {}
+        for _, l in ipairs(CDP.list) do if l.group then t[#t + 1] = PB:ShortName(l.group.key) end end
+        return table.concat(t, ",")
+    end
     CDP.headerBtns.who:GetScript("OnClick")(CDP.headerBtns.who)
-    local asc = { mine, "Altcd" }
-    table.sort(asc, function(a, b) return a:lower() < b:lower() end)
-    EXPECT(PB:ShortName(CDP.list[1].group.key) == asc[1], "Who A to Z: " .. lines())
+    EXPECT(heads() == mine .. ",Altcd,Zltcd", "Who A to Z: " .. heads())
     EXPECT(CDP.headerBtns.who.label:GetText() == "Who ^", "the Who heading: " .. tostring(CDP.headerBtns.who.label:GetText()))
     CDP.headerBtns.who:GetScript("OnClick")(CDP.headerBtns.who)
-    EXPECT(PB:ShortName(CDP.list[1].group.key) == asc[2], "Who Z to A: " .. lines())
+    EXPECT(heads() == mine .. ",Zltcd,Altcd", "Who Z to A: " .. heads())
+    chars["Zltcd-Realm"] = nil; CDP:Refresh()
     CDP.headerBtns.cooldown:GetScript("OnClick")(CDP.headerBtns.cooldown)
     EXPECT(lines() == want, "back to Cooldown: " .. lines())
 
@@ -10284,7 +10295,7 @@ print("  PASS F132 2.2.5 recipe indent: in Category and Rarity sort a recipe's i
     CDP:Refresh()
     EXPECT(lines() == "G:" .. mine .. ", G:Altcd, R:Mooncloth=" .. (2 * 86400 + 3 * 3600), "collapsed after a refresh: " .. lines())
     r[1]:GetScript("OnClick")(r[1])
-    EXPECT(lines() == want and PB.db.cooldownsCollapsed[PB:NormKey(me)] == nil, "expanded again: " .. lines())
+    EXPECT(lines() == want and PB.db.cooldownsCollapsed[PB:NormKey(me)] == false, "expanded again: " .. lines())
 
     -- a cast: Iron to Gold's own hour starts and the tab repaints
     EXPECT(PB.Scanner:OnCooldownCast(11479) == 1, "the cast set no recipe")
@@ -10307,7 +10318,7 @@ print("  PASS F132 2.2.5 recipe indent: in Category and Rarity sort a recipe's i
     chars[me].professions.Alchemy, chars[me].professions.Tailoring = keepAlch, keepTail
     PB.db.contacts, PB.db.cooldownsCollapsed = keepContacts, nil
 end)()
-print("  PASS F133 2.2.6 Cooldowns tab A: the 6th tab, its bottom tab, /pb cooldowns and /pb shuffle; you and your alts grouped, soonest first, a shared timer as one row with its recipes in the tooltip, Ready in green and times as 2d 3h / 2h 0m; Show ready, Who sorting both ways, a saved collapse with its summary, a row click opening the recipe, a cast and the countdown repainting it")
+print("  PASS F133 2.2.6 Cooldowns tab A: the 6th tab, its bottom tab, /pb cooldowns and /pb shuffle; you and your alts grouped, soonest first, a shared timer as one row with its recipes in the tooltip, Ready in green and times as 2d 3h / 2h 0m; Show ready, Who sorting both ways with you first, a saved collapse with its summary, a row click opening the recipe, a cast and the countdown repainting it")
 
 -- F134 2.2.6 Cooldowns tab, build B: friends' and guildmates' cooldowns
 -- from their last sync, with a Synced column (the recipes' own sync time,
@@ -10366,21 +10377,32 @@ print("  PASS F133 2.2.6 Cooldowns tab A: the 6th tab, its bottom tab, /pb coold
         return table.concat(out, ", ")
     end
     local mine = PB:ShortName(me)
-    local want = "G:Gild Cd, R:Mooncloth=0, G:Pal Cd, R:Transmutes (2)=1800, G:" .. mine .. ", R:Transmutes (1)=3600"
-    EXPECT(lines() == want, "the list: " .. lines())
+    -- 2.2.6 B2: you first; the friend and the guildmate start collapsed
+    -- (never clicked), the soonest first
+    EXPECT(lines() == "G:" .. mine .. ", R:Transmutes (1)=3600, G:Gild Cd, G:Pal Cd", "the list: " .. lines())
     local r = CDP.rows
+    EXPECT(CDP.allBtn:GetText() == "Collapse all", "the button with you open: " .. tostring(CDP.allBtn:GetText()))
+    CDP.allBtn:GetScript("OnClick")(CDP.allBtn)
+    EXPECT(lines() == "G:" .. mine .. ", G:Gild Cd, G:Pal Cd" and CDP.allBtn:GetText() == "Expand all",
+           "Collapse all: " .. lines() .. " " .. tostring(CDP.allBtn:GetText()))
+    CDP.allBtn:GetScript("OnClick")(CDP.allBtn)
+    local want = "G:" .. mine .. ", R:Transmutes (1)=3600, G:Gild Cd, R:Mooncloth=0, G:Pal Cd, R:Transmutes (2)=1800"
+    EXPECT(lines() == want and CDP.allBtn:GetText() == "Collapse all", "Expand all: " .. lines())
+    local cs = PB.db.cooldownsCollapsed
+    EXPECT(cs[PB:NormKey(FRIEND)] == false and cs[PB:NormKey(GUILD)] == false and cs[PB:NormKey(me)] == false,
+           "Expand all saved no open state")
     -- the old guildmate: gray, with when it came
-    EXPECT(r[1].headText:GetText():find("1 ready, synced 4d ago", 1, true), "the guildmate's heading: " .. tostring(r[1].headText:GetText()))
-    EXPECT(r[2].cdText:GetText() == "|cff808080Ready|r" and r[2].nameText:GetText() == "|cff808080Mooncloth|r"
-           and r[2].whoText:GetText() == "|cff808080Gild Cd|r" and r[2].syncText:GetText() == "|cff8080804d ago|r",
-           "the old row: " .. tostring(r[2].cdText:GetText()) .. " " .. tostring(r[2].syncText:GetText()))
+    EXPECT(r[3].headText:GetText():find("1 ready, synced 4d ago", 1, true), "the guildmate's heading: " .. tostring(r[3].headText:GetText()))
+    EXPECT(r[4].cdText:GetText() == "|cff808080Ready|r" and r[4].nameText:GetText() == "|cff808080Mooncloth|r"
+           and r[4].whoText:GetText() == "|cff808080Gild Cd|r" and r[4].syncText:GetText() == "|cff8080804d ago|r",
+           "the old row: " .. tostring(r[4].cdText:GetText()) .. " " .. tostring(r[4].syncText:GetText()))
     -- the friend: as usual, synced when the recipes came, not the inventory
-    EXPECT(r[4].cdText:GetText() == "30m" and r[4].nameText:GetText() == "Transmutes (2)"
-           and r[4].syncText:GetText() == "|cffb3b3b32h ago|r", "the friend's row: " .. tostring(r[4].cdText:GetText())
-           .. " " .. tostring(r[4].syncText:GetText()))
-    EXPECT(not r[3].headText:GetText():find("synced", 1, true), "a fresh heading names its sync: " .. tostring(r[3].headText:GetText()))
+    EXPECT(r[6].cdText:GetText() == "30m" and r[6].nameText:GetText() == "Transmutes (2)"
+           and r[6].syncText:GetText() == "|cffb3b3b32h ago|r", "the friend's row: " .. tostring(r[6].cdText:GetText())
+           .. " " .. tostring(r[6].syncText:GetText()))
+    EXPECT(not r[5].headText:GetText():find("synced", 1, true), "a fresh heading names its sync: " .. tostring(r[5].headText:GetText()))
     -- your own: no Synced
-    EXPECT(r[6].syncText:GetText() == "" and r[6].cdText:GetText() == "1h 0m", "your row: " .. tostring(r[6].syncText:GetText()))
+    EXPECT(r[2].syncText:GetText() == "" and r[2].cdText:GetText() == "1h 0m", "your row: " .. tostring(r[2].syncText:GetText()))
     -- the tooltips
     local tip = {}
     rawset(GameTooltip, "_lines", tip)
@@ -10389,14 +10411,14 @@ print("  PASS F133 2.2.6 Cooldowns tab A: the 6th tab, its bottom tab, /pb coold
         CDP:ShowRowTip(row)
         return table.concat(tip, "\n")
     end
-    local t = tipOf(r[4])
+    local t = tipOf(r[6])
     EXPECT(t:find("Synced 2h ago.", 1, true) and t:find("Right-click to whisper or invite.", 1, true), "the friend's tooltip: " .. t)
-    t = tipOf(r[2])
+    t = tipOf(r[4])
     EXPECT(t:find("Synced 4d ago, so these times may be out of date.", 1, true), "the old tooltip: " .. t)
-    t = tipOf(r[1])
+    t = tipOf(r[3])
     EXPECT(t:find("Mooncloth | |cff808080Ready|r", 1, true) and t:find("Synced 4d ago, so these times may be out of date.", 1, true)
            and t:find("Right-click to whisper or invite.", 1, true), "the guildmate's heading tooltip: " .. t)
-    t = tipOf(r[6])
+    t = tipOf(r[2])
     EXPECT(not t:find("Right-click", 1, true) and not t:find("Synced", 1, true), "your tooltip: " .. t)
     rawset(GameTooltip, "_lines", nil)
 
@@ -10408,10 +10430,10 @@ print("  PASS F133 2.2.6 Cooldowns tab A: the 6th tab, its bottom tab, /pb coold
     EXPECT(table.concat(opts, ",") == "1 day,3 days,7 days" and dd.selectedValue == "3 days", "the setting: " .. table.concat(opts, ","))
     local function choose(v) for _, o in ipairs(dd.optionBtns) do if o.value == v then o:GetScript("OnClick")(o) end end end
     choose("7 days")
-    EXPECT(S.cooldownStaleDays == 7 and r[2].cdText:GetText() == "|cff00ff00Ready|r" and r[2].nameText:GetText() == "Mooncloth"
-           and not r[1].headText:GetText():find("synced", 1, true), "7 days: " .. tostring(r[2].cdText:GetText()))
+    EXPECT(S.cooldownStaleDays == 7 and r[4].cdText:GetText() == "|cff00ff00Ready|r" and r[4].nameText:GetText() == "Mooncloth"
+           and not r[3].headText:GetText():find("synced", 1, true), "7 days: " .. tostring(r[4].cdText:GetText()))
     choose("1 day")
-    EXPECT(S.cooldownStaleDays == 1 and r[4].cdText:GetText() == "30m", "1 day: " .. tostring(r[4].cdText:GetText()))
+    EXPECT(S.cooldownStaleDays == 1 and r[6].cdText:GetText() == "30m", "1 day: " .. tostring(r[6].cdText:GetText()))
     choose("3 days")
     TSF:CloseSettings()
     SlashCmdList.PROFBUDDY("cooldowns"); FLUSH()
@@ -10423,11 +10445,41 @@ print("  PASS F133 2.2.6 Cooldowns tab A: the 6th tab, its bottom tab, /pb coold
     EXPECT(lines() == "G:Gild Cd, R:Mooncloth=0", "Guild: " .. lines())
     CDP.whoFilter = "You and alts"; CDP:Repaint()
     EXPECT(lines() == "G:" .. mine .. ", R:Transmutes (1)=3600", "You and alts: " .. lines())
+    -- 2.2.6 B2 favorites: the Who list and its default, the friend
+    -- starred; a favorite goes after you and before everyone else
+    local whoOpts = {}
+    for _, o in ipairs(CDP.whoDD.optionBtns or {}) do whoOpts[#whoOpts + 1] = o.value end
+    EXPECT(table.concat(whoOpts, ",") == "Everyone,You, alts and favorites,You and alts,Favorites,Friends,Guild",
+           "the Who list: " .. table.concat(whoOpts, ","))
+    local keepFavs = PB.db.favorites
+    PB.db.favorites = { contacts = {} }
+    CDP.whoFilter = "You, alts and favorites"; CDP:Repaint()
+    EXPECT(lines() == "G:" .. mine .. ", R:Transmutes (1)=3600", "no favorites yet: " .. lines())
+    CDP.whoFilter = "Favorites"; CDP:Repaint()
+    EXPECT(#CDP.list == 0 and CDP.empty:GetText() == "No one here knows a recipe with a cooldown.", "Favorites, none: " .. lines())
+    PB:SetFavorite(FRIEND, true)
+    CDP:Repaint()
+    EXPECT(lines() == "G:Pal Cd, R:Transmutes (2)=1800", "Favorites: " .. lines())
+    CDP.whoFilter = "You, alts and favorites"; CDP:Repaint()
+    EXPECT(lines() == "G:" .. mine .. ", R:Transmutes (1)=3600, G:Pal Cd, R:Transmutes (2)=1800", "You, alts and favorites: " .. lines())
+    CDP.whoFilter = "Everyone"; CDP:Repaint()
+    EXPECT(lines() == "G:" .. mine .. ", R:Transmutes (1)=3600, G:Pal Cd, R:Transmutes (2)=1800, G:Gild Cd, R:Mooncloth=0",
+           "the favorite before the sooner guildmate: " .. lines())
+    -- by name too: Pal Cd before Gild Cd
+    CDP.headerBtns.who:GetScript("OnClick")(CDP.headerBtns.who)
+    EXPECT(lines() == "G:" .. mine .. ", R:Transmutes (1)=3600, G:Pal Cd, R:Transmutes (2)=1800, G:Gild Cd, R:Mooncloth=0",
+           "the favorite first by name: " .. lines())
+    CDP.headerBtns.cooldown:GetScript("OnClick")(CDP.headerBtns.cooldown)
+    -- the guildmate starred too: both favorites, the sooner first
+    PB:SetFavorite(GUILD, true); CDP:Repaint()
+    EXPECT(lines() == "G:" .. mine .. ", R:Transmutes (1)=3600, G:Gild Cd, R:Mooncloth=0, G:Pal Cd, R:Transmutes (2)=1800",
+           "two favorites: " .. lines())
+    PB.db.favorites = keepFavs
     CDP.whoFilter = "Everyone"; CDP:Repaint()
     -- the Synced heading sorts the rows; your own come last either way
     CDP.headerBtns.synced:GetScript("OnClick")(CDP.headerBtns.synced)
-    EXPECT(CDP.headerBtns.synced.label:GetText() == "Synced ^" and CDP:SortValue(CDP.list[4].entry, "synced") == 7200
-           and CDP:SortValue(CDP.list[6].entry, "synced") == nil, "the Synced sort")
+    EXPECT(CDP.headerBtns.synced.label:GetText() == "Synced ^" and CDP:SortValue(CDP.list[6].entry, "synced") == 7200
+           and CDP:SortValue(CDP.list[2].entry, "synced") == nil, "the Synced sort")
     CDP.headerBtns.cooldown:GetScript("OnClick")(CDP.headerBtns.cooldown)
     EXPECT(lines() == want, "back to Cooldown: " .. lines())
 
@@ -10435,7 +10487,7 @@ print("  PASS F133 2.2.6 Cooldowns tab A: the 6th tab, its bottom tab, /pb coold
     local told = {}
     ChatFrameUtil.SendTell = function(name) told[#told + 1] = name end
     C_FriendList = nil
-    r[4]:GetScript("OnClick")(r[4], "RightButton")
+    r[6]:GetScript("OnClick")(r[6], "RightButton")
     local m = GP._memberMenu
     EXPECT(m and m:IsShown() and rawget(m.title, "_text") == "Pal Cd", "the friend's menu: " .. tostring(m and rawget(m.title, "_text")))
     EXPECT(m.buttons[1]:IsEnabled() and m.buttons[2]:IsEnabled(), "the friend's menu greyed with no friends list")
@@ -10443,29 +10495,30 @@ print("  PASS F133 2.2.6 Cooldowns tab A: the 6th tab, its bottom tab, /pb coold
     EXPECT(told[1] == Comm:WhisperName(FRIEND) and told[1] == "Pal Cd", "Whisper: " .. tostring(told[1]))
     -- the friends list says offline: greyed
     C_FriendList = { GetFriendInfo = function(n) if n == "Pal Cd" then return { connected = false } end end }
-    r[3]:GetScript("OnClick")(r[3], "RightButton")
+    r[5]:GetScript("OnClick")(r[5], "RightButton")
     EXPECT(m:IsShown() and not m.buttons[1]:IsEnabled() and not m.buttons[2]:IsEnabled(), "an offline friend's menu not greyed")
     m:Hide()
     C_FriendList = { GetFriendInfo = function(n) if n == "Pal Cd" then return { connected = true } end end }
-    r[3]:GetScript("OnClick")(r[3], "RightButton")
+    r[5]:GetScript("OnClick")(r[5], "RightButton")
     EXPECT(m:IsShown() and m.buttons[1]:IsEnabled(), "an online friend's menu greyed")
     m:Hide()
     -- the guild roster says the guildmate is offline: greyed
-    r[2]:GetScript("OnClick")(r[2], "RightButton")
+    r[4]:GetScript("OnClick")(r[4], "RightButton")
     EXPECT(m:IsShown() and rawget(m.title, "_text") == "Gild Cd" and not m.buttons[1]:IsEnabled(), "an offline guildmate's menu")
     m:Hide()
     -- your own rows: no menu, and a right-click opens no recipe
     local keepOpen, opened = TSF.OpenRecipeFor, nil
     TSF.OpenRecipeFor = function(_, ...) opened = { ... } end
-    r[5]:GetScript("OnClick")(r[5], "RightButton")
-    r[6]:GetScript("OnClick")(r[6], "RightButton")
+    r[1]:GetScript("OnClick")(r[1], "RightButton")
+    r[2]:GetScript("OnClick")(r[2], "RightButton")
     EXPECT(not m:IsShown() and opened == nil, "your own row opened a menu or a recipe")
     -- a left click on a friend's row opens their recipe
-    r[4]:GetScript("OnClick")(r[4], "LeftButton")
+    r[6]:GetScript("OnClick")(r[6], "LeftButton")
     EXPECT(opened and opened[1] == FRIEND and opened[2] == "Alchemy" and opened[3] == "Transmute: Air to Fire" and opened[4] == false,
            "the friend's row opened " .. tostring(opened and opened[3]))
     TSF.OpenRecipeFor = keepOpen
-    EXPECT(PB.db.cooldownsCollapsed == nil or next(PB.db.cooldownsCollapsed) == nil, "a right-click collapsed a group")
+    EXPECT(cs[PB:NormKey(FRIEND)] == false and cs[PB:NormKey(GUILD)] == false and cs[PB:NormKey(me)] == false,
+           "a right-click collapsed a group")
 
     -- a sync landing: the record and its recipesSync, and the open tab repaints
     local AS = LibStub("AceSerializer-3.0")
@@ -10484,9 +10537,9 @@ print("  PASS F133 2.2.6 Cooldowns tab A: the 6th tab, its bottom tab, /pb coold
         if l.entry and l.entry.key == FRIEND then got = l.entry end
     end
     EXPECT(got and got.label == "Transmutes (1)" and got.left == 900 and got.age == 0, "the tab after the sync: " .. lines())
-    EXPECT(r[4].syncText:GetText() == "|cffb3b3b3Just now|r", "Synced after the sync: " .. tostring(r[4].syncText:GetText()))
+    EXPECT(r[6].syncText:GetText() == "|cffb3b3b3Just now|r", "Synced after the sync: " .. tostring(r[6].syncText:GetText()))
     rawset(GameTooltip, "_lines", tip)
-    t = tipOf(r[4])
+    t = tipOf(r[6])
     EXPECT(t:find("Synced just now.", 1, true), "the tooltip after the sync: " .. t)
 
     -- WhisperName: Forever never sends a realm
@@ -10501,6 +10554,6 @@ print("  PASS F133 2.2.6 Cooldowns tab A: the 6th tab, its bottom tab, /pb coold
     chars[me].professions.Alchemy, chars[me].professions.Tailoring = keepAlch, keepTail
     PB.db.contacts, PB.db.cooldownsCollapsed = keepContacts, nil
 end)()
-print("  PASS F134 2.2.6 Cooldowns tab B: friends' and guildmates' cooldowns, a stranger's not; Synced from the recipes' own sync time (lastSync before 2.2.6); gray rows, heading and tooltip line past the old-data setting (1, 3 or 7 days, 3 by default); Who filters and the Synced sort; right-click Whisper and Invite, greyed when the roster or friends list says offline, none on your own rows; a sync landing repaints the tab")
+print("  PASS F134 2.2.6 Cooldowns tab B: friends' and guildmates' cooldowns, a stranger's not; Synced from the recipes' own sync time (lastSync before 2.2.6); gray rows, heading and tooltip line past the old-data setting (1, 3 or 7 days, 3 by default); Who filters and the Synced sort; right-click Whisper and Invite, greyed when the roster or friends list says offline, none on your own rows; a sync landing repaints the tab; B2: friends and guildmates start collapsed, Collapse all and Expand all saved, the Who list with You, alts and favorites and Favorites, a favorite after you and before everyone else by time and by name")
 
 print("ALL FOREVER TESTS PASS (134)")

@@ -2236,6 +2236,10 @@ do
     SlashCmdList.PROFBUDDY("cooldowns"); FLUSH()
     CDP.whoFilter, CDP.showReady, CDP.sortKey, CDP.sortAsc = "Everyone", true, "cooldown", true
     CDP:Refresh()
+    -- 2.2.6 B2: friends and guildmates start collapsed; Expand all opens them
+    EXPECT(CDP.allBtn and CDP.allBtn:GetText() == "Expand all", "the button: " .. tostring(CDP.allBtn and CDP.allBtn:GetText()))
+    CDP.allBtn:GetScript("OnClick")(CDP.allBtn)
+    EXPECT(CDP.allBtn:GetText() == "Collapse all", "after Expand all: " .. tostring(CDP.allBtn:GetText()))
     local fr, gr
     for _, r in ipairs(CDP.rows) do
         local e = r._line and r._line.entry
@@ -2268,6 +2272,6 @@ do
     chars[FRIEND], chars[GUILD] = nil, nil
     PB.db.contacts = keepContacts
 end
-print("  PASS " .. TAG .. "45 2.2.6 Cooldowns tab B on TBC Anniversary: a friend's Spheres row and Synced, an old guildmate gray, the old-data setting in Settings, right-click Whisper to Name-Realm for another realm and the short name for ours")
+print("  PASS " .. TAG .. "45 2.2.6 Cooldowns tab B on TBC Anniversary: a friend's Spheres row and Synced, an old guildmate gray, the old-data setting in Settings, right-click Whisper to Name-Realm for another realm and the short name for ours; B2: friends and guildmates start collapsed and Expand all opens them")
 
 print("ALL TBC WINDOW TESTS PASS (" .. LOOK .. ", 45)")
