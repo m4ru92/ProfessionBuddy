@@ -10474,6 +10474,30 @@ print("  PASS F133 2.2.6 Cooldowns tab A: the 6th tab, its bottom tab, /pb coold
     PB:SetFavorite(GUILD, true); CDP:Repaint()
     EXPECT(lines() == "G:" .. mine .. ", R:Transmutes (1)=3600, G:Gild Cd, R:Mooncloth=0, G:Pal Cd, R:Transmutes (2)=1800",
            "two favorites: " .. lines())
+    -- the heading's star (2.2.6 B3): on a friend's or guildmate's heading
+    -- only, dim until starred; a click stars them without collapsing
+    PB.db.favorites = { contacts = {} }
+    for _, row in ipairs(r) do rawset(row.favBtn.icon, "SetAlpha", function(t, a) rawset(t, "_a", a) end) end
+    CDP.whoFilter = "Everyone"; CDP:Repaint()
+    local function headRow(k)
+        for _, row in ipairs(r) do
+            if row:IsShown() and row._line and row._line.group and PB:SameKey(row._line.group.key, k) then return row end
+        end
+    end
+    EXPECT(not headRow(me).favBtn:IsShown(), "a star on your own heading")
+    local pal = headRow(FRIEND)
+    EXPECT(pal.favBtn:IsShown() and rawget(pal.favBtn.icon, "_a") == 0.28 and headRow(GUILD).favBtn:IsShown(),
+           "the friend's and guildmate's stars")
+    for _, row in ipairs(r) do
+        if row._line and row._line.entry then EXPECT(not row.favBtn:IsShown(), "a star on a recipe row") end
+    end
+    pal.favBtn:GetScript("OnClick")(pal.favBtn)
+    EXPECT(PB:IsFavorite(FRIEND) and lines() == "G:" .. mine .. ", R:Transmutes (1)=3600, G:Pal Cd, R:Transmutes (2)=1800, G:Gild Cd, R:Mooncloth=0",
+           "the star clicked: " .. lines())
+    pal = headRow(FRIEND)
+    EXPECT(rawget(pal.favBtn.icon, "_a") == 1 and not CDP:IsCollapsed(FRIEND, "friend"), "the starred heading")
+    pal.favBtn:GetScript("OnClick")(pal.favBtn)
+    EXPECT(not PB:IsFavorite(FRIEND) and lines() == want, "the star clicked off: " .. lines())
     PB.db.favorites = keepFavs
     CDP.whoFilter = "Everyone"; CDP:Repaint()
     -- the Synced heading sorts the rows; your own come last either way
@@ -10554,6 +10578,6 @@ print("  PASS F133 2.2.6 Cooldowns tab A: the 6th tab, its bottom tab, /pb coold
     chars[me].professions.Alchemy, chars[me].professions.Tailoring = keepAlch, keepTail
     PB.db.contacts, PB.db.cooldownsCollapsed = keepContacts, nil
 end)()
-print("  PASS F134 2.2.6 Cooldowns tab B: friends' and guildmates' cooldowns, a stranger's not; Synced from the recipes' own sync time (lastSync before 2.2.6); gray rows, heading and tooltip line past the old-data setting (1, 3 or 7 days, 3 by default); Who filters and the Synced sort; right-click Whisper and Invite, greyed when the roster or friends list says offline, none on your own rows; a sync landing repaints the tab; B2: friends and guildmates start collapsed, Collapse all and Expand all saved, the Who list with You, alts and favorites and Favorites, a favorite after you and before everyone else by time and by name")
+print("  PASS F134 2.2.6 Cooldowns tab B: friends' and guildmates' cooldowns, a stranger's not; Synced from the recipes' own sync time (lastSync before 2.2.6); gray rows, heading and tooltip line past the old-data setting (1, 3 or 7 days, 3 by default); Who filters and the Synced sort; right-click Whisper and Invite, greyed when the roster or friends list says offline, none on your own rows; a sync landing repaints the tab; B2: friends and guildmates start collapsed, Collapse all and Expand all saved, the Who list with You, alts and favorites and Favorites, a favorite after you and before everyone else by time and by name; B3: the star on a friend's or guildmate's heading")
 
 print("ALL FOREVER TESTS PASS (134)")

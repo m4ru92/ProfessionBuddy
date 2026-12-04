@@ -348,6 +348,30 @@ function CDP:CreateRow(parent)
     head:SetWordWrap(false)
     row.headText = head
 
+    -- a friend's or guildmate's heading: the Friends and Guild tabs' star,
+    -- its own hit-area, so a click pins them without collapsing the rows
+    local favBtn = CreateFrame("Button", nil, row)
+    favBtn:SetSize(16, 16)
+    favBtn:SetPoint("LEFT", 4, 0)
+    local favTex = favBtn:CreateTexture(nil, "ARTWORK")
+    favTex:SetAllPoints()
+    favTex:SetTexture("Interface\\Common\\FavoritesIcon")
+    favBtn.icon = favTex
+    favBtn:SetScript("OnClick", function()
+        if not favBtn._key then return end
+        addon:ToggleFavorite(favBtn._key)
+        CDP:Repaint()
+    end)
+    favBtn:SetScript("OnEnter", function(b)
+        GameTooltip:SetOwner(b, "ANCHOR_RIGHT")
+        GameTooltip:SetText("Favorite")
+        GameTooltip:AddLine("Pin this character right after you, here and at the top of the Friends and Guild tabs.", 1, 1, 1, true)
+        GameTooltip:Show()
+    end)
+    favBtn:SetScript("OnLeave", function() GameTooltip:Hide() end)
+    favBtn:Hide()
+    row.favBtn = favBtn
+
     local icon = row:CreateTexture(nil, "ARTWORK")
     icon:SetSize(16, 16)
     icon:SetPoint("LEFT", COL.recipe.x, 0)
@@ -703,6 +727,22 @@ function CDP:UpdateRows()
             if g.class and addon.ClassColor then name = addon:ClassColor(g.class) .. name .. "|r" end
             local you = g.rel == "you" and (" " .. GREEN .. "(you)|r") or ""
             row.headText:SetText(arrow .. name .. you .. "  " .. GREY .. self:Summary(g) .. "|r")
+            -- the star for a friend or guildmate, gold when a favorite;
+            -- the heading's text moves right of it
+            local star = REMOTE[g.rel] and true or false
+            row.headText:ClearAllPoints()
+            row.headText:SetPoint("LEFT", star and 24 or 5, 0)
+            row.headText:SetPoint("RIGHT", -5, 0)
+            if star then
+                local fav = addon:IsFavorite(g.key)
+                row.favBtn._key = g.key
+                row.favBtn.icon:SetDesaturated(not fav)
+                row.favBtn.icon:SetAlpha(fav and 1 or 0.28)
+                row.favBtn:Show()
+            else
+                row.favBtn._key = nil
+                row.favBtn:Hide()
+            end
             row.bg:Show(); row.headText:Show()
             row.icon:Hide()
             for _, fs in ipairs({ row.nameText, row.whoText, row.cdText, row.profText, row.syncText }) do fs:Hide() end
@@ -710,6 +750,8 @@ function CDP:UpdateRows()
         elseif line then
             local e = line.entry
             row.bg:Hide(); row.headText:Hide()
+            row.favBtn._key = nil
+            row.favBtn:Hide()
             local icon = e.icon
             if not icon and e.itemID then
                 local get = GetItemIcon or (C_Item and C_Item.GetItemIconByID)
