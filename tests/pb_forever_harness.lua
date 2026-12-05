@@ -9513,25 +9513,64 @@ print("  PASS F126 2.2.4 CD-B: a cooldown craft off cooldown shows Cooldown read
     -- the player's Yes in the game's prompt covers this target from now on
     YES()
     EXPECT(TSF._replaceOK == "G-bag" and not TSF._askGuid, "the player's Yes was not kept")
-    -- next Craft: PB answers Yes itself, hides the prompt, says what it replaced
+    -- Kluga and NotDave (12-05): after the Yes, a different enchant on the
+    -- item is still the player's; PB answers nothing and keeps the Yes
+    local function newReplaced(from)
+        for i = from + 1, #PRINTS do if PRINTS[i]:find("Replaced", 1, true) then return true end end
+        return false
+    end
+    local before = #PRINTS
     TS_CALLS = {}
     TSF:DoCraft()
     FIRE("REPLACE_TRADESKILL_ENCHANT", "Minor Health", "Minor Stamina")
     FLUSH()
+    EXPECT(#TS_CALLS == 1 and not called("ReplaceTradeskillEnchant") and hides == 0 and not newReplaced(before)
+           and TSF._replaceOK == "G-bag" and TSF._askGuid == "G-bag",
+           "PB answered a different enchant: " .. table.concat(TS_CALLS, ", ") .. " hides " .. hides)
+    -- the player's Yes to that one still counts for the item
+    YES()
+    EXPECT(TSF._replaceOK == "G-bag" and not TSF._askGuid, "the Yes to a different enchant was lost")
+    TSF:StopCraftTracking()
+    -- a missing or empty name is never the same enchant
+    for _, pair in ipairs({ { nil, nil }, { "", "" }, { "Minor Stamina", nil }, { nil, "Minor Stamina" } }) do
+        before = #PRINTS
+        TS_CALLS = {}
+        TSF:DoCraft()
+        FIRE("REPLACE_TRADESKILL_ENCHANT", pair[1], pair[2])
+        FLUSH()
+        EXPECT(not called("ReplaceTradeskillEnchant") and hides == 0 and not newReplaced(before),
+               "PB answered a prompt with names " .. tostring(pair[1]) .. " / " .. tostring(pair[2]))
+        TSF:StopCraftTracking()
+        TSF._askGuid = nil
+    end
+    -- a name that only starts the same is another enchant
+    TS_CALLS = {}
+    TSF:DoCraft()
+    FIRE("REPLACE_TRADESKILL_ENCHANT", "Minor Stamina", "Minor Stamina II")
+    FLUSH()
+    EXPECT(not called("ReplaceTradeskillEnchant") and hides == 0, "PB answered a look-alike enchant")
+    TSF:StopCraftTracking()
+    TSF._askGuid = nil
+    -- the same enchant over itself: PB answers Yes itself, hides the prompt,
+    -- says what it replaced
+    TS_CALLS = {}
+    TSF:DoCraft()
+    FIRE("REPLACE_TRADESKILL_ENCHANT", "Minor Stamina", "Minor Stamina")
+    FLUSH()
     EXPECT(called("ReplaceTradeskillEnchant") and hides == 2, "PB did not answer: " .. table.concat(TS_CALLS, ", ") .. " hides " .. hides)
-    EXPECT(PRINTED("Replaced Minor Health with Minor Stamina on " .. BAG .. "."), "no Replaced line")
+    EXPECT(PRINTED("Replaced Minor Stamina with Minor Stamina on " .. BAG .. "."), "no Replaced line")
     EXPECT(TSF._replaceOK == "G-bag", "PB's own Yes lost the approval")
     TSF:StopCraftTracking()
     -- the cap: one prompt per Craft; a prompt with no Craft before it, or
     -- one after the window, is never answered
     TS_CALLS = {}
-    FIRE("REPLACE_TRADESKILL_ENCHANT", "Minor Health", "Minor Stamina")
+    FIRE("REPLACE_TRADESKILL_ENCHANT", "Minor Stamina", "Minor Stamina")
     EXPECT(not called("ReplaceTradeskillEnchant"), "PB answered a prompt it did not cause")
     TSF:DoCraft()
     local keepTime = GetTime
     GetTime = function() return keepTime() + 6 end
     TS_CALLS = {}
-    FIRE("REPLACE_TRADESKILL_ENCHANT", "Minor Health", "Minor Stamina")
+    FIRE("REPLACE_TRADESKILL_ENCHANT", "Minor Stamina", "Minor Stamina")
     GetTime = keepTime
     EXPECT(not called("ReplaceTradeskillEnchant"), "PB answered a prompt after its window")
     TSF:StopCraftTracking()
@@ -9547,6 +9586,17 @@ print("  PASS F126 2.2.4 CD-B: a cooldown craft off cooldown shows Cooldown read
     TSF:StopCraftTracking()
     st.selected = "Enchant Bracer - Minor Stamina"; TSF:UpdateCraftBar()
     EXPECT(slot:IsShown() and label:GetText() == BAG .. "\n(bags)", "the target did not stay")
+    -- the Yes stayed across the recipe change, but a different enchant
+    -- still asks
+    TSF._askGuid = nil
+    TS_CALLS = {}
+    TSF:DoCraft()
+    FIRE("REPLACE_TRADESKILL_ENCHANT", "Minor Health", "Minor Stamina")
+    FLUSH()
+    EXPECT(TSF._replaceOK == "G-bag" and not called("ReplaceTradeskillEnchant") and hides == 2,
+           "after a recipe change PB answered a different enchant, hides " .. hides)
+    TSF:StopCraftTracking()
+    TSF._askGuid = nil
     -- an enchant that cannot take it: says so, greys it, Craft uses the cursor
     ENCHANT_ITEMS[7457] = { "G-worn" }
     TSF:UpdateCraftBar()
@@ -9600,7 +9650,7 @@ print("  PASS F126 2.2.4 CD-B: a cooldown craft off cooldown shows Cooldown read
     TS_LIST_READY()
     FLUSH()
 end)()
-print("  PASS F127 2.2.4 enchant target: a slot where Craft 1 to Craft 20 sit; the menu lists worn items then bags; Craft enchants the pick with CraftEnchant, or uses the cursor with none or an unfit pick; an unfit pick is greyed with a red border, an empty or fitting slot keeps the plain one; the target stays across recipes, is cleared with a chat line when it leaves bags and gear (at the bag event and before a Craft), says (equipped) once worn, and right-click clears it; a Yes to a prompt PB did not raise approves nothing; the replace prompt is the player's once per target, then PB answers Yes itself only to the one prompt after its own Craft, within 5 s, and says what it replaced")
+print("  PASS F127 2.2.4 enchant target: a slot where Craft 1 to Craft 20 sit; the menu lists worn items then bags; Craft enchants the pick with CraftEnchant, or uses the cursor with none or an unfit pick; an unfit pick is greyed with a red border, an empty or fitting slot keeps the plain one; the target stays across recipes, is cleared with a chat line when it leaves bags and gear (at the bag event and before a Craft), says (equipped) once worn, and right-click clears it; a Yes to a prompt PB did not raise approves nothing; the replace prompt is the player's once per target, then PB answers Yes itself only to the one prompt after its own Craft, within 5 s, only for the same enchant over itself (a different, look-alike, missing or empty name asks, even after a recipe change, and the Yes stays), and says what it replaced")
 
 -- F128: SRC-A, recipe drops. Any loot window with a recipe item records
 -- the mob it came from (by NPC ID, named by the game's tooltip, else the
@@ -10388,6 +10438,21 @@ print("  PASS F133 2.2.6 Cooldowns tab A: the 6th tab, its bottom tab, /pb coold
     CDP.allBtn:GetScript("OnClick")(CDP.allBtn)
     local want = "G:" .. mine .. ", R:Transmutes (1)=3600, G:Gild Cd, R:Mooncloth=0, G:Pal Cd, R:Transmutes (2)=1800"
     EXPECT(lines() == want and CDP.allBtn:GetText() == "Collapse all", "Expand all: " .. lines())
+    -- the tooltip up on the button follows its label after a click; once
+    -- the mouse leaves, a click rebuilds no tooltip
+    local tipTitle
+    rawset(GameTooltip, "SetOwner", function(self, o) rawset(self, "_owner", o) end)
+    rawset(GameTooltip, "SetText", function(_, t) tipTitle = t end)
+    CDP.allBtn:GetScript("OnEnter")(CDP.allBtn)
+    EXPECT(tipTitle == "Collapse all", "the button's tooltip: " .. tostring(tipTitle))
+    CDP.allBtn:GetScript("OnClick")(CDP.allBtn)
+    EXPECT(tipTitle == "Expand all" and CDP.allBtn:GetText() == "Expand all", "the tooltip after a click: " .. tostring(tipTitle))
+    CDP.allBtn:GetScript("OnLeave")(CDP.allBtn)
+    tipTitle = nil
+    CDP.allBtn:GetScript("OnClick")(CDP.allBtn)
+    EXPECT(tipTitle == nil and CDP.allBtn:GetText() == "Collapse all", "a tooltip came back after the mouse left: " .. tostring(tipTitle))
+    rawset(GameTooltip, "SetText", nil)
+    EXPECT(lines() == want, "the list after the tooltip clicks: " .. lines())
     local cs = PB.db.cooldownsCollapsed
     EXPECT(cs[PB:NormKey(FRIEND)] == false and cs[PB:NormKey(GUILD)] == false and cs[PB:NormKey(me)] == false,
            "Expand all saved no open state")
@@ -10474,6 +10539,22 @@ print("  PASS F133 2.2.6 Cooldowns tab A: the 6th tab, its bottom tab, /pb coold
     PB:SetFavorite(GUILD, true); CDP:Repaint()
     EXPECT(lines() == "G:" .. mine .. ", R:Transmutes (1)=3600, G:Gild Cd, R:Mooncloth=0, G:Pal Cd, R:Transmutes (2)=1800",
            "two favorites: " .. lines())
+    -- an alt (2.2.6 B4, m4ru): right after you, before the favorites, even
+    -- with a later cooldown, by time and by name both ways
+    local ALT = "Alt Cd-" .. realm
+    chars[ALT] = { class = "WARRIOR", faction = chars[me].faction, professions = { Alchemy = { recipes = {
+        ["Transmute: Arcanite"] = { isKnown = true, spellID = 17187, cooldownReadyAt = now + 7200 } } } } }
+    CDP:Refresh()
+    local withAlt = "G:" .. mine .. ", R:Transmutes (1)=3600, G:Alt Cd, R:Transmutes (1)=7200, G:Gild Cd, R:Mooncloth=0, G:Pal Cd, R:Transmutes (2)=1800"
+    EXPECT(lines() == withAlt, "the alt after you: " .. lines())
+    CDP.headerBtns.who:GetScript("OnClick")(CDP.headerBtns.who)
+    EXPECT(lines() == withAlt, "the alt after you by name: " .. lines())
+    CDP.headerBtns.who:GetScript("OnClick")(CDP.headerBtns.who)
+    EXPECT(lines() == "G:" .. mine .. ", R:Transmutes (1)=3600, G:Alt Cd, R:Transmutes (1)=7200, G:Pal Cd, R:Transmutes (2)=1800, G:Gild Cd, R:Mooncloth=0",
+           "the alt after you by name, Z to A: " .. lines())
+    CDP.headerBtns.cooldown:GetScript("OnClick")(CDP.headerBtns.cooldown)
+    chars[ALT] = nil
+    CDP:Refresh()
     -- the heading's star (2.2.6 B3): on a friend's or guildmate's heading
     -- only, dim until starred; a click stars them without collapsing
     PB.db.favorites = { contacts = {} }
@@ -10488,8 +10569,9 @@ print("  PASS F133 2.2.6 Cooldowns tab A: the 6th tab, its bottom tab, /pb coold
     local pal = headRow(FRIEND)
     EXPECT(pal.favBtn:IsShown() and rawget(pal.favBtn.icon, "_a") == 0.28 and headRow(GUILD).favBtn:IsShown(),
            "the friend's and guildmate's stars")
+    -- an empty row hides whole, star and all, so only the rows on screen
     for _, row in ipairs(r) do
-        if row._line and row._line.entry then EXPECT(not row.favBtn:IsShown(), "a star on a recipe row") end
+        if row:IsShown() and row._line and row._line.entry then EXPECT(not row.favBtn:IsShown(), "a star on a recipe row") end
     end
     pal.favBtn:GetScript("OnClick")(pal.favBtn)
     EXPECT(PB:IsFavorite(FRIEND) and lines() == "G:" .. mine .. ", R:Transmutes (1)=3600, G:Pal Cd, R:Transmutes (2)=1800, G:Gild Cd, R:Mooncloth=0",
@@ -10578,6 +10660,6 @@ print("  PASS F133 2.2.6 Cooldowns tab A: the 6th tab, its bottom tab, /pb coold
     chars[me].professions.Alchemy, chars[me].professions.Tailoring = keepAlch, keepTail
     PB.db.contacts, PB.db.cooldownsCollapsed = keepContacts, nil
 end)()
-print("  PASS F134 2.2.6 Cooldowns tab B: friends' and guildmates' cooldowns, a stranger's not; Synced from the recipes' own sync time (lastSync before 2.2.6); gray rows, heading and tooltip line past the old-data setting (1, 3 or 7 days, 3 by default); Who filters and the Synced sort; right-click Whisper and Invite, greyed when the roster or friends list says offline, none on your own rows; a sync landing repaints the tab; B2: friends and guildmates start collapsed, Collapse all and Expand all saved, the Who list with You, alts and favorites and Favorites, a favorite after you and before everyone else by time and by name; B3: the star on a friend's or guildmate's heading")
+print("  PASS F134 2.2.6 Cooldowns tab B: friends' and guildmates' cooldowns, a stranger's not; Synced from the recipes' own sync time (lastSync before 2.2.6); gray rows, heading and tooltip line past the old-data setting (1, 3 or 7 days, 3 by default); Who filters and the Synced sort; right-click Whisper and Invite, greyed when the roster or friends list says offline, none on your own rows; a sync landing repaints the tab; B2: friends and guildmates start collapsed, Collapse all and Expand all saved, the Who list with You, alts and favorites and Favorites, a favorite after you and before everyone else by time and by name; B3: the star on a friend's or guildmate's heading; B4: an alt right after you and before the favorites by time and by name both ways, the Collapse all tooltip following its label after a click and gone once the mouse leaves")
 
 print("ALL FOREVER TESTS PASS (134)")

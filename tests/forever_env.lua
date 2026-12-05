@@ -372,6 +372,13 @@ for _, op in ipairs({ "Show", "Hide", "SetShown", "SetPoint", "ClearAllPoints", 
 end
 UIParent = CreateFrame("Frame", "UIParent")
 GameTooltip = CreateFrame("GameTooltip", "GameTooltip", UIParent)
+-- The tooltip knows its owner until it hides, as in the game
+rawset(GameTooltip, "SetOwner", function(self, owner) rawset(self, "_owner", owner) end)
+rawset(GameTooltip, "IsOwned", function(self, f) return f ~= nil and rawget(self, "_owner") == f end)
+rawset(GameTooltip, "Hide", function(self, ...)
+    rawset(self, "_owner", nil)
+    return F.Hide(self, ...)
+end)
 -- A trainer service's tooltip (both clients); the trainer harness steps
 -- post-hook it, so it is a real method on the tooltip itself
 rawset(GameTooltip, "SetTrainerService", function(self, i) rawset(self, "_trainerService", i) end)

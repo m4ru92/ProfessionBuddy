@@ -7072,7 +7072,9 @@ end
 -- target (self._askGuid -> self._replaceOK, set only by a click on the
 -- prompt's Yes button; a No stands); after that PB answers Yes
 -- itself, but only to the one prompt that follows its own Craft onto
--- that target (self._enchantPending, cleared by the first prompt).
+-- that target (self._enchantPending, cleared by the first prompt), and
+-- only when the enchant goes over itself: a different enchant on the
+-- item is always the player's to replace (Kluga and NotDave, 12-05).
 ----------------------------------------------------------------------
 local ENCHANT_PENDING_S = 5     -- how long after Craft a prompt counts as ours
 local ENCHANT_MENU_MAX  = 25    -- rows in the target menu
@@ -7275,14 +7277,18 @@ function TSF:OnReplaceEnchantPrompt(existing, replacement)
     -- anything back from the game
     self._enchantPending = nil
     if not (p and t and p.guid == t.guid and GetTime() <= p.untilT) then return end
-    if self._replaceOK == t.guid then
+    -- the same enchant over itself, as when leveling on one item; the game
+    -- names both, so any other enchant there stays the player's call
+    local same = type(existing) == "string" and existing ~= "" and existing == replacement
+    if self._replaceOK == t.guid and same then
         addon.Source:ConfirmReplaceEnchant()
         StaticPopup_Hide(addon.Source.REPLACE_POPUP)
         C_Timer.After(0, function() StaticPopup_Hide(addon.Source.REPLACE_POPUP) end)
         PBPrint("Replaced " .. tostring(existing) .. " with " .. tostring(replacement)
             .. " on " .. (t.link or "your enchant target") .. ".")
     else
-        -- the player answers this one; a Yes covers this target from now on
+        -- the player answers this one; a Yes covers this target's
+        -- same-enchant prompts from now on
         self._askGuid, self._askAt = t.guid, GetTime()
     end
 end

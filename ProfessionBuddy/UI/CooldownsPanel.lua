@@ -243,7 +243,8 @@ function CDP:Build()
 end
 
 ----------------------------------------------------------------------
--- Sorting: you first, then your favorites, then everyone else; inside
+-- Sorting: you first, then your alts, then your favorites, then everyone
+-- else; inside
 -- each, the groups go by each character's soonest cooldown (Ready first),
 -- or by name when the Who heading sorts; the rows inside a group by the
 -- sorted column, a second click the other way
@@ -302,8 +303,9 @@ function CDP:Filter()
                 g.order = shown[1].left
                 for _, e in ipairs(shown) do if e.left < g.order then g.order = e.left end end
                 g.name = addon:ShortName(g.key)
-                -- 1 you, 2 a favorite, 3 everyone else
-                g.tier = g.rel == "you" and 1 or (REMOTE[g.rel] and addon:IsFavorite(g.key)) and 2 or 3
+                -- 1 you, 2 your alts, 3 a favorite, 4 everyone else
+                g.tier = g.rel == "you" and 1 or g.rel == "alt" and 2
+                    or (REMOTE[g.rel] and addon:IsFavorite(g.key)) and 3 or 4
                 groups[#groups + 1] = g
             end
         end
@@ -365,7 +367,7 @@ function CDP:CreateRow(parent)
     favBtn:SetScript("OnEnter", function(b)
         GameTooltip:SetOwner(b, "ANCHOR_RIGHT")
         GameTooltip:SetText("Favorite")
-        GameTooltip:AddLine("Pin this character right after you, here and at the top of the Friends and Guild tabs.", 1, 1, 1, true)
+        GameTooltip:AddLine("Pin this character right after you and your alts, here and at the top of the Friends and Guild tabs.", 1, 1, 1, true)
         GameTooltip:Show()
     end)
     favBtn:SetScript("OnLeave", function() GameTooltip:Hide() end)
@@ -606,7 +608,7 @@ function CDP:CreateContent(parent)
             btn:SetScript("OnEnter", function(b)
                 GameTooltip:SetOwner(b, "ANCHOR_TOP")
                 GameTooltip:SetText("Who")
-                GameTooltip:AddLine("Sorts the characters by name. The other headings sort the rows under each character, and the characters go by their soonest cooldown. You stay first, then your favorites.", 1, 1, 1, true)
+                GameTooltip:AddLine("Sorts the characters by name. The other headings sort the rows under each character, and the characters go by their soonest cooldown. You and your alts stay first, then your favorites.", 1, 1, 1, true)
                 GameTooltip:Show()
             end)
             btn:SetScript("OnLeave", function() GameTooltip:Hide() end)
@@ -694,6 +696,10 @@ function CDP:Repaint()
     if self.allBtn then
         self.allBtn:SetText(self:AnyExpanded() and "Collapse all" or "Expand all")
         self.allBtn:SetEnabled(#(self.visibleGroups or {}) > 0)
+        -- a tooltip up on the button follows the new label
+        if GameTooltip:IsOwned(self.allBtn) then
+            self.allBtn:GetScript("OnEnter")(self.allBtn)
+        end
     end
     local maxScroll = math.max(0, #self.list - Rows())
     self.scrollBar:SetMinMaxValues(0, maxScroll)
