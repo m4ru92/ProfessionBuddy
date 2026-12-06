@@ -245,7 +245,7 @@ function P:Changed()
     if addon.AuctionPrices and addon.AuctionPrices.UpdateTab then addon.AuctionPrices:UpdateTab() end
     local tsf = addon.TradeSkillFrame
     if not (tsf and tsf.frame and tsf.frame:IsShown()) then return end
-    if tsf.RefreshRecipeList and tsf.scrollBar and (self:ListProfitOn() or Settings().priceHideLoss) then
+    if tsf.RefreshRecipeList and tsf.scrollBar and (self:ListShows() ~= "none" or Settings().priceHideLoss) then
         tsf:RefreshRecipeList()
     end
     if tsf.RefreshDetailPanel and tsf.state and tsf.state.selected then tsf:RefreshDetailPanel(true) end
@@ -417,30 +417,53 @@ function P:RecipeCost(recipe, profName)
 end
 
 ----------------------------------------------------------------------
--- The recipe list: Profit column, sort and "Hide crafts at a loss"
--- (Settings > Prices). One cost per recipe per list refresh.
+-- The recipe list: Profit or Cost column, sorts and "Hide crafts at a
+-- loss" (Settings > Prices). One cost per recipe per list refresh.
 ----------------------------------------------------------------------
 
-function P:ListProfitOn() return self:Enabled() and Settings().priceListProfit == true end
+-- Settings > Prices > Recipe list shows: "none", "profit" or "cost" (2.2.6,
+-- rokartm: an enchant has a cost but no profit); "none" while prices are off
+function P:ListShows()
+    if not self:Enabled() then return "none" end
+    local v = Settings().priceListShows
+    if v == "profit" or v == "cost" then return v end
+    return "none"
+end
+function P:ListProfitOn() return self:ListShows() == "profit" end
+function P:ListCostOn() return self:ListShows() == "cost" end
 function P:HideLossOn() return self:Enabled() and Settings().priceHideLoss == true end
 
 -- A new list refresh: forget the costs worked out for the last one
 function P:ResetListCache() self._listCache, self._shuffleCache = nil, nil end
+
+-- RecipeCost's profit, cost and BoP for the list, kept for this refresh
+local function ListEntry(self, recipe, profName)
+    self._listCache = self._listCache or {}
+    local key = (profName or "") .. "|" .. recipe.name
+    local v = self._listCache[key]
+    if v == nil then
+        local r = self:RecipeCost(recipe, profName)
+        local priced = r and r.missing == 0
+        v = { p = (priced and r.profit) or nil, c = priced and r.cost or nil, b = r and r.bop or false }
+        self._listCache[key] = v
+    end
+    return v
+end
 
 -- A recipe's profit per craft, or nil when it has none (no sale price, a
 -- material without a price, an enchant); then whether its product binds
 -- when picked up
 function P:ListProfit(recipe, profName)
     if not (recipe and recipe.name) then return nil end
-    self._listCache = self._listCache or {}
-    local key = (profName or "") .. "|" .. recipe.name
-    local v = self._listCache[key]
-    if v == nil then
-        local r = self:RecipeCost(recipe, profName)
-        v = { p = (r and r.profit and r.missing == 0) and r.profit or nil, b = r and r.bop or false }
-        self._listCache[key] = v
-    end
+    local v = ListEntry(self, recipe, profName)
     return v.p, v.b
+end
+
+-- A recipe's cost per craft (the detail panel's Cost: line), or nil when a
+-- material has no price or it has no materials
+function P:ListCost(recipe, profName)
+    if not (recipe and recipe.name) then return nil end
+    return ListEntry(self, recipe, profName).c
 end
 
 ----------------------------------------------------------------------

@@ -701,7 +701,7 @@ addon:RegisterEvent("ADDON_LOADED", function(_, loadedName)
         priceIntermediates  = "both", -- a material you craft: "both" (buy and craft) | "cheaper"
         priceVendorSell     = true, -- show the vendor's sale price beside the auction price
         priceBetterSale     = false, -- only the better of the two (auction less 5%, vendor)
-        priceListProfit     = false, -- Profit column in the recipe list
+        priceListShows      = "none", -- the recipe list's column: "none" | "profit" | "cost" (2.2.6)
         priceHideLoss       = false, -- hide recipes that lose money
         cooldownStaleDays   = 3,    -- friends' and guildmates' cooldowns synced longer ago show gray (2.2.6)
         showAltInDetail     = true,
@@ -842,10 +842,17 @@ addon:RegisterEvent("ADDON_LOADED", function(_, loadedName)
     -- 2.1.0 prices (Prices.lua)
     local PRICE_DEFAULTS = { showPrices = true, priceAuctionator = true, priceTSM = true,
         priceTSMSource = "DBMarket", priceStaleDays = 7, priceIntermediates = "both",
-        priceVendorSell = true, priceBetterSale = false, priceListProfit = false, priceHideLoss = false }
+        priceVendorSell = true, priceBetterSale = false, priceHideLoss = false }
     for k, v in pairs(PRICE_DEFAULTS) do
         if ProfBuddyDB.settings[k] == nil then ProfBuddyDB.settings[k] = v end
     end
+    -- 2.2.6 (rokartm): the Profit in the recipe list box became Recipe list
+    -- shows: Nothing / Profit / Cost; a ticked box carries over as Profit
+    if ProfBuddyDB.settings.priceListShows == nil then
+        ProfBuddyDB.settings.priceListShows = ProfBuddyDB.settings.priceListProfit == true and "profit" or "none"
+    end
+    -- 2.2.6: Leveling mode beside the enchant target (UI/TradeSkillFrame.lua)
+    if ProfBuddyDB.settings.enchantLevelingMode == nil then ProfBuddyDB.settings.enchantLevelingMode = false end
     -- 2.1.0 TEST-c: window state and positions kept across a reload or
     -- logout (UI/Main.lua), per character in ProfBuddyDB.windows
     if ProfBuddyDB.settings.keepWindowState == nil then ProfBuddyDB.settings.keepWindowState = true end

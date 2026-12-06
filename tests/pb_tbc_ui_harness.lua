@@ -44,6 +44,9 @@ local PB = ProfBuddy
 EXPECT(PB.Source.flavor == "classic", "flavor is " .. tostring(PB.Source.flavor))
 EXPECT(PB.Theme:Name() == LOOK, "look is " .. tostring(PB.Theme:Name()))
 EXPECT(PB.db.settings.openBesideBlizzard == false, "a player with Replace on got Open beside Blizzard's window")
+-- 2.2.6: settings saved without the Profit box get Recipe list shows: Nothing
+EXPECT(PB.db.settings.priceListShows == "none" and PB.db.settings.enchantLevelingMode == false,
+       "old settings: priceListShows " .. tostring(PB.db.settings.priceListShows))
 local DS = PB.DataStore
 EXPECT(DS:GetProfession(nil, "Leatherworking") and DS:GetProfession(nil, "Enchanting"),
        "professions not recorded from the skill lines")

@@ -14,10 +14,12 @@ A Cooldowns tab shows every cooldown craft you, your alts, your friends and your
 - Type /pb cooldowns to open the Cooldowns tab, and /pb shuffle to open the Shuffle tab.
 - The Cooldowns tab also lists your friends' and guildmates' cooldown crafts, from their last sync. The Synced column shows how long ago that was, like 4h ago. A friend's or guildmate's rows turn gray when their last sync is older than the setting Cooldowns turn gray after, under Friend data in Settings: 1 day, 3 days or 7 days, 3 days to start. Right-click a friend's or guildmate's row to whisper them or invite them to your group, the same menu as on the Guild tab.
 - Friends and guildmates you starred as favorites on the Friends or Guild tab come right after you and your alts in the Cooldowns tab. You can also click the star on a friend's or guildmate's heading in the Cooldowns tab. The Who filter starts on You, alts and favorites, and also has Favorites on its own. Friends and guildmates start collapsed, so a big guild does not bury your own rows; click a heading to open one. Collapse all and Expand all open or close every character listed.
+- Settings > Prices: the Profit in the recipe list box is now Recipe list shows, with Nothing, Profit or Cost. Cost puts what one craft costs in materials beside each recipe, so enchants, which have no sale price, show their cost too. If you had the box ticked, it starts on Profit. The Sort menu has Cost too: pick it once for cheapest first, again for dearest first; recipes with a material that has no price go last either way. rokartm asked for it.
+- WoW: Forever: a Leveling mode box under Craft, beside the enchant target. While it is ticked, ProfessionBuddy answers the game's replace prompt for you when the same enchant goes over itself on that item, as when you level on one item. It starts unticked and ProfessionBuddy remembers it.
 
 **Fixes**
 
-- WoW: Forever: after you answer Yes once to the game's replace prompt for your picked item, ProfessionBuddy now answers it for you only when the same enchant goes over itself, as when you level on one item. Putting a different enchant on that item always asks you first, so ProfessionBuddy can no longer replace another enchant without your click. Kluga and NotDave pointed it out.
+- WoW: Forever: ProfessionBuddy answers the game's replace prompt for you only while Leveling mode is ticked, and only when the same enchant goes over itself on your picked item after you answered Yes there once, as when you level on one item. Putting a different enchant on that item always asks you first, so ProfessionBuddy can no longer replace another enchant without your click. Kluga and NotDave pointed it out.
 
 ## 2.2.5 - 2026-12-01
 

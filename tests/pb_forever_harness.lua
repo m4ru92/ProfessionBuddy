@@ -5001,6 +5001,26 @@ do
     AUC[10940] = 120
     line, r = detail("Enchant Bracer - Minor Stamina")
     EXPECT(line == "Cost: 2s 40c" and r.itemID == nil, "enchant: " .. tostring(line))
+    -- 2.2.6 (rokartm): Recipe list shows: Cost gives the enchant its cost
+    -- in the list, where Profit has only a dash
+    ;(function()
+        local function enchRow()
+            for _, row in ipairs(TSF.listRows) do
+                local n = row:IsShown() and rawget(row.nameText, "_text")
+                if n and plain(n) == "Enchant Bracer - Minor Stamina" then return plain(rawget(row.rightText, "_text") or "") end
+            end
+        end
+        local keep = ProfBuddyDB.settings.priceListShows
+        ProfBuddyDB.settings.priceListShows = "cost"
+        TSF:RefreshRecipeList()
+        local c = enchRow()
+        ProfBuddyDB.settings.priceListShows = "profit"
+        TSF:RefreshRecipeList()
+        local pr = enchRow()
+        ProfBuddyDB.settings.priceListShows = keep
+        TSF:RefreshRecipeList()
+        EXPECT(c and c:find("^2s 40c  ") and pr and pr:find("^%-  "), "enchant row: Cost " .. tostring(c) .. ", Profit " .. tostring(pr))
+    end)()
     C_TradeSkillUI.OpenTradeSkill(165)
     TS_LIST_READY()
     FLUSH()
@@ -5068,7 +5088,7 @@ do
     rawset(TSF.calcPanel, "SetWidth", nil)
     rawset(TSF.calcPanel, "GetWidth", nil)
 end
-print("  PASS F79 prices: vendor table, Auctionator (PB's name, ages, gray when old), TSM with the typed source, PB's recorded prices, vendor cap, crafted material at the cheaper of buy and craft, missing materials named, 5% cut, vendor sale fallback, enchant cost only; vendors recorded per item (unlimited, money only); calculator columns and To buy; Show prices off; Settings")
+print("  PASS F79 prices: vendor table, Auctionator (PB's name, ages, gray when old), TSM with the typed source, PB's recorded prices, vendor cap, crafted material at the cheaper of buy and craft, missing materials named, 5% cut, vendor sale fallback, enchant cost only (its Cost in the recipe list, a dash for Profit); vendors recorded per item (unlimited, money only); calculator columns and To buy; Show prices off; Settings")
 
 -- F80: TEST-b (2.1.0). Sale price settings, the list's Profit column,
 -- sort and loss filter, plain clicks kept from other addons, the TSM box
@@ -5106,7 +5126,7 @@ do
         return plain(TSF.detPrice:GetText())
     end
     -- defaults: both sale prices, profit from the auction price (3s less 5%, less 70c)
-    EXPECT(S.priceVendorSell == true and S.priceBetterSale == false and S.priceListProfit == false
+    EXPECT(S.priceVendorSell == true and S.priceBetterSale == false and S.priceListShows == "none"
            and S.priceHideLoss == false, "sale and list settings defaults")
     EXPECT(line() == "Cost: 70c   Auction: 3s, vendor 4s   Profit: +2s 15c", "both sale prices: " .. line())
     -- only the better: the vendor's 4s beats 3s less 5%
@@ -5148,7 +5168,7 @@ do
         end
         return table.concat(out, "\n")
     end
-    S.priceListProfit = true
+    S.priceListShows = "profit"
     st.sortBy, st.sortAsc = "Profit", true
     TSF:RefreshRecipeList()
     local text = rowsText()
@@ -5161,10 +5181,92 @@ do
     local found = false
     for _, e in ipairs(st.recipes) do if e.name == "Handstitched Leather Boots" then found = true end end
     EXPECT(not found, "a craft at a loss still listed")
-    S.priceHideLoss, S.priceListProfit = false, false
+    S.priceHideLoss, S.priceListShows = false, "none"
     st.sortBy = "Category"
     TSF:RefreshRecipeList()
     EXPECT(not rowsText():find("+2s 15c", 1, true), "Profit column with the box off")
+    ;(function() -- its own function: this block is at Lua's 200-locals limit
+    -- 2.2.6 (rokartm): Recipe list shows: Cost, the cost alone (BoP or
+    -- not); the Cost sort cheapest first (^), dearest first (v), a recipe
+    -- with an unpriced material last either way; ties by name
+    local function order() local o = {} for l in rowsText():gmatch("[^\n]+") do o[#o + 1] = l end return o end
+    S.priceListShows = "cost"
+    -- picked from the Sort menu
+    local sdd = TSF.sortDropdown
+    if #sdd.optionBtns == 0 then sdd.btn:GetScript("OnClick")(sdd.btn) end
+    local costOpt
+    for _, b in ipairs(sdd.optionBtns) do if b.value == "Cost" then costOpt = b end end
+    EXPECT(costOpt, "no Cost in the Sort menu")
+    st.sortBy = "Category"
+    costOpt:GetScript("OnClick")(costOpt)
+    EXPECT(st.sortBy == "Cost" and st.sortAsc == true, "the Sort menu's Cost did not sort by cost")
+    text = table.concat(order(), "\n")
+    EXPECT(text == table.concat({ "Light Armor Kit | 30c  (1-60) ", "Light Leather | 30c  (1-40) [14]",
+        "Handstitched Leather Boots | 70c  (1-70) ", "Handstitched Leather Cloak | 70c  (1-70) ",
+        "Handstitched Leather Bracers | 90c  (1-70) ", "Handstitched Leather Vest | 1s  (1-70) " }, "\n"),
+        "Cost column or cheapest-first sort:\n" .. text)
+    EXPECT(not text:find("+2s 15c", 1, true), "Profit shown with Cost picked")
+    st.sortAsc = false
+    TSF:RefreshRecipeList()
+    local o = order()
+    EXPECT(o[1]:find("^Handstitched Leather Vest | 1s") and o[2]:find("^Handstitched Leather Bracers | 90c")
+           and o[6]:find("^Light Leather | 30c"), "dearest-first sort:\n" .. table.concat(o, "\n"))
+    -- a material of the vest unpriced (RecipeCost counts it missing): a
+    -- dash, last both ways
+    local keepRC = P.RecipeCost
+    P.RecipeCost = function(self, recipe, ...)
+        local r = keepRC(self, recipe, ...)
+        if r and recipe.name == "Handstitched Leather Vest" then r.missing = 1 end
+        return r
+    end
+    for _, asc in ipairs({ true, false }) do
+        st.sortAsc = asc
+        TSF:RefreshRecipeList()
+        o = order()
+        EXPECT(o[6] == "Handstitched Leather Vest | -  (1-70) ", "an unpriced recipe not last with a dash (asc "
+               .. tostring(asc) .. "):\n" .. table.concat(o, "\n"))
+    end
+    P.RecipeCost = keepRC
+    -- Settings: the dropdown sets it and follows it; Nothing hides the column
+    local dd = TSF.priceListDD
+    EXPECT(dd, "no Recipe list shows dropdown")
+    local function ddText() return plain(dd.btnText:GetText() or "") end
+    local function pickList(label)
+        if #dd.optionBtns == 0 then dd.btn:GetScript("OnClick")(dd.btn) end
+        local hit
+        for _, b in ipairs(dd.optionBtns) do if b.value == label then hit = b end end
+        EXPECT(hit, "no " .. label .. " in Recipe list shows")
+        hit:GetScript("OnClick")(hit)
+    end
+    pickList("Profit")
+    EXPECT(S.priceListShows == "profit" and ddText() == "Recipe list shows: Profit"
+           and rowsText():find("Handstitched Leather Cloak | +2s 15c", 1, true), "picking Profit: " .. ddText() .. "\n" .. rowsText())
+    pickList("Nothing")
+    EXPECT(S.priceListShows == "none" and not rowsText():find("70c", 1, true), "picking Nothing:\n" .. rowsText())
+    pickList("Cost")
+    EXPECT(S.priceListShows == "cost" and ddText() == "Recipe list shows: Cost"
+           and rowsText():find("Handstitched Leather Cloak | 70c", 1, true), "picking Cost:\n" .. rowsText())
+    -- opening Settings shows the saved choice
+    S.priceListShows = "none"
+    TSF.settingsPanel:GetScript("OnShow")(TSF.settingsPanel)
+    EXPECT(ddText() == "Recipe list shows: Nothing", "Settings opened showing " .. ddText())
+    S.priceListShows = "cost"
+    TSF:RefreshRecipeList()
+    -- Hide crafts at a loss works the same under Cost
+    S.priceHideLoss = true
+    TSF:RefreshRecipeList()
+    found = false
+    for _, e in ipairs(st.recipes) do if e.name == "Handstitched Leather Boots" then found = true end end
+    EXPECT(not found, "a craft at a loss listed under Cost")
+    -- Show prices off: no column, the dropdown gray
+    S.showPrices = false
+    TSF:RefreshRecipeList()
+    EXPECT(not rowsText():find("70c", 1, true) and P:ListShows() == "none", "Cost column with prices off")
+    S.showPrices = true
+    S.priceHideLoss, S.priceListShows = false, "none"
+    st.sortBy, st.sortAsc = "Category", true
+    TSF:RefreshRecipeList()
+    end)()
 
     -- TEST-b2, BoP (guild): a product that binds when picked up has no
     -- auction price (Auctionator still has 3s for it), only the vendor's;
@@ -5182,7 +5284,7 @@ do
     S.priceVendorSell = false
     EXPECT(line() == "Cost: 70c   BoP", "BoP with the vendor price off: " .. line())
     S.priceVendorSell = true
-    S.priceListProfit = true
+    S.priceListShows = "profit"
     st.sortBy, st.sortAsc = "Profit", true
     TSF:RefreshRecipeList()
     text = rowsText()
@@ -5200,7 +5302,7 @@ do
     for _, e in ipairs(st.recipes) do if e.name == cloak then found = true end end
     EXPECT(not found, "a BoP craft at a loss still listed")
     SELL[7276], BOP[7276] = 400, nil
-    S.priceHideLoss, S.priceListProfit = false, false
+    S.priceHideLoss, S.priceListShows = false, "none"
     st.sortBy = "Category"
     TSF:RefreshRecipeList()
 
@@ -5460,7 +5562,7 @@ do
     C_AuctionHouse, Auctionator = nil, nil
     P:ClearRecorded()
 end
-print("  PASS F80 TEST-b: sale price settings, Profit column, sort and loss filter, BoP crafts and materials, plain clicks kept from TSM, TSM box line, K in combat, auction prices recorded (browse, scan, full scan, neutral towns, PB's auction house tab, pruning)")
+print("  PASS F80 TEST-b: sale price settings, Profit column, sort and loss filter, 2.2.6 Recipe list shows (Nothing, Profit, Cost: the Cost column, cheapest and dearest first with unpriced recipes last, the Settings dropdown, the loss filter under Cost, nothing with prices off), BoP crafts and materials, plain clicks kept from TSM, TSM box line, K in combat, auction prices recorded (browse, scan, full scan, neutral towns, PB's auction house tab, pruning)")
 
 -- F81 TEST-b2: a profession that opens in combat (K in combat: Blizzard's
 -- book reopens the last profession) leaves Blizzard's window alone; the
@@ -9551,6 +9653,36 @@ print("  PASS F126 2.2.4 CD-B: a cooldown craft off cooldown shows Cooldown read
     EXPECT(not called("ReplaceTradeskillEnchant") and hides == 0, "PB answered a look-alike enchant")
     TSF:StopCraftTracking()
     TSF._askGuid = nil
+    -- Leveling mode (2.2.6): the box under Craft, shown with the slot,
+    -- unticked at first; unticked, PB answers not even the same enchant
+    local SET = ProfBuddyDB.settings
+    local lvl = TSF.levelingCB
+    rawset(lvl, "SetChecked", function(t, v) rawset(t, "_checked", v and true or false) end)
+    rawset(lvl, "GetChecked", function(t) return rawget(t, "_checked") end)
+    TSF:UpdateCraftBar()
+    EXPECT(lvl and lvl:IsShown() and SET.enchantLevelingMode == false and rawget(lvl, "_checked") == false
+           and lvl.text:GetText() == "Leveling mode", "Leveling mode box missing or ticked at first")
+    local tipText = {}
+    rawset(GameTooltip, "SetText", function(_, t) tipText[#tipText + 1] = t end)
+    rawset(GameTooltip, "AddLine", function(_, t) tipText[#tipText + 1] = t end)
+    lvl:GetScript("OnEnter")(lvl)
+    rawset(GameTooltip, "SetText", nil); rawset(GameTooltip, "AddLine", nil)
+    local tip = table.concat(tipText, "\n")
+    EXPECT(tip:find("^Leveling mode\n") and tip:find("answer Yes once to the game's replace prompt for this item", 1, true)
+           and tip:find("when the same enchant goes over itself", 1, true)
+           and tip:find("A different enchant always asks you.", 1, true), "Leveling mode tooltip:\n" .. tip)
+    before = #PRINTS
+    TS_CALLS = {}
+    TSF:DoCraft()
+    FIRE("REPLACE_TRADESKILL_ENCHANT", "Minor Stamina", "Minor Stamina")
+    FLUSH()
+    EXPECT(not called("ReplaceTradeskillEnchant") and hides == 0 and not newReplaced(before)
+           and TSF._askGuid == "G-bag" and TSF._replaceOK == "G-bag", "PB answered with Leveling mode off")
+    TSF:StopCraftTracking()
+    TSF._askGuid = nil
+    rawset(lvl, "_checked", true)
+    lvl:GetScript("OnClick")(lvl)
+    EXPECT(SET.enchantLevelingMode == true, "ticking Leveling mode did not save it")
     -- the same enchant over itself: PB answers Yes itself, hides the prompt,
     -- says what it replaced
     TS_CALLS = {}
@@ -9561,6 +9693,19 @@ print("  PASS F126 2.2.4 CD-B: a cooldown craft off cooldown shows Cooldown read
     EXPECT(PRINTED("Replaced Minor Stamina with Minor Stamina on " .. BAG .. "."), "no Replaced line")
     EXPECT(TSF._replaceOK == "G-bag", "PB's own Yes lost the approval")
     TSF:StopCraftTracking()
+    -- unticked again: asks again, the Yes kept for when it is ticked
+    rawset(lvl, "_checked", false)
+    lvl:GetScript("OnClick")(lvl)
+    TS_CALLS = {}
+    TSF:DoCraft()
+    FIRE("REPLACE_TRADESKILL_ENCHANT", "Minor Stamina", "Minor Stamina")
+    FLUSH()
+    EXPECT(SET.enchantLevelingMode == false and not called("ReplaceTradeskillEnchant") and hides == 2
+           and TSF._replaceOK == "G-bag", "unticked, PB still answered, hides " .. hides)
+    TSF:StopCraftTracking()
+    TSF._askGuid = nil
+    rawset(lvl, "_checked", true)
+    lvl:GetScript("OnClick")(lvl)
     -- the cap: one prompt per Craft; a prompt with no Craft before it, or
     -- one after the window, is never answered
     TS_CALLS = {}
@@ -9578,6 +9723,7 @@ print("  PASS F126 2.2.4 CD-B: a cooldown craft off cooldown shows Cooldown read
     -- the target stays across recipes: hidden on the wand, back on the enchant
     st.selected = "Lesser Magic Wand"; TSF:UpdateCraftBar()
     EXPECT(not slot:IsShown() and TSF.craftBtns[2]:IsShown() and TSF.enchantTarget, "the wand shows the slot or lost the target")
+    EXPECT(not lvl:IsShown() and SET.enchantLevelingMode == true, "the wand shows Leveling mode, or it was unticked")
     ENCHANT_ITEMS[14293] = { "G-bag" }
     TS_CALLS = {}
     TSF:DoCraftImmediate(2)
@@ -9586,6 +9732,7 @@ print("  PASS F126 2.2.4 CD-B: a cooldown craft off cooldown shows Cooldown read
     TSF:StopCraftTracking()
     st.selected = "Enchant Bracer - Minor Stamina"; TSF:UpdateCraftBar()
     EXPECT(slot:IsShown() and label:GetText() == BAG .. "\n(bags)", "the target did not stay")
+    EXPECT(lvl:IsShown() and rawget(lvl, "_checked") == true, "Leveling mode unticked by a recipe change")
     -- the Yes stayed across the recipe change, but a different enchant
     -- still asks
     TSF._askGuid = nil
@@ -9612,6 +9759,7 @@ print("  PASS F126 2.2.4 CD-B: a cooldown craft off cooldown shows Cooldown read
     -- a new target needs its own Yes
     TSF:SetEnchantTarget("G-worn")
     EXPECT(not TSF._replaceOK and label:GetText() == WORN .. "\n(equipped)", "a new target kept the old Yes")
+    EXPECT(SET.enchantLevelingMode == true and rawget(lvl, "_checked") == true, "Leveling mode unticked by a new target")
     -- right-click clears
     slot:GetScript("OnClick")(slot, "RightButton")
     EXPECT(not TSF.enchantTarget and label:GetText():find("No target picked", 1, true) and rawget(slot, "_edge") == OK[1], "right-click did not clear, or left the slot red")
@@ -9644,13 +9792,15 @@ print("  PASS F126 2.2.4 CD-B: a cooldown craft off cooldown shows Cooldown read
     m:Hide()
 
     TSF:SetEnchantTarget(nil)
+    EXPECT(lvl:IsShown(), "Leveling mode hid with no target")
+    SET.enchantLevelingMode = false
     ENCHANT_ITEMS, ITEM_GUIDS = {}, {}
     StaticPopup_Hide = keepHide
     C_TradeSkillUI.OpenTradeSkill(165)
     TS_LIST_READY()
     FLUSH()
 end)()
-print("  PASS F127 2.2.4 enchant target: a slot where Craft 1 to Craft 20 sit; the menu lists worn items then bags; Craft enchants the pick with CraftEnchant, or uses the cursor with none or an unfit pick; an unfit pick is greyed with a red border, an empty or fitting slot keeps the plain one; the target stays across recipes, is cleared with a chat line when it leaves bags and gear (at the bag event and before a Craft), says (equipped) once worn, and right-click clears it; a Yes to a prompt PB did not raise approves nothing; the replace prompt is the player's once per target, then PB answers Yes itself only to the one prompt after its own Craft, within 5 s, only for the same enchant over itself (a different, look-alike, missing or empty name asks, even after a recipe change, and the Yes stays), and says what it replaced")
+print("  PASS F127 2.2.4 enchant target: a slot where Craft 1 to Craft 20 sit; the menu lists worn items then bags; Craft enchants the pick with CraftEnchant, or uses the cursor with none or an unfit pick; an unfit pick is greyed with a red border, an empty or fitting slot keeps the plain one; the target stays across recipes, is cleared with a chat line when it leaves bags and gear (at the bag event and before a Craft), says (equipped) once worn, and right-click clears it; a Yes to a prompt PB did not raise approves nothing; the replace prompt is the player's once per target, then PB answers Yes itself only to the one prompt after its own Craft, within 5 s, only for the same enchant over itself (a different, look-alike, missing or empty name asks, even after a recipe change, and the Yes stays), and says what it replaced; 2.2.6 Leveling mode: the box under Craft shows with the slot, starts unticked, has its tooltip, and unticked PB answers nothing; it saves and stays ticked across recipe and target changes")
 
 -- F128: SRC-A, recipe drops. Any loot window with a recipe item records
 -- the mob it came from (by NPC ID, named by the game's tooltip, else the
@@ -9976,6 +10126,8 @@ print("  PASS F129 SRC-c recipe rolls: a roll on a recipe item waits for the rol
     GetTime = function() return now end
     st.selected = "Enchant Bracer - Minor Stamina"
     TSF:SetEnchantTarget("G-worn")
+    -- PB's own Yes needs Leveling mode (2.2.6)
+    ProfBuddyDB.settings.enchantLevelingMode = true
 
     -- Craft, the prompt, No (nothing is called); then a stray call to the
     -- game's replace function, as PB's own Yes or another addon makes
@@ -10039,6 +10191,7 @@ print("  PASS F129 SRC-c recipe rolls: a roll on a recipe item waits for the rol
 
     GetTime = keepTime
     TSF:SetEnchantTarget(nil)
+    ProfBuddyDB.settings.enchantLevelingMode = false
 end)()
 print("  PASS F130 2.2.4 enchant target: only a click on the prompt's Yes approves a target; a stray ReplaceTradeskillEnchant after a No approves nothing and the next Craft asks again; a prompt PB did not cause drops the ask, so its Yes approves nothing; the event's same-frame copy keeps the ask; PB's own Yes is no player Yes; the hook is placed once and waits for a missing dialog")
 
