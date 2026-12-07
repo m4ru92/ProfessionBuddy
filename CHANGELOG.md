@@ -2,7 +2,7 @@
 
 Every ProfessionBuddy release, newest first. Each entry lists what is new, what changed and what was fixed, and whether it works with older versions.
 
-## 2.2.6 - 2026-12-02
+## 2.2.6 - 2026-12-07
 
 A Cooldowns tab shows every cooldown craft you, your alts, your friends and your guildmates know and when each is ready.
 
@@ -16,6 +16,7 @@ A Cooldowns tab shows every cooldown craft you, your alts, your friends and your
 - Friends and guildmates you starred as favorites on the Friends or Guild tab come right after you and your alts in the Cooldowns tab. You can also click the star on a friend's or guildmate's heading in the Cooldowns tab. The Who filter starts on You, alts and favorites, and also has Favorites on its own. Friends and guildmates start collapsed, so a big guild does not bury your own rows; click a heading to open one. Collapse all and Expand all open or close every character listed.
 - Settings > Prices: the Profit in the recipe list box is now Recipe list shows, with Nothing, Profit or Cost. Cost puts what one craft costs in materials beside each recipe, so enchants, which have no sale price, show their cost too. If you had the box ticked, it starts on Profit. The Sort menu has Cost too: pick it once for cheapest first, again for dearest first; recipes with a material that has no price go last either way. rokartm asked for it.
 - WoW: Forever: a Leveling mode box under Craft, beside the enchant target. While it is ticked, ProfessionBuddy answers the game's replace prompt for you when the same enchant goes over itself on that item, as when you level on one item. It starts unticked and ProfessionBuddy remembers it.
+- WoW: Forever recipe data is from game build 1.60.1.71309. Pincer Bites takes Mild Spices in place of Simple Flour, and Skywall Souffle takes 1 Small Egg and Mild Spices in place of 2 Small Eggs and Simple Flour. SAF-T Copper Bomb and SAF-T Tabs take Linen Cloth in place of a Linen Cloak. Gathering, vendor and disenchant data come from VMaNGOS f57cf82, with nothing else changed.
 
 **Fixes**
 

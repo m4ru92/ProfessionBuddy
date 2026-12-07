@@ -78,17 +78,18 @@ The first time a profession opens, ProfessionBuddy asks how to show the recipes 
 
 - **Cross-character view.** See every character's professions, known recipes, and bag and bank inventory in one place, without logging in and out.
 - **Material calculator.** Resolves the full reagent tree, including intermediate crafts, subtracts what you already own across your characters, and produces a shopping list.
-- **Prices and profit.** What a craft costs, what it sells for, and the profit, from Auctionator, TSM, the auction prices ProfessionBuddy records while you browse, and vendor prices. The recipe list can show and sort by profit, and the Material Calculator prices what you still need to buy.
+- **Prices and profit.** What a craft costs, what it sells for, and the profit, from Auctionator, TSM, the auction prices ProfessionBuddy records while you browse, and vendor prices. The recipe list can show the cost or the profit beside each recipe and sort by either, and the Material Calculator prices what you still need to buy.
 - **Vendor shuffle.** The Shuffle tab lists the crafts a vendor pays more for than their materials cost, for you, your alts, your friends and your guildmates, with the profit and about how much an hour.
 - **Crafting orders.** Request a craft from a friend or guildmate running ProfessionBuddy. The request, accept, crafted, and received steps run with chat notifications, a queue, and history. If a friend is offline, the order queues and sends the next time you are both online.
 - **Guild board.** Post an order to your whole guild, claim what others post, and get a chat line when someone posts a recipe you know. Find a crafter searches your guild by recipe or item.
 - **Friends and guild data sharing.** See your contacts', group members' and guildmates' professions, recipes, and materials. On TBC Classic Anniversary, your Battle.net friends' characters can join your contacts as they log in.
 - **Search by name or material.** The Search box finds recipes by name or by any material they use. Learnable now lists what you can learn at your current skill.
-- **Sort the recipe list.** Sort by category, skill-ups, name, profit, or rarity. Rarity keeps the categories and puts the best items first in each.
+- **Sort the recipe list.** Sort by category, skill-ups, name, profit, cost, or rarity. Rarity keeps the categories and puts the best items first in each.
 - **Tooltips.** "Craftable by" shows who can make an item, "Used in" shows which recipes use a reagent, and gathering nodes and skinnable mobs show the skill they need and what they drop.
 - **Recipe tools.** Every tool a recipe needs shows in the detail panel, from Enchanting rods to a Blacksmith Hammer, green when a character has one and red when not, with the crafting station it needs, such as a Tanning Rack or an Anvil.
 - **Batch crafting.** Craft 1, 5, 10, 20, or all, with a live countdown and skill-bar updates. While a batch runs, bars across the bottom of the window show the current cast and the whole batch: "Crafting 12 of 47, about 1m 05s left". Before you start, the craft bar estimates how long the crafts in the quantity box take.
 - **Profession cooldowns.** A cooldown starts the moment you craft, on every recipe that shares its timer, and the detail panel says Cooldown ready in green when it is. While a recipe is on cooldown, its Can make count is red and a pocket watch shows in the recipe list.
+- **Cooldowns tab.** Every cooldown craft you, your alts, your friends and your guildmates know, and when each is ready. Type `/pb cooldowns` to open it.
 - **Can make with your bank.** The recipe list counts what you can make from your bags, and a second count adds your bank when it holds more of the materials. Click a material one of your recipes makes to go to its recipe, with the crafts you need in the quantity box.
 - **Skip vendor items.** Tick the checkbox left of the search box and Can make leaves out thread, vials and other materials a vendor sells, so the counts show what your rarer materials cover.
 - **Share a recipe.** Open the chat box on guild, party, raid, or say with a recipe's link typed.
@@ -101,7 +102,7 @@ The first time a profession opens, ProfessionBuddy asks how to show the recipes 
 - **Trainers and vendors.** ProfessionBuddy records each trainer and vendor you visit, with learn levels, prices, and stock, and shares them with your friends.
 - **Waylaid Supplies and Craftsman's Writs.** Their tooltips show what filling one costs, and the Shuffle tab's "Crates and writs" lists every crate and writ with what it asks for, what you and your alts hold, and what the rest costs. A writ this character turned in today shows greyed out until the daily reset.
 - **Camp item tooltips.** Hover a placed camp item, such as a Camp Chair or a First Aid Kit, to see what it gives at your level.
-- **Pick the item an enchant goes on.** For an enchant, click the slot at the right of the craft bar and choose a worn item or one in your bags. Each Craft then enchants that item.
+- **Pick the item an enchant goes on.** For an enchant, click the slot at the right of the craft bar and choose a worn item or one in your bags. Each Craft then enchants that item. Tick Leveling mode under Craft and ProfessionBuddy answers the game's replace prompt for you when the same enchant goes over itself on that item.
 - **Where patterns drop.** ProfessionBuddy records the mob or zone each recipe pattern drops from, from your own loot and from group loot rolls, and shows it on the recipe's Source line. Type `/pb drops` for a copy box of everything you recorded, to send in so drops can go into ProfessionBuddy's data.
 - **Gathering loot from play.** Ore veins, herbs, and skinnable mobs start from Classic data and switch to what you and your friends gathered once you have gathered them 10 times together.
 
