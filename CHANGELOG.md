@@ -2,6 +2,16 @@
 
 Every ProfessionBuddy release, newest first. Each entry lists what is new, what changed and what was fixed, and whether it works with older versions.
 
+## 2.2.7 - 2026-12-07
+
+The Cooldowns tab shows when your Salt Shaker is ready.
+
+<!-- more -->
+
+**Changes**
+
+- The Cooldowns tab has a Salt Shaker row for you and each of your alts with one in their bags or bank, under Leatherworking. ProfessionBuddy reads its cooldown while it is in your bags and starts its 71 hours when you use it. On an alt, the time is from that alt's last login. Until ProfessionBuddy has read it, the row shows Unknown in gray and goes last; hover it to see how to read it. Clicking the row does nothing, as the Salt Shaker is not a recipe. Friends' and guildmates' Salt Shakers come in a later version.
+
 ## 2.2.6 - 2026-12-07
 
 A Cooldowns tab shows every cooldown craft you, your alts, your friends and your guildmates know and when each is ready.

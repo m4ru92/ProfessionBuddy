@@ -4,7 +4,8 @@
 -- Models what matters for "does PB load cleanly on a modern client":
 --   * the 11 legacy globals WoW: Forever removed are ABSENT (ForeverProbe,
 --     2026-09-22), plus ChatEdit_InsertLink, ChatFrame_AddMessageEventFilter
---     and GuildRoster, which only exist there as deprecated fallbacks;
+--     and GuildRoster, which only exist there as deprecated fallbacks, and
+--     GetItemCooldown (m4ru's /run, 2026-11-23);
 --   * their C_ replacements are PRESENT and record their calls;
 --   * GameTooltip has no OnTooltipSetItem / OnTooltipSetUnit script, and
 --     hooking a missing script raises an error, as on the client; item
@@ -37,6 +38,8 @@ REMOVED = {
     GetItemInfo = true, GetItemCount = true, GetItemIcon = true,
     GetSpellInfo = true, GetSpellLink = true, GetSpellTexture = true,
     GetContainerNumSlots = true, GetContainerItemInfo = true, GetContainerItemLink = true,
+    -- no global GetItemCooldown (m4ru's /run, 2026-11-23): C_Container's
+    GetItemCooldown = true,
     IsAddOnLoaded = true, GetAddOnMetadata = true,
     ChatEdit_InsertLink = true, ChatFrame_AddMessageEventFilter = true, GuildRoster = true,
     -- the classic profession API, which only Source/Classic.lua may touch
@@ -597,9 +600,21 @@ C_Item = { GetItemInfo = rec("C_Item.GetItemInfo"),
            GetItemIconByID = rec("C_Item.GetItemIconByID") }
 C_Spell = { GetSpellInfo = rec("C_Spell.GetSpellInfo"), GetSpellLink = rec("C_Spell.GetSpellLink"),
             GetSpellTexture = rec("C_Spell.GetSpellTexture") }
+-- GetItemCooldown: start, duration, enable; 0, 0, 1 unless a test sets
+-- ITEM_COOLDOWN[id] = { start, duration } (2.2.7 Salt Shaker)
+local function itemCooldown(name)
+    return function(id)
+        CALLS[#CALLS + 1] = name
+        local t = rawget(_G, "ITEM_COOLDOWN")
+        local c = t and t[id]
+        if c then return c[1], c[2], 1 end
+        return 0, 0, 1
+    end
+end
 C_Container = { GetContainerNumSlots = rec("C_Container.GetContainerNumSlots", 0),
                 GetContainerItemInfo = rec("C_Container.GetContainerItemInfo"),
-                GetContainerItemLink = rec("C_Container.GetContainerItemLink") }
+                GetContainerItemLink = rec("C_Container.GetContainerItemLink"),
+                GetItemCooldown = itemCooldown("C_Container.GetItemCooldown") }
 C_AddOns = { IsAddOnLoaded = rec("C_AddOns.IsAddOnLoaded", false), GetAddOnMetadata = rec("C_AddOns.GetAddOnMetadata") }
 C_GuildInfo = { GuildRoster = rec("C_GuildInfo.GuildRoster") }
 C_ChatInfo = { SendAddonMessage = rec("C_ChatInfo.SendAddonMessage", 0),

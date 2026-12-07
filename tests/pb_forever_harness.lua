@@ -10815,4 +10815,182 @@ print("  PASS F133 2.2.6 Cooldowns tab A: the 6th tab, its bottom tab, /pb coold
 end)()
 print("  PASS F134 2.2.6 Cooldowns tab B: friends' and guildmates' cooldowns, a stranger's not; Synced from the recipes' own sync time (lastSync before 2.2.6); gray rows, heading and tooltip line past the old-data setting (1, 3 or 7 days, 3 by default); Who filters and the Synced sort; right-click Whisper and Invite, greyed when the roster or friends list says offline, none on your own rows; a sync landing repaints the tab; B2: friends and guildmates start collapsed, Collapse all and Expand all saved, the Who list with You, alts and favorites and Favorites, a favorite after you and before everyone else by time and by name; B3: the star on a friend's or guildmate's heading; B4: an alt right after you and before the favorites by time and by name both ways, the Collapse all tooltip following its label after a click and gone once the mouse leaves")
 
-print("ALL FOREVER TESTS PASS (134)")
+-- F135 (2.2.7 C): the Salt Shaker. An item cooldown, read with
+-- C_Container.GetItemCooldown while the Shaker is in your bags (on
+-- BAG_UPDATE_COOLDOWN and the bag scan), started on its use (spell 19566),
+-- kept while it sits in the bank; a row for you and your alts only, under
+-- Leatherworking, Unknown until PB has read it, and no click.
+;(function()
+    local PB = ProfBuddy
+    local CDP, UI, TSF, SC = PB.CooldownsPanel, PB.UI, PB.TradeSkillFrame, PB.Scanner
+    local me = PB:PlayerKey()
+    local realm = me:match("%-(.*)$")
+    local ALT, FRIEND = "Shalt-" .. realm, "Shfriend Cd-" .. realm
+    local chars = PB.db.characters
+    local keepChars = {}
+    for k, v in pairs(chars) do keepChars[k] = v end
+    local keepContacts, keepTime, keepGetTime = PB.db.contacts, time, GetTime
+    local keepProfs, keepInv = chars[me].professions, chars[me].inventory
+    local keepSecret = rawget(_G, "issecretvalue")
+    local now, clock = 2000000, 5000
+    time = function() return now end
+    GetTime = function() return clock end
+    ITEM_COOLDOWN = {}
+    -- you: Leatherworking, no recipe with a cooldown, no Shaker yet
+    chars[me].professions = { Leatherworking = { recipes = { ["Light Armor Kit"] = { spellID = 2152 } } } }
+    chars[me].inventory = { bags = {}, bank = {}, bankScanned = true }
+    chars[me].saltShakerReadyAt = nil
+    PB.db.contacts = {}
+    PB.db.cooldownsCollapsed = nil
+    EXPECT(SC.SHAKER_ITEM == 15846 and SC.SHAKER_SPELL == 19566 and SC.SHAKER_SECONDS == 71 * 3600, "the Shaker's IDs")
+    EXPECT(REGISTERED["BAG_UPDATE_COOLDOWN"], "BAG_UPDATE_COOLDOWN is not registered")
+
+    SlashCmdList.PROFBUDDY("cooldowns"); FLUSH()
+    CDP.whoFilter, CDP.showReady, CDP.sortKey, CDP.sortAsc = "Everyone", true, "cooldown", true
+    CDP:Refresh()
+    local function lines()
+        local out = {}
+        for _, l in ipairs(CDP.list) do
+            out[#out + 1] = l.group and ("G:" .. PB:ShortName(l.group.key))
+                or ("R:" .. l.entry.label .. "=" .. (l.entry.unknown and "?" or l.entry.left))
+        end
+        return table.concat(out, ", ")
+    end
+    local mine = PB:ShortName(me)
+    local r = CDP.rows
+    local tip = {}
+    local function tipOf(row)
+        for i = #tip, 1, -1 do tip[i] = nil end
+        rawset(GameTooltip, "_lines", tip)
+        CDP:ShowRowTip(row)
+        rawset(GameTooltip, "_lines", nil)
+        return table.concat(tip, "\n")
+    end
+
+    -- no Shaker: no read, no row
+    FIRE("BAG_UPDATE_COOLDOWN")
+    EXPECT(chars[me].saltShakerReadyAt == nil and lines() == "", "no Shaker: " .. lines())
+
+    -- the bag scan finds one and reads it: ready, a row under Leatherworking,
+    -- the tab repainting on its own
+    -- (the fixture's backpack, forever_tradeskill.lua)
+    BAGS[0][2] = { id = 15846, count = 1 }
+    SC:ScanInventory()
+    EXPECT(chars[me].inventory.bags[15846] == 1 and chars[me].saltShakerReadyAt == 0, "the bag scan's read: " .. tostring(chars[me].saltShakerReadyAt))
+    EXPECT(lines() == "G:" .. mine .. ", R:Salt Shaker=0", "your Shaker, ready: " .. lines())
+    EXPECT(r[2].cdText:GetText() == "|cff00ff00Ready|r" and r[2].profText:GetText() == "Leatherworking" and r[2].whoText:GetText() == mine,
+           "the row: " .. tostring(r[2].cdText:GetText()) .. " " .. tostring(r[2].profText:GetText()))
+    EXPECT(r[1].headText:GetText():find("1 ready", 1, true), "your heading: " .. tostring(r[1].headText:GetText()))
+    local t = tipOf(r[2])
+    EXPECT(t:find("Leatherworking", 1, true) and t:find("Ready", 1, true)
+           and not t:find("Click to open", 1, true), "the ready tooltip: " .. t)
+
+    -- the game's cooldown: 1 hour into its 71, read on BAG_UPDATE_COOLDOWN
+    ITEM_COOLDOWN[15846] = { clock - 3600, 255600 }
+    FIRE("BAG_UPDATE_COOLDOWN")
+    EXPECT(chars[me].saltShakerReadyAt == now + 252000, "70 hours left: " .. tostring(chars[me].saltShakerReadyAt))
+    EXPECT(lines() == "G:" .. mine .. ", R:Salt Shaker=252000" and r[2].cdText:GetText() == "2d 22h",
+           "the tab after the read: " .. lines() .. " " .. tostring(r[2].cdText:GetText()))
+    t = tipOf(r[2])
+    EXPECT(t:find("Ready in 2d 22h | ", 1, true) and not t:find("Click to open", 1, true), "the running tooltip: " .. t)
+    -- a read a second off is the same end
+    ITEM_COOLDOWN[15846] = { clock - 3601, 255600 }
+    EXPECT(SC:ReadSaltShaker() == false and chars[me].saltShakerReadyAt == now + 252000, "a second off changed it")
+    -- a start past the game's clock (a use before the computer restarted)
+    ITEM_COOLDOWN[15846] = { clock - 7200 + 2 ^ 32 / 1000, 255600 }
+    FIRE("BAG_UPDATE_COOLDOWN")
+    EXPECT(chars[me].saltShakerReadyAt == now + 248400, "the wrapped start: " .. tostring(chars[me].saltShakerReadyAt - now))
+    -- the 1.5 s global cooldown is not the Shaker's: ready
+    ITEM_COOLDOWN[15846] = { clock, 1.5 }
+    FIRE("BAG_UPDATE_COOLDOWN")
+    EXPECT(chars[me].saltShakerReadyAt == 0, "the global cooldown: " .. tostring(chars[me].saltShakerReadyAt))
+    -- a secret value is not read
+    -- (a number standing in for one, so a read would count it)
+    local SECRET = clock - 100
+    issecretvalue = function(v) return v == SECRET end
+    ITEM_COOLDOWN[15846] = { SECRET, 255600 }
+    EXPECT(SC:ReadSaltShaker() == false and chars[me].saltShakerReadyAt == 0, "a secret value was read")
+    issecretvalue = keepSecret
+    ITEM_COOLDOWN[15846] = nil
+
+    -- the use: 71 hours from now, before the game's read; a cast of
+    -- something else does not touch it
+    FIRE("UNIT_SPELLCAST_SUCCEEDED", "player", "Cast-1", 19566)
+    EXPECT(chars[me].saltShakerReadyAt == now + 255600 and lines() == "G:" .. mine .. ", R:Salt Shaker=255600",
+           "after the use: " .. lines())
+    FIRE("UNIT_SPELLCAST_SUCCEEDED", "party1", "Cast-2", 19566)
+    FIRE("UNIT_SPELLCAST_SUCCEEDED", "player", "Cast-3", 2152)
+    EXPECT(chars[me].saltShakerReadyAt == now + 255600, "another cast changed it")
+
+    -- a click does not open anything
+    local keepOpen, opened = TSF.OpenRecipeFor, nil
+    TSF.OpenRecipeFor = function() opened = true end
+    r[2]:GetScript("OnClick")(r[2], "LeftButton")
+    EXPECT(not opened, "a Shaker click opened a recipe")
+    TSF.OpenRecipeFor = keepOpen
+
+    -- in the bank: the game says nothing now, the time saved stands
+    BAGS[0][2] = nil
+    SC:ScanInventory()
+    EXPECT(chars[me].inventory.bags[15846] == nil and chars[me].saltShakerReadyAt == now + 255600, "out of the bags")
+    chars[me].inventory.bank[15846] = 1
+    ITEM_COOLDOWN[15846] = { 0, 0 }
+    FIRE("BAG_UPDATE_COOLDOWN")
+    CDP:Refresh()
+    EXPECT(chars[me].saltShakerReadyAt == now + 255600 and lines() == "G:" .. mine .. ", R:Salt Shaker=255600",
+           "in the bank: " .. lines())
+    -- never read, in the bank: Unknown, gray, with how to read it
+    chars[me].saltShakerReadyAt = nil; CDP:Refresh()
+    EXPECT(lines() == "G:" .. mine .. ", R:Salt Shaker=?" and r[2].cdText:GetText() == "|cff808080Unknown|r",
+           "unknown: " .. lines() .. " " .. tostring(r[2].cdText:GetText()))
+    EXPECT(not r[1].headText:GetText():find("ready", 1, true) and not r[1].headText:GetText():find("next in", 1, true),
+           "the unknown heading: " .. tostring(r[1].headText:GetText()))
+    t = tipOf(r[2])
+    EXPECT(t:find("Put the Salt Shaker in your bags so ProfessionBuddy can read its cooldown.", 1, true), "your unknown tooltip: " .. t)
+    -- gone from the bags and bank: no row
+    chars[me].inventory.bank[15846] = nil; CDP:Refresh()
+    EXPECT(lines() == "", "no Shaker left: " .. lines())
+
+    -- an alt with a Transmute and a Shaker in its bank: its own group, the
+    -- Shaker as of its last login; never read, Unknown sorts last
+    chars[ALT] = { class = "MAGE", inventory = { bags = {}, bank = { [15846] = 1 } }, saltShakerReadyAt = now + 600,
+        professions = { Alchemy = { recipes = { ["Transmute: Arcanite"] = { spellID = 17187, cooldownReadyAt = now + 3600 } } } } }
+    CDP:Refresh()
+    EXPECT(lines() == "G:Shalt, R:Salt Shaker=600, R:Transmutes (1)=3600", "the alt: " .. lines())
+    EXPECT(r[2].cdText:GetText() == "10m" and r[2].whoText:GetText() == "Shalt", "the alt's row: " .. tostring(r[2].cdText:GetText()))
+    chars[ALT].saltShakerReadyAt = nil; CDP:Refresh()
+    EXPECT(lines() == "G:Shalt, R:Transmutes (1)=3600, R:Salt Shaker=?", "the alt's unknown: " .. lines())
+    EXPECT(r[1].headText:GetText():find("next in 1h 0m", 1, true), "the alt's heading: " .. tostring(r[1].headText:GetText()))
+    t = tipOf(r[3])
+    EXPECT(t:find("Log in on this character with the Salt Shaker in its bags so ProfessionBuddy can read its cooldown.", 1, true),
+           "the alt's unknown tooltip: " .. t)
+    t = tipOf(r[1])
+    EXPECT(t:find("Salt Shaker | |cff808080Unknown|r", 1, true), "the alt's heading tooltip: " .. t)
+    -- Show ready unticked: an unknown Shaker stays
+    rawset(CDP.readyCheck, "GetChecked", function() return false end)
+    CDP.readyCheck:GetScript("OnClick")(CDP.readyCheck)
+    EXPECT(lines() == "G:Shalt, R:Transmutes (1)=3600, R:Salt Shaker=?", "Show ready off: " .. lines())
+    rawset(CDP.readyCheck, "GetChecked", function() return true end)
+    CDP.readyCheck:GetScript("OnClick")(CDP.readyCheck)
+    rawset(CDP.readyCheck, "GetChecked", nil)
+
+    -- a friend's record with a Shaker and a time: no row (not sent, and
+    -- not theirs to show)
+    chars[FRIEND] = { isRemote = true, class = "PALADIN", recipesSync = now, lastSync = now,
+        inventory = { bags = { [15846] = 1 }, bank = {} }, saltShakerReadyAt = now + 600,
+        professions = { Leatherworking = { recipes = { ["Light Armor Kit"] = { isKnown = true, spellID = 2152 } } } } }
+    PB.db.contacts = { [FRIEND] = { trusted = true, autoSync = false, lastSync = now } }
+    CDP:Refresh()
+    EXPECT(lines() == "G:Shalt, R:Transmutes (1)=3600, R:Salt Shaker=?", "a friend's Shaker: " .. lines())
+
+    UI:Hide(); FLUSH()
+    time, GetTime = keepTime, keepGetTime
+    ITEM_COOLDOWN = nil
+    BAGS[0][2] = nil
+    for k in pairs(chars) do if keepChars[k] == nil then chars[k] = nil end end
+    chars[me].professions, chars[me].inventory, chars[me].saltShakerReadyAt = keepProfs, keepInv, nil
+    PB.db.contacts, PB.db.cooldownsCollapsed = keepContacts, nil
+end)()
+print("  PASS F135 2.2.7 Salt Shaker: read with C_Container.GetItemCooldown while in your bags, on BAG_UPDATE_COOLDOWN and the bag scan; 70 hours left as 2d 22h, a second off no change, a start past the clock wrapped back, the global cooldown and a secret value not read as its own; its use starts 71 hours and another cast does not; in the bank the time saved stands; Unknown when never read, gray, sorted last, outside the heading's count, with how to read it; your alts' Shakers in their group, a friend's never; no click")
+
+print("ALL FOREVER TESTS PASS (135)")

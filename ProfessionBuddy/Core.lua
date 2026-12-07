@@ -6,7 +6,7 @@
 ProfBuddy = ProfBuddy or {}
 
 local addon = ProfBuddy
-addon.version = "2.2.6"
+addon.version = "2.2.7"
 addon.modules = {}
 
 -- Professions with a browsable recipe list in the static DB. The gathering

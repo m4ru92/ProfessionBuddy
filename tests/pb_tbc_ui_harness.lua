@@ -2277,4 +2277,50 @@ do
 end
 print("  PASS " .. TAG .. "45 2.2.6 Cooldowns tab B on TBC Anniversary: a friend's Spheres row and Synced, an old guildmate gray, the old-data setting in Settings, right-click Whisper to Name-Realm for another realm and the short name for ours; B2: friends and guildmates start collapsed and Expand all opens them")
 
-print("ALL TBC WINDOW TESTS PASS (" .. LOOK .. ", 45)")
+-- U46/C46 2.2.7 C: the Salt Shaker on TBC Anniversary, in both looks: read
+-- with C_Container.GetItemCooldown on BAG_UPDATE_COOLDOWN, a row under
+-- Leatherworking with its time, its use starting 71 hours, no click
+;(function()
+    local CDP, UI, TSF, SC = PB.CooldownsPanel, PB.UI, PB.TradeSkillFrame, PB.Scanner
+    local me = PB:PlayerKey()
+    local char = PB.db.characters[me]
+    local keepProfs, keepInv, keepTime, keepGetTime = char.professions, char.inventory, time, GetTime
+    local now, clock = 3000000, 8000
+    time = function() return now end
+    GetTime = function() return clock end
+    char.professions = { Leatherworking = { recipes = { ["Light Armor Kit"] = { spellID = 2152 } } } }
+    char.inventory = { bags = { [15846] = 1 }, bank = {}, bankScanned = true }
+    char.saltShakerReadyAt = nil
+    PB.db.cooldownsCollapsed = nil
+    -- used an hour ago: 70 hours left
+    ITEM_COOLDOWN = { [15846] = { clock - 3600, 255600 } }
+    FIRE("BAG_UPDATE_COOLDOWN")
+    EXPECT(char.saltShakerReadyAt == now + 70 * 3600, "the read: " .. tostring(char.saltShakerReadyAt))
+    SlashCmdList.PROFBUDDY("cooldowns"); FLUSH()
+    CDP.whoFilter, CDP.showReady, CDP.sortKey, CDP.sortAsc = "Everyone", true, "cooldown", true
+    CDP:Refresh()
+    local row
+    for _, r in ipairs(CDP.rows) do
+        -- (a hidden row keeps the line it showed last)
+        if r:IsShown() and r._line and r._line.entry and r._line.entry.shaker then row = r end
+    end
+    EXPECT(row and row:IsShown() and row.cdText:GetText() == "2d 22h" and row.profText:GetText() == "Leatherworking",
+           "the Shaker row: " .. tostring(row and row.cdText:GetText()))
+    local keepOpen, opened = TSF.OpenRecipeFor, nil
+    TSF.OpenRecipeFor = function() opened = true end
+    row:GetScript("OnClick")(row)
+    EXPECT(not opened, "a Shaker row click opened a recipe")
+    TSF.OpenRecipeFor = keepOpen
+    -- its use: 71 hours from now, the row repainted
+    ITEM_COOLDOWN = {}
+    FIRE("UNIT_SPELLCAST_SUCCEEDED", "player", "Cast-guid", 19566)
+    EXPECT(char.saltShakerReadyAt == now + 255600 and row.cdText:GetText() == "2d 23h",
+           "after its use: " .. tostring(row.cdText:GetText()))
+    UI:Hide(); FLUSH()
+    time, GetTime = keepTime, keepGetTime
+    char.professions, char.inventory, char.saltShakerReadyAt = keepProfs, keepInv, nil
+    PB.db.cooldownsCollapsed = nil
+end)()
+print("  PASS " .. TAG .. "46 2.2.7 Salt Shaker on TBC Anniversary: read with C_Container.GetItemCooldown on BAG_UPDATE_COOLDOWN, 70 hours left as 2d 22h under Leatherworking, its use starting 71 hours, no click")
+
+print("ALL TBC WINDOW TESTS PASS (" .. LOOK .. ", 46)")

@@ -6,7 +6,8 @@
 -- Data/Forever/Cooldowns.lua); the ready times are the ones the scan and a
 -- cast save (Scanner.lua), and a friend's or guildmate's come with their
 -- recipes in a sync (Comm.lua). Built like the Shuffle tab
--- (UI/ShufflePanel.lua).
+-- (UI/ShufflePanel.lua). You and your alts also get a row for a Salt Shaker
+-- in the bags or bank (2.2.7), its time read by Scanner:ReadSaltShaker.
 
 local addon = ProfBuddy
 local CDP = addon:NewModule("CooldownsPanel")
@@ -65,8 +66,10 @@ local function Fmt(secs)
     return TSF and TSF.FormatCooldown and TSF.FormatCooldown(secs) or tostring(math.floor(secs))
 end
 
--- "Ready" in green, or the time left; gray when the sync is old
+-- "Ready" in green, or the time left; gray when the sync is old. A Salt
+-- Shaker PB never read: "Unknown".
 local function LeftText(e, old)
+    if e.unknown then return GREY .. "Unknown|r" end
     if e.left <= 0 then return (old and GREY or GREEN) .. "Ready|r" end
     return old and (GREY .. Fmt(e.left) .. "|r") or Fmt(e.left)
 end
@@ -216,6 +219,8 @@ function CDP:Build()
                     end
                 end
             end
+            local shaker = self:ShakerRow(key, rel, charData, age)
+            if shaker then rows[#rows + 1] = shaker end
             if #rows > 0 then
                 local g = { key = key, rel = rel, class = charData.class, rows = rows,
                             ready = 0, soonest = nil, nextLeft = nil, age = age }
@@ -228,18 +233,35 @@ function CDP:Build()
                     else
                         e.label = e.open
                     end
-                    e.left = math.max(0, e.readyAt - now)
-                    if e.left <= 0 then
+                    -- a Shaker never read sorts last and counts as neither
+                    e.left = e.unknown and math.huge or math.max(0, e.readyAt - now)
+                    if e.unknown then
+                        -- no time to show
+                    elseif e.left <= 0 then
                         g.ready = g.ready + 1
                     elseif not g.nextLeft or e.left < g.nextLeft then
                         g.nextLeft = e.left
                     end
-                    if not g.soonest or e.left < g.soonest then g.soonest = e.left end
+                    if not e.unknown and (not g.soonest or e.left < g.soonest) then g.soonest = e.left end
                 end
                 self.groups[#self.groups + 1] = g
             end
         end
     end
+end
+
+-- The Salt Shaker's row (2.2.7): you or an alt with one in the bags or the
+-- bank, as PB last saw them. Its time is the one Scanner:ReadSaltShaker or
+-- a use saved; never read, it is unknown. Not a recipe, so no click.
+function CDP:ShakerRow(key, rel, charData, age)
+    if rel ~= "you" and rel ~= "alt" then return nil end
+    local S = addon.Scanner
+    local id = S and S.SHAKER_ITEM
+    local inv = id and charData.inventory
+    if not (inv and (((inv.bags and inv.bags[id]) or 0) + ((inv.bank and inv.bank[id]) or 0)) > 0) then return nil end
+    local at = tonumber(charData.saltShakerReadyAt)
+    return { key = key, rel = rel, prof = "Leatherworking", recipes = { "Salt Shaker" },
+             readyAt = at or 0, unknown = at == nil, itemID = id, shaker = true, age = age }
 end
 
 ----------------------------------------------------------------------
@@ -415,6 +437,8 @@ function CDP:CreateRow(parent)
             return
         end
         local e = line.entry
+        -- the Salt Shaker is an item, not a recipe to open
+        if e.shaker then return end
         local TSF = addon.TradeSkillFrame
         if TSF and TSF.OpenRecipeFor then
             -- the View as it is: a cooldown need not be a vendor shuffle
@@ -462,13 +486,17 @@ function CDP:ShowRowTip(row)
             GameTooltip:AddLine("One shared timer for:", 1, 0.82, 0)
             for _, name in ipairs(e.recipes) do GameTooltip:AddLine("  " .. name, 0.9, 0.9, 0.9) end
         end
-        if e.left <= 0 then
+        if e.unknown then
+            GameTooltip:AddLine(e.rel == "you" and "Put the Salt Shaker in your bags so ProfessionBuddy can read its cooldown."
+                or "Log in on this character with the Salt Shaker in its bags so ProfessionBuddy can read its cooldown.",
+                1, 1, 1, true)
+        elseif e.left <= 0 then
             GameTooltip:AddLine("Ready", 0, 1, 0)
         else
             GameTooltip:AddDoubleLine("Ready in " .. Fmt(e.left), ReadyAtText(e), 1, 0.82, 0, 1, 1, 1)
         end
         self:AddSyncLines(e)
-        GameTooltip:AddLine("Click to open " .. e.open .. ".", 0.5, 0.5, 0.5)
+        if not e.shaker then GameTooltip:AddLine("Click to open " .. e.open .. ".", 0.5, 0.5, 0.5) end
         if REMOTE[e.rel] then GameTooltip:AddLine("Right-click to whisper or invite.", 0.5, 0.5, 0.5) end
     end
     GameTooltip:Show()
