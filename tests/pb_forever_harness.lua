@@ -5001,6 +5001,26 @@ do
     AUC[10940] = 120
     line, r = detail("Enchant Bracer - Minor Stamina")
     EXPECT(line == "Cost: 2s 40c" and r.itemID == nil, "enchant: " .. tostring(line))
+    -- 2.2.6 (rokartm): Recipe list shows: Cost gives the enchant its cost
+    -- in the list, where Profit has only a dash
+    ;(function()
+        local function enchRow()
+            for _, row in ipairs(TSF.listRows) do
+                local n = row:IsShown() and rawget(row.nameText, "_text")
+                if n and plain(n) == "Enchant Bracer - Minor Stamina" then return plain(rawget(row.rightText, "_text") or "") end
+            end
+        end
+        local keep = ProfBuddyDB.settings.priceListShows
+        ProfBuddyDB.settings.priceListShows = "cost"
+        TSF:RefreshRecipeList()
+        local c = enchRow()
+        ProfBuddyDB.settings.priceListShows = "profit"
+        TSF:RefreshRecipeList()
+        local pr = enchRow()
+        ProfBuddyDB.settings.priceListShows = keep
+        TSF:RefreshRecipeList()
+        EXPECT(c and c:find("^2s 40c  ") and pr and pr:find("^%-  "), "enchant row: Cost " .. tostring(c) .. ", Profit " .. tostring(pr))
+    end)()
     C_TradeSkillUI.OpenTradeSkill(165)
     TS_LIST_READY()
     FLUSH()
@@ -5068,7 +5088,7 @@ do
     rawset(TSF.calcPanel, "SetWidth", nil)
     rawset(TSF.calcPanel, "GetWidth", nil)
 end
-print("  PASS F79 prices: vendor table, Auctionator (PB's name, ages, gray when old), TSM with the typed source, PB's recorded prices, vendor cap, crafted material at the cheaper of buy and craft, missing materials named, 5% cut, vendor sale fallback, enchant cost only; vendors recorded per item (unlimited, money only); calculator columns and To buy; Show prices off; Settings")
+print("  PASS F79 prices: vendor table, Auctionator (PB's name, ages, gray when old), TSM with the typed source, PB's recorded prices, vendor cap, crafted material at the cheaper of buy and craft, missing materials named, 5% cut, vendor sale fallback, enchant cost only (its Cost in the recipe list, a dash for Profit); vendors recorded per item (unlimited, money only); calculator columns and To buy; Show prices off; Settings")
 
 -- F80: TEST-b (2.1.0). Sale price settings, the list's Profit column,
 -- sort and loss filter, plain clicks kept from other addons, the TSM box
@@ -5106,7 +5126,7 @@ do
         return plain(TSF.detPrice:GetText())
     end
     -- defaults: both sale prices, profit from the auction price (3s less 5%, less 70c)
-    EXPECT(S.priceVendorSell == true and S.priceBetterSale == false and S.priceListProfit == false
+    EXPECT(S.priceVendorSell == true and S.priceBetterSale == false and S.priceListShows == "none"
            and S.priceHideLoss == false, "sale and list settings defaults")
     EXPECT(line() == "Cost: 70c   Auction: 3s, vendor 4s   Profit: +2s 15c", "both sale prices: " .. line())
     -- only the better: the vendor's 4s beats 3s less 5%
@@ -5148,7 +5168,7 @@ do
         end
         return table.concat(out, "\n")
     end
-    S.priceListProfit = true
+    S.priceListShows = "profit"
     st.sortBy, st.sortAsc = "Profit", true
     TSF:RefreshRecipeList()
     local text = rowsText()
@@ -5161,10 +5181,92 @@ do
     local found = false
     for _, e in ipairs(st.recipes) do if e.name == "Handstitched Leather Boots" then found = true end end
     EXPECT(not found, "a craft at a loss still listed")
-    S.priceHideLoss, S.priceListProfit = false, false
+    S.priceHideLoss, S.priceListShows = false, "none"
     st.sortBy = "Category"
     TSF:RefreshRecipeList()
     EXPECT(not rowsText():find("+2s 15c", 1, true), "Profit column with the box off")
+    ;(function() -- its own function: this block is at Lua's 200-locals limit
+    -- 2.2.6 (rokartm): Recipe list shows: Cost, the cost alone (BoP or
+    -- not); the Cost sort cheapest first (^), dearest first (v), a recipe
+    -- with an unpriced material last either way; ties by name
+    local function order() local o = {} for l in rowsText():gmatch("[^\n]+") do o[#o + 1] = l end return o end
+    S.priceListShows = "cost"
+    -- picked from the Sort menu
+    local sdd = TSF.sortDropdown
+    if #sdd.optionBtns == 0 then sdd.btn:GetScript("OnClick")(sdd.btn) end
+    local costOpt
+    for _, b in ipairs(sdd.optionBtns) do if b.value == "Cost" then costOpt = b end end
+    EXPECT(costOpt, "no Cost in the Sort menu")
+    st.sortBy = "Category"
+    costOpt:GetScript("OnClick")(costOpt)
+    EXPECT(st.sortBy == "Cost" and st.sortAsc == true, "the Sort menu's Cost did not sort by cost")
+    text = table.concat(order(), "\n")
+    EXPECT(text == table.concat({ "Light Armor Kit | 30c  (1-60) ", "Light Leather | 30c  (1-40) [14]",
+        "Handstitched Leather Boots | 70c  (1-70) ", "Handstitched Leather Cloak | 70c  (1-70) ",
+        "Handstitched Leather Bracers | 90c  (1-70) ", "Handstitched Leather Vest | 1s  (1-70) " }, "\n"),
+        "Cost column or cheapest-first sort:\n" .. text)
+    EXPECT(not text:find("+2s 15c", 1, true), "Profit shown with Cost picked")
+    st.sortAsc = false
+    TSF:RefreshRecipeList()
+    local o = order()
+    EXPECT(o[1]:find("^Handstitched Leather Vest | 1s") and o[2]:find("^Handstitched Leather Bracers | 90c")
+           and o[6]:find("^Light Leather | 30c"), "dearest-first sort:\n" .. table.concat(o, "\n"))
+    -- a material of the vest unpriced (RecipeCost counts it missing): a
+    -- dash, last both ways
+    local keepRC = P.RecipeCost
+    P.RecipeCost = function(self, recipe, ...)
+        local r = keepRC(self, recipe, ...)
+        if r and recipe.name == "Handstitched Leather Vest" then r.missing = 1 end
+        return r
+    end
+    for _, asc in ipairs({ true, false }) do
+        st.sortAsc = asc
+        TSF:RefreshRecipeList()
+        o = order()
+        EXPECT(o[6] == "Handstitched Leather Vest | -  (1-70) ", "an unpriced recipe not last with a dash (asc "
+               .. tostring(asc) .. "):\n" .. table.concat(o, "\n"))
+    end
+    P.RecipeCost = keepRC
+    -- Settings: the dropdown sets it and follows it; Nothing hides the column
+    local dd = TSF.priceListDD
+    EXPECT(dd, "no Recipe list shows dropdown")
+    local function ddText() return plain(dd.btnText:GetText() or "") end
+    local function pickList(label)
+        if #dd.optionBtns == 0 then dd.btn:GetScript("OnClick")(dd.btn) end
+        local hit
+        for _, b in ipairs(dd.optionBtns) do if b.value == label then hit = b end end
+        EXPECT(hit, "no " .. label .. " in Recipe list shows")
+        hit:GetScript("OnClick")(hit)
+    end
+    pickList("Profit")
+    EXPECT(S.priceListShows == "profit" and ddText() == "Recipe list shows: Profit"
+           and rowsText():find("Handstitched Leather Cloak | +2s 15c", 1, true), "picking Profit: " .. ddText() .. "\n" .. rowsText())
+    pickList("Nothing")
+    EXPECT(S.priceListShows == "none" and not rowsText():find("70c", 1, true), "picking Nothing:\n" .. rowsText())
+    pickList("Cost")
+    EXPECT(S.priceListShows == "cost" and ddText() == "Recipe list shows: Cost"
+           and rowsText():find("Handstitched Leather Cloak | 70c", 1, true), "picking Cost:\n" .. rowsText())
+    -- opening Settings shows the saved choice
+    S.priceListShows = "none"
+    TSF.settingsPanel:GetScript("OnShow")(TSF.settingsPanel)
+    EXPECT(ddText() == "Recipe list shows: Nothing", "Settings opened showing " .. ddText())
+    S.priceListShows = "cost"
+    TSF:RefreshRecipeList()
+    -- Hide crafts at a loss works the same under Cost
+    S.priceHideLoss = true
+    TSF:RefreshRecipeList()
+    found = false
+    for _, e in ipairs(st.recipes) do if e.name == "Handstitched Leather Boots" then found = true end end
+    EXPECT(not found, "a craft at a loss listed under Cost")
+    -- Show prices off: no column, the dropdown gray
+    S.showPrices = false
+    TSF:RefreshRecipeList()
+    EXPECT(not rowsText():find("70c", 1, true) and P:ListShows() == "none", "Cost column with prices off")
+    S.showPrices = true
+    S.priceHideLoss, S.priceListShows = false, "none"
+    st.sortBy, st.sortAsc = "Category", true
+    TSF:RefreshRecipeList()
+    end)()
 
     -- TEST-b2, BoP (guild): a product that binds when picked up has no
     -- auction price (Auctionator still has 3s for it), only the vendor's;
@@ -5182,7 +5284,7 @@ do
     S.priceVendorSell = false
     EXPECT(line() == "Cost: 70c   BoP", "BoP with the vendor price off: " .. line())
     S.priceVendorSell = true
-    S.priceListProfit = true
+    S.priceListShows = "profit"
     st.sortBy, st.sortAsc = "Profit", true
     TSF:RefreshRecipeList()
     text = rowsText()
@@ -5200,7 +5302,7 @@ do
     for _, e in ipairs(st.recipes) do if e.name == cloak then found = true end end
     EXPECT(not found, "a BoP craft at a loss still listed")
     SELL[7276], BOP[7276] = 400, nil
-    S.priceHideLoss, S.priceListProfit = false, false
+    S.priceHideLoss, S.priceListShows = false, "none"
     st.sortBy = "Category"
     TSF:RefreshRecipeList()
 
@@ -5460,7 +5562,7 @@ do
     C_AuctionHouse, Auctionator = nil, nil
     P:ClearRecorded()
 end
-print("  PASS F80 TEST-b: sale price settings, Profit column, sort and loss filter, BoP crafts and materials, plain clicks kept from TSM, TSM box line, K in combat, auction prices recorded (browse, scan, full scan, neutral towns, PB's auction house tab, pruning)")
+print("  PASS F80 TEST-b: sale price settings, Profit column, sort and loss filter, 2.2.6 Recipe list shows (Nothing, Profit, Cost: the Cost column, cheapest and dearest first with unpriced recipes last, the Settings dropdown, the loss filter under Cost, nothing with prices off), BoP crafts and materials, plain clicks kept from TSM, TSM box line, K in combat, auction prices recorded (browse, scan, full scan, neutral towns, PB's auction house tab, pruning)")
 
 -- F81 TEST-b2: a profession that opens in combat (K in combat: Blizzard's
 -- book reopens the last profession) leaves Blizzard's window alone; the
@@ -6081,7 +6183,7 @@ local function F92()
     -- the profession window holds secure buttons: the game protects it
     EXPECT(TSF.frame:IsProtected(), "harness: the profession window is not protected")
     -- the bottom tabs, each in combat
-    local names = { "Characters", "Friends", "Guild", "Orders", "Shuffle" }
+    local names = { "Characters", "Friends", "Guild", "Orders", "Shuffle", "Cooldowns" }
     for i, name in ipairs(names) do
         clean(); open()
         fight(true); PRINTS = {}
@@ -6097,8 +6199,9 @@ local function F92()
     -- /pb, /pb friends with the profession window open
     -- every one parks it, as each does out of combat (2.2.0: /pb and /pb
     -- friends closed it until TEST-a6)
-    local parks = { [""] = true, friends = true, chars = true, guild = true, orders = true }
-    for _, cmd in ipairs({ "", "friends", "chars", "guild", "orders" }) do
+    local parks = { [""] = true, friends = true, chars = true, guild = true, orders = true,
+                    shuffle = true, cooldowns = true }
+    for _, cmd in ipairs({ "", "friends", "chars", "guild", "orders", "shuffle", "cooldowns" }) do
         clean(); open()
         fight(true); PRINTS = {}
         SlashCmdList.PROFBUDDY(cmd); FLUSH()
@@ -7010,9 +7113,9 @@ local function F101()
         cast(); cast()
         EXPECT(not TSF._craftingActive and TSF.qtyBox:GetText() == "1", label .. ": the batch did not end at zero")
     end
-    local names = { "Characters", "Friends", "Guild", "Orders", "Shuffle" }
+    local names = { "Characters", "Friends", "Guild", "Orders", "Shuffle", "Cooldowns" }
     for i, name in ipairs(names) do run(name .. " tab, Back", tab(i), backBtn) end
-    for _, cmd in ipairs({ "", "friends", "chars", "guild", "orders" }) do
+    for _, cmd in ipairs({ "", "friends", "chars", "guild", "orders", "shuffle", "cooldowns" }) do
         run("/pb " .. cmd .. ", Back", slash(cmd), backBtn)
     end
     run("Characters tab, the parked icon", tab(1), cover)
@@ -9512,25 +9615,107 @@ print("  PASS F126 2.2.4 CD-B: a cooldown craft off cooldown shows Cooldown read
     -- the player's Yes in the game's prompt covers this target from now on
     YES()
     EXPECT(TSF._replaceOK == "G-bag" and not TSF._askGuid, "the player's Yes was not kept")
-    -- next Craft: PB answers Yes itself, hides the prompt, says what it replaced
+    -- Kluga and NotDave (12-05): after the Yes, a different enchant on the
+    -- item is still the player's; PB answers nothing and keeps the Yes
+    local function newReplaced(from)
+        for i = from + 1, #PRINTS do if PRINTS[i]:find("Replaced", 1, true) then return true end end
+        return false
+    end
+    local before = #PRINTS
     TS_CALLS = {}
     TSF:DoCraft()
     FIRE("REPLACE_TRADESKILL_ENCHANT", "Minor Health", "Minor Stamina")
     FLUSH()
+    EXPECT(#TS_CALLS == 1 and not called("ReplaceTradeskillEnchant") and hides == 0 and not newReplaced(before)
+           and TSF._replaceOK == "G-bag" and TSF._askGuid == "G-bag",
+           "PB answered a different enchant: " .. table.concat(TS_CALLS, ", ") .. " hides " .. hides)
+    -- the player's Yes to that one still counts for the item
+    YES()
+    EXPECT(TSF._replaceOK == "G-bag" and not TSF._askGuid, "the Yes to a different enchant was lost")
+    TSF:StopCraftTracking()
+    -- a missing or empty name is never the same enchant
+    for _, pair in ipairs({ { nil, nil }, { "", "" }, { "Minor Stamina", nil }, { nil, "Minor Stamina" } }) do
+        before = #PRINTS
+        TS_CALLS = {}
+        TSF:DoCraft()
+        FIRE("REPLACE_TRADESKILL_ENCHANT", pair[1], pair[2])
+        FLUSH()
+        EXPECT(not called("ReplaceTradeskillEnchant") and hides == 0 and not newReplaced(before),
+               "PB answered a prompt with names " .. tostring(pair[1]) .. " / " .. tostring(pair[2]))
+        TSF:StopCraftTracking()
+        TSF._askGuid = nil
+    end
+    -- a name that only starts the same is another enchant
+    TS_CALLS = {}
+    TSF:DoCraft()
+    FIRE("REPLACE_TRADESKILL_ENCHANT", "Minor Stamina", "Minor Stamina II")
+    FLUSH()
+    EXPECT(not called("ReplaceTradeskillEnchant") and hides == 0, "PB answered a look-alike enchant")
+    TSF:StopCraftTracking()
+    TSF._askGuid = nil
+    -- Leveling mode (2.2.6): the box under Craft, shown with the slot,
+    -- unticked at first; unticked, PB answers not even the same enchant
+    local SET = ProfBuddyDB.settings
+    local lvl = TSF.levelingCB
+    rawset(lvl, "SetChecked", function(t, v) rawset(t, "_checked", v and true or false) end)
+    rawset(lvl, "GetChecked", function(t) return rawget(t, "_checked") end)
+    TSF:UpdateCraftBar()
+    EXPECT(lvl and lvl:IsShown() and SET.enchantLevelingMode == false and rawget(lvl, "_checked") == false
+           and lvl.text:GetText() == "Leveling mode", "Leveling mode box missing or ticked at first")
+    local tipText = {}
+    rawset(GameTooltip, "SetText", function(_, t) tipText[#tipText + 1] = t end)
+    rawset(GameTooltip, "AddLine", function(_, t) tipText[#tipText + 1] = t end)
+    lvl:GetScript("OnEnter")(lvl)
+    rawset(GameTooltip, "SetText", nil); rawset(GameTooltip, "AddLine", nil)
+    local tip = table.concat(tipText, "\n")
+    EXPECT(tip:find("^Leveling mode\n") and tip:find("answer Yes once to the game's replace prompt for this item", 1, true)
+           and tip:find("when the same enchant goes over itself", 1, true)
+           and tip:find("A different enchant always asks you.", 1, true), "Leveling mode tooltip:\n" .. tip)
+    before = #PRINTS
+    TS_CALLS = {}
+    TSF:DoCraft()
+    FIRE("REPLACE_TRADESKILL_ENCHANT", "Minor Stamina", "Minor Stamina")
+    FLUSH()
+    EXPECT(not called("ReplaceTradeskillEnchant") and hides == 0 and not newReplaced(before)
+           and TSF._askGuid == "G-bag" and TSF._replaceOK == "G-bag", "PB answered with Leveling mode off")
+    TSF:StopCraftTracking()
+    TSF._askGuid = nil
+    rawset(lvl, "_checked", true)
+    lvl:GetScript("OnClick")(lvl)
+    EXPECT(SET.enchantLevelingMode == true, "ticking Leveling mode did not save it")
+    -- the same enchant over itself: PB answers Yes itself, hides the prompt,
+    -- says what it replaced
+    TS_CALLS = {}
+    TSF:DoCraft()
+    FIRE("REPLACE_TRADESKILL_ENCHANT", "Minor Stamina", "Minor Stamina")
+    FLUSH()
     EXPECT(called("ReplaceTradeskillEnchant") and hides == 2, "PB did not answer: " .. table.concat(TS_CALLS, ", ") .. " hides " .. hides)
-    EXPECT(PRINTED("Replaced Minor Health with Minor Stamina on " .. BAG .. "."), "no Replaced line")
+    EXPECT(PRINTED("Replaced Minor Stamina with Minor Stamina on " .. BAG .. "."), "no Replaced line")
     EXPECT(TSF._replaceOK == "G-bag", "PB's own Yes lost the approval")
     TSF:StopCraftTracking()
+    -- unticked again: asks again, the Yes kept for when it is ticked
+    rawset(lvl, "_checked", false)
+    lvl:GetScript("OnClick")(lvl)
+    TS_CALLS = {}
+    TSF:DoCraft()
+    FIRE("REPLACE_TRADESKILL_ENCHANT", "Minor Stamina", "Minor Stamina")
+    FLUSH()
+    EXPECT(SET.enchantLevelingMode == false and not called("ReplaceTradeskillEnchant") and hides == 2
+           and TSF._replaceOK == "G-bag", "unticked, PB still answered, hides " .. hides)
+    TSF:StopCraftTracking()
+    TSF._askGuid = nil
+    rawset(lvl, "_checked", true)
+    lvl:GetScript("OnClick")(lvl)
     -- the cap: one prompt per Craft; a prompt with no Craft before it, or
     -- one after the window, is never answered
     TS_CALLS = {}
-    FIRE("REPLACE_TRADESKILL_ENCHANT", "Minor Health", "Minor Stamina")
+    FIRE("REPLACE_TRADESKILL_ENCHANT", "Minor Stamina", "Minor Stamina")
     EXPECT(not called("ReplaceTradeskillEnchant"), "PB answered a prompt it did not cause")
     TSF:DoCraft()
     local keepTime = GetTime
     GetTime = function() return keepTime() + 6 end
     TS_CALLS = {}
-    FIRE("REPLACE_TRADESKILL_ENCHANT", "Minor Health", "Minor Stamina")
+    FIRE("REPLACE_TRADESKILL_ENCHANT", "Minor Stamina", "Minor Stamina")
     GetTime = keepTime
     EXPECT(not called("ReplaceTradeskillEnchant"), "PB answered a prompt after its window")
     TSF:StopCraftTracking()
@@ -9538,6 +9723,7 @@ print("  PASS F126 2.2.4 CD-B: a cooldown craft off cooldown shows Cooldown read
     -- the target stays across recipes: hidden on the wand, back on the enchant
     st.selected = "Lesser Magic Wand"; TSF:UpdateCraftBar()
     EXPECT(not slot:IsShown() and TSF.craftBtns[2]:IsShown() and TSF.enchantTarget, "the wand shows the slot or lost the target")
+    EXPECT(not lvl:IsShown() and SET.enchantLevelingMode == true, "the wand shows Leveling mode, or it was unticked")
     ENCHANT_ITEMS[14293] = { "G-bag" }
     TS_CALLS = {}
     TSF:DoCraftImmediate(2)
@@ -9546,6 +9732,18 @@ print("  PASS F126 2.2.4 CD-B: a cooldown craft off cooldown shows Cooldown read
     TSF:StopCraftTracking()
     st.selected = "Enchant Bracer - Minor Stamina"; TSF:UpdateCraftBar()
     EXPECT(slot:IsShown() and label:GetText() == BAG .. "\n(bags)", "the target did not stay")
+    EXPECT(lvl:IsShown() and rawget(lvl, "_checked") == true, "Leveling mode unticked by a recipe change")
+    -- the Yes stayed across the recipe change, but a different enchant
+    -- still asks
+    TSF._askGuid = nil
+    TS_CALLS = {}
+    TSF:DoCraft()
+    FIRE("REPLACE_TRADESKILL_ENCHANT", "Minor Health", "Minor Stamina")
+    FLUSH()
+    EXPECT(TSF._replaceOK == "G-bag" and not called("ReplaceTradeskillEnchant") and hides == 2,
+           "after a recipe change PB answered a different enchant, hides " .. hides)
+    TSF:StopCraftTracking()
+    TSF._askGuid = nil
     -- an enchant that cannot take it: says so, greys it, Craft uses the cursor
     ENCHANT_ITEMS[7457] = { "G-worn" }
     TSF:UpdateCraftBar()
@@ -9561,6 +9759,7 @@ print("  PASS F126 2.2.4 CD-B: a cooldown craft off cooldown shows Cooldown read
     -- a new target needs its own Yes
     TSF:SetEnchantTarget("G-worn")
     EXPECT(not TSF._replaceOK and label:GetText() == WORN .. "\n(equipped)", "a new target kept the old Yes")
+    EXPECT(SET.enchantLevelingMode == true and rawget(lvl, "_checked") == true, "Leveling mode unticked by a new target")
     -- right-click clears
     slot:GetScript("OnClick")(slot, "RightButton")
     EXPECT(not TSF.enchantTarget and label:GetText():find("No target picked", 1, true) and rawget(slot, "_edge") == OK[1], "right-click did not clear, or left the slot red")
@@ -9593,13 +9792,15 @@ print("  PASS F126 2.2.4 CD-B: a cooldown craft off cooldown shows Cooldown read
     m:Hide()
 
     TSF:SetEnchantTarget(nil)
+    EXPECT(lvl:IsShown(), "Leveling mode hid with no target")
+    SET.enchantLevelingMode = false
     ENCHANT_ITEMS, ITEM_GUIDS = {}, {}
     StaticPopup_Hide = keepHide
     C_TradeSkillUI.OpenTradeSkill(165)
     TS_LIST_READY()
     FLUSH()
 end)()
-print("  PASS F127 2.2.4 enchant target: a slot where Craft 1 to Craft 20 sit; the menu lists worn items then bags; Craft enchants the pick with CraftEnchant, or uses the cursor with none or an unfit pick; an unfit pick is greyed with a red border, an empty or fitting slot keeps the plain one; the target stays across recipes, is cleared with a chat line when it leaves bags and gear (at the bag event and before a Craft), says (equipped) once worn, and right-click clears it; a Yes to a prompt PB did not raise approves nothing; the replace prompt is the player's once per target, then PB answers Yes itself only to the one prompt after its own Craft, within 5 s, and says what it replaced")
+print("  PASS F127 2.2.4 enchant target: a slot where Craft 1 to Craft 20 sit; the menu lists worn items then bags; Craft enchants the pick with CraftEnchant, or uses the cursor with none or an unfit pick; an unfit pick is greyed with a red border, an empty or fitting slot keeps the plain one; the target stays across recipes, is cleared with a chat line when it leaves bags and gear (at the bag event and before a Craft), says (equipped) once worn, and right-click clears it; a Yes to a prompt PB did not raise approves nothing; the replace prompt is the player's once per target, then PB answers Yes itself only to the one prompt after its own Craft, within 5 s, only for the same enchant over itself (a different, look-alike, missing or empty name asks, even after a recipe change, and the Yes stays), and says what it replaced; 2.2.6 Leveling mode: the box under Craft shows with the slot, starts unticked, has its tooltip, and unticked PB answers nothing; it saves and stays ticked across recipe and target changes")
 
 -- F128: SRC-A, recipe drops. Any loot window with a recipe item records
 -- the mob it came from (by NPC ID, named by the game's tooltip, else the
@@ -9925,6 +10126,8 @@ print("  PASS F129 SRC-c recipe rolls: a roll on a recipe item waits for the rol
     GetTime = function() return now end
     st.selected = "Enchant Bracer - Minor Stamina"
     TSF:SetEnchantTarget("G-worn")
+    -- PB's own Yes needs Leveling mode (2.2.6)
+    ProfBuddyDB.settings.enchantLevelingMode = true
 
     -- Craft, the prompt, No (nothing is called); then a stray call to the
     -- game's replace function, as PB's own Yes or another addon makes
@@ -9988,6 +10191,7 @@ print("  PASS F129 SRC-c recipe rolls: a roll on a recipe item waits for the rol
 
     GetTime = keepTime
     TSF:SetEnchantTarget(nil)
+    ProfBuddyDB.settings.enchantLevelingMode = false
 end)()
 print("  PASS F130 2.2.4 enchant target: only a click on the prompt's Yes approves a target; a stray ReplaceTradeskillEnchant after a No approves nothing and the next Craft asks again; a prompt PB did not cause drops the ask, so its Yes approves nothing; the event's same-frame copy keeps the ask; PB's own Yes is no player Yes; the hook is placed once and waits for a missing dialog")
 
@@ -10165,4 +10369,450 @@ print("  PASS F131 2.2.5 window layering: the main window, profession window, Ma
 end)()
 print("  PASS F132 2.2.5 recipe indent: in Category and Rarity sort a recipe's icon sits 14 px in under its category and 28 under a subcategory, a recipe with no icon the same; Name sort and the Vendor view have no headers and no indent")
 
-print("ALL FOREVER TESTS PASS (132)")
+-- F133 2.2.6 Cooldowns tab, build A: a 6th tab and bottom tab, also
+-- /pb cooldowns. One group per character (you and your alts here;
+-- friends and guildmates in F134), one row per recipe with a cooldown, one row per
+-- shared timer ("Transmutes (2)"). Groups go by their soonest cooldown,
+-- or by name from the Who heading; Show ready hides the ready rows; a
+-- heading click collapses its group and the state is saved; a row click
+-- opens that recipe; a cast repaints the tab.
+;(function()
+    local PB = ProfBuddy
+    local CDP, UI, TSF = PB.CooldownsPanel, PB.UI, PB.TradeSkillFrame
+    local me = PB:PlayerKey()
+    local chars = PB.db.characters
+    local keepChars = {}
+    for k, v in pairs(chars) do keepChars[k] = v end
+    local keepContacts, keepTime = PB.db.contacts, time
+    local keepAlch, keepTail = chars[me].professions.Alchemy, chars[me].professions.Tailoring
+    local now = 100000
+    time = function() return now end
+    -- you: two transmutes on the shared timer (one saved later than the
+    -- other), Iron to Gold on its own timer and ready
+    chars[me].professions.Alchemy = { recipes = {
+        ["Transmute: Arcanite"] = { spellID = 17187, cooldownReadyAt = now + 3600 },
+        ["Transmute: Air to Fire"] = { spellID = 17559, cooldownReadyAt = now + 7200 },
+        ["Transmute: Iron to Gold"] = { spellID = 11479 },
+        ["Elixir of Lesser Agility"] = { spellID = 2333 } } }
+    -- an alt: Mooncloth 2 days away
+    chars["Altcd-Realm"] = { class = "MAGE", professions = { Tailoring = { recipes = {
+        ["Mooncloth"] = { spellID = 18560, cooldownReadyAt = now + 2 * 86400 + 3 * 3600 } } } } }
+    PB.db.contacts = {}
+    PB.db.cooldownsCollapsed = nil
+
+    -- the tabs: 6th on the main window and the profession window
+    EXPECT(UI.frame.tabs[6] and UI.frame.tabs[6].name == "cooldowns" and #UI.frame.tabs == 6, "Cooldowns is not the 6th tab")
+    TSF:EnsureFrame()
+    EXPECT(#TSF.navTabs == 6 and TSF.navTabs[6]:GetText() == "Cooldowns", "the profession window has no Cooldowns bottom tab")
+    SlashCmdList.PROFBUDDY("cooldowns"); FLUSH()
+    EXPECT(UI.frame:IsShown() and UI.frame.tabs[UI.activeTab].name == "cooldowns", "/pb cooldowns did not open the tab")
+    SlashCmdList.PROFBUDDY("shuffle"); FLUSH()
+    EXPECT(UI.frame.tabs[UI.activeTab].name == "shuffle", "/pb shuffle did not open the Shuffle tab")
+    SlashCmdList.PROFBUDDY("cooldowns"); FLUSH()
+    -- 2.2.6 B2: the Who filter starts on You, alts and favorites
+    EXPECT(CDP.whoFilter == "You, alts and favorites" and CDP.whoDD.selectedValue == "You, alts and favorites",
+           "the Who default: " .. tostring(CDP.whoFilter))
+    -- the tab as it opens for a player (F93's combat clicks untick the box)
+    CDP.whoFilter, CDP.showReady, CDP.sortKey, CDP.sortAsc = "Everyone", true, "cooldown", true
+    CDP:Refresh()
+
+    local function lines()
+        local out = {}
+        for _, l in ipairs(CDP.list) do
+            out[#out + 1] = l.group and ("G:" .. PB:ShortName(l.group.key)) or ("R:" .. l.entry.label .. "=" .. l.entry.left)
+        end
+        return table.concat(out, ", ")
+    end
+    local mine = PB:ShortName(me)
+    local want = "G:" .. mine .. ", R:Transmute: Iron to Gold=0, R:Transmutes (2)=7200, G:Altcd, R:Mooncloth=" .. (2 * 86400 + 3 * 3600)
+    EXPECT(lines() == want, "the list: " .. lines())
+    -- the rows as shown
+    local r = CDP.rows
+    EXPECT(r[1].headText:GetText():find(mine, 1, true) and r[1].headText:GetText():find("1 ready, next in 2h 0m", 1, true),
+           "your heading: " .. tostring(r[1].headText:GetText()))
+    EXPECT(r[2].cdText:GetText() == "|cff00ff00Ready|r" and r[3].cdText:GetText() == "2h 0m"
+           and r[5].cdText:GetText() == "2d 3h" and r[5].whoText:GetText() == "Altcd" and r[5].profText:GetText() == "Tailoring",
+           "the times: " .. tostring(r[2].cdText:GetText()) .. " " .. tostring(r[3].cdText:GetText()) .. " " .. tostring(r[5].cdText:GetText()))
+    -- a shared timer's tooltip lists its recipes and the exact time
+    local tip = {}
+    rawset(GameTooltip, "_lines", tip)
+    CDP:ShowRowTip(r[3])
+    local t = table.concat(tip, "\n")
+    EXPECT(t:find("One shared timer for:", 1, true) and t:find("  Transmute: Air to Fire", 1, true)
+           and t:find("  Transmute: Arcanite", 1, true) and t:find("Ready in 2h 0m | ", 1, true), "the shared timer's tooltip: " .. t)
+    -- a heading's tooltip lists every cooldown that character has
+    for i = #tip, 1, -1 do tip[i] = nil end
+    CDP:ShowRowTip(r[1])
+    t = table.concat(tip, "\n")
+    EXPECT(t:find("Transmute: Iron to Gold | |cff00ff00Ready|r", 1, true) and t:find("Transmutes (2) | 2h 0m", 1, true)
+           and t:find("Click to hide the rows.", 1, true), "your heading's tooltip: " .. t)
+    rawset(GameTooltip, "_lines", nil)
+
+    -- a row click opens that recipe, in the View as it is
+    local keepOpen, opened = TSF.OpenRecipeFor, nil
+    TSF.OpenRecipeFor = function(_, ...) opened = { ... } end
+    r[3]:GetScript("OnClick")(r[3])
+    EXPECT(opened and opened[1] == me and opened[2] == "Alchemy" and opened[3] == "Transmute: Air to Fire" and opened[4] == false,
+           "a row click opened " .. tostring(opened and opened[3]))
+    TSF.OpenRecipeFor = keepOpen
+
+    -- Show ready off: the ready row goes; a group with only ready rows goes
+    rawset(CDP.readyCheck, "GetChecked", function() return false end)
+    CDP.readyCheck:GetScript("OnClick")(CDP.readyCheck)
+    EXPECT(lines() == "G:" .. mine .. ", R:Transmutes (2)=7200, G:Altcd, R:Mooncloth=" .. (2 * 86400 + 3 * 3600), "Show ready off: " .. lines())
+    -- unticked, the alt's 10 minutes is sooner than your 2 hours, but you
+    -- stay first (2.2.6 B2)
+    local moon = chars["Altcd-Realm"].professions.Tailoring.recipes["Mooncloth"]
+    local keepMoon = moon.cooldownReadyAt
+    moon.cooldownReadyAt = now + 600; CDP:Refresh()
+    EXPECT(lines() == "G:" .. mine .. ", R:Transmutes (2)=7200, G:Altcd, R:Mooncloth=600", "Show ready off, you first: " .. lines())
+    moon.cooldownReadyAt = keepMoon; CDP:Refresh()
+    rawset(CDP.readyCheck, "GetChecked", function() return true end)
+    CDP.readyCheck:GetScript("OnClick")(CDP.readyCheck)
+    rawset(CDP.readyCheck, "GetChecked", nil)
+
+    -- Who: by name, both ways, you first either way (2.2.6 B2: a second
+    -- alt to sort against); then back to the soonest
+    chars["Zltcd-Realm"] = { class = "MAGE", professions = { Tailoring = { recipes = {
+        ["Mooncloth"] = { spellID = 18560 } } } } }
+    CDP:Refresh()
+    local function heads()
+        local t = {}
+        for _, l in ipairs(CDP.list) do if l.group then t[#t + 1] = PB:ShortName(l.group.key) end end
+        return table.concat(t, ",")
+    end
+    CDP.headerBtns.who:GetScript("OnClick")(CDP.headerBtns.who)
+    EXPECT(heads() == mine .. ",Altcd,Zltcd", "Who A to Z: " .. heads())
+    EXPECT(CDP.headerBtns.who.label:GetText() == "Who ^", "the Who heading: " .. tostring(CDP.headerBtns.who.label:GetText()))
+    CDP.headerBtns.who:GetScript("OnClick")(CDP.headerBtns.who)
+    EXPECT(heads() == mine .. ",Zltcd,Altcd", "Who Z to A: " .. heads())
+    chars["Zltcd-Realm"] = nil; CDP:Refresh()
+    CDP.headerBtns.cooldown:GetScript("OnClick")(CDP.headerBtns.cooldown)
+    EXPECT(lines() == want, "back to Cooldown: " .. lines())
+
+    -- collapse: one line for the character, saved by its key
+    r[1]:GetScript("OnClick")(r[1])
+    EXPECT(lines() == "G:" .. mine .. ", G:Altcd, R:Mooncloth=" .. (2 * 86400 + 3 * 3600), "collapsed: " .. lines())
+    EXPECT(PB.db.cooldownsCollapsed and PB.db.cooldownsCollapsed[PB:NormKey(me)] == true, "the collapse was not saved")
+    EXPECT(r[1].headText:GetText():find("1 ready, next in 2h 0m", 1, true), "the collapsed summary: " .. tostring(r[1].headText:GetText()))
+    CDP:Refresh()
+    EXPECT(lines() == "G:" .. mine .. ", G:Altcd, R:Mooncloth=" .. (2 * 86400 + 3 * 3600), "collapsed after a refresh: " .. lines())
+    r[1]:GetScript("OnClick")(r[1])
+    EXPECT(lines() == want and PB.db.cooldownsCollapsed[PB:NormKey(me)] == false, "expanded again: " .. lines())
+
+    -- a cast: Iron to Gold's own hour starts and the tab repaints
+    EXPECT(PB.Scanner:OnCooldownCast(11479) == 1, "the cast set no recipe")
+    EXPECT(lines() == "G:" .. mine .. ", R:Transmute: Iron to Gold=3600, R:Transmutes (2)=7200, G:Altcd, R:Mooncloth="
+           .. (2 * 86400 + 3 * 3600), "after the cast: " .. lines())
+    -- time passes: the tab counts down on its own
+    now = now + 3600
+    CDP.listFrame:GetScript("OnUpdate")(CDP.listFrame, 30)
+    EXPECT(CDP.rows[2].cdText:GetText() == "|cff00ff00Ready|r", "an hour on, Iron to Gold: " .. tostring(CDP.rows[2].cdText:GetText()))
+
+    -- Who: Friends shows nothing with no friends
+    CDP.whoFilter = "Friends"; CDP:Repaint()
+    EXPECT(#CDP.list == 0 and CDP.empty:IsShown() and CDP.empty:GetText() == "No one here knows a recipe with a cooldown.",
+           "Friends: " .. lines())
+    CDP.whoFilter = "Everyone"; CDP:Repaint()
+
+    UI:Hide(); FLUSH()
+    time = keepTime
+    for k in pairs(chars) do if keepChars[k] == nil then chars[k] = nil end end
+    chars[me].professions.Alchemy, chars[me].professions.Tailoring = keepAlch, keepTail
+    PB.db.contacts, PB.db.cooldownsCollapsed = keepContacts, nil
+end)()
+print("  PASS F133 2.2.6 Cooldowns tab A: the 6th tab, its bottom tab, /pb cooldowns and /pb shuffle; you and your alts grouped, soonest first, a shared timer as one row with its recipes in the tooltip, Ready in green and times as 2d 3h / 2h 0m; Show ready, Who sorting both ways with you first, a saved collapse with its summary, a row click opening the recipe, a cast and the countdown repainting it")
+
+-- F134 2.2.6 Cooldowns tab, build B: friends' and guildmates' cooldowns
+-- from their last sync, with a Synced column (the recipes' own sync time,
+-- recipesSync; lastSync for a record from before 2.2.6). A friend or
+-- guildmate synced longer ago than Settings > Friend data > "Cooldowns
+-- turn gray after" (1, 3 or 7 days, 3 by default) shows gray with a
+-- tooltip line. Right-click on their rows opens the Guild tab's Whisper
+-- and Invite menu, greyed when PB knows they are offline; your own rows
+-- have none. A sync landing repaints the open tab.
+;(function()
+    local PB = ProfBuddy
+    local CDP, UI, TSF, GP, Comm = PB.CooldownsPanel, PB.UI, PB.TradeSkillFrame, PB.GuildPanel, PB.Comm
+    local me = PB:PlayerKey()
+    local realm = me:match("%-(.*)$")
+    local FRIEND, GUILD, STRANGER = "Pal Cd-" .. realm, "Gild Cd-" .. realm, "Strange Cd-" .. realm
+    local chars = PB.db.characters
+    local keepChars = {}
+    for k, v in pairs(chars) do keepChars[k] = v end
+    local keepContacts, keepTime = PB.db.contacts, time
+    local keepAlch, keepTail = chars[me].professions.Alchemy, chars[me].professions.Tailoring
+    local keepIsGuild, keepGuildOn = Comm.IsGuildMember, Comm.GuildOnline
+    local keepFL, keepTell = rawget(_G, "C_FriendList"), ChatFrameUtil.SendTell
+    local S = PB.db.settings
+    EXPECT(S.cooldownStaleDays == 3, "the old-data default is " .. tostring(S.cooldownStaleDays))
+    local now = 1000000
+    time = function() return now end
+    -- you: Arcanite on the transmute timer, an hour away
+    chars[me].professions.Alchemy = { recipes = {
+        ["Transmute: Arcanite"] = { spellID = 17187, cooldownReadyAt = now + 3600 } } }
+    chars[me].professions.Tailoring = nil
+    -- a friend: both transmutes (one shared row), recipes synced 2 hours
+    -- ago, an inventory change a minute ago
+    chars[FRIEND] = { isRemote = true, class = "PALADIN", recipesSync = now - 7200, lastSync = now - 60,
+        professions = { Alchemy = { recipes = {
+            ["Transmute: Arcanite"] = { isKnown = true, spellID = 17187, cooldownReadyAt = now + 1800 },
+            ["Transmute: Air to Fire"] = { isKnown = true, spellID = 17559 } } } } }
+    -- a guildmate from before 2.2.6 (lastSync only), 4 days ago: old
+    chars[GUILD] = { isRemote = true, class = "MAGE", lastSync = now - 4 * 86400,
+        professions = { Tailoring = { recipes = { ["Mooncloth"] = { isKnown = true, spellID = 18560 } } } } }
+    -- neither a contact nor a guildmate: not listed
+    chars[STRANGER] = { isRemote = true, lastSync = now, professions = { Tailoring = { recipes = {
+        ["Mooncloth"] = { isKnown = true, spellID = 18560 } } } } }
+    PB.db.contacts = { [FRIEND] = { trusted = true, autoSync = false, lastSync = now - 60 } }
+    PB.db.cooldownsCollapsed = nil
+    Comm.IsGuildMember = function(_, k) return PB:SameKey(k, GUILD) end
+    Comm.GuildOnline = function(_, k) if PB:SameKey(k, GUILD) then return false end return false end
+
+    SlashCmdList.PROFBUDDY("cooldowns"); FLUSH()
+    CDP.whoFilter, CDP.showReady, CDP.sortKey, CDP.sortAsc = "Everyone", true, "cooldown", true
+    CDP:Refresh()
+    local function lines()
+        local out = {}
+        for _, l in ipairs(CDP.list) do
+            out[#out + 1] = l.group and ("G:" .. PB:ShortName(l.group.key)) or ("R:" .. l.entry.label .. "=" .. l.entry.left)
+        end
+        return table.concat(out, ", ")
+    end
+    local mine = PB:ShortName(me)
+    -- 2.2.6 B2: you first; the friend and the guildmate start collapsed
+    -- (never clicked), the soonest first
+    EXPECT(lines() == "G:" .. mine .. ", R:Transmutes (1)=3600, G:Gild Cd, G:Pal Cd", "the list: " .. lines())
+    local r = CDP.rows
+    EXPECT(CDP.allBtn:GetText() == "Collapse all", "the button with you open: " .. tostring(CDP.allBtn:GetText()))
+    CDP.allBtn:GetScript("OnClick")(CDP.allBtn)
+    EXPECT(lines() == "G:" .. mine .. ", G:Gild Cd, G:Pal Cd" and CDP.allBtn:GetText() == "Expand all",
+           "Collapse all: " .. lines() .. " " .. tostring(CDP.allBtn:GetText()))
+    CDP.allBtn:GetScript("OnClick")(CDP.allBtn)
+    local want = "G:" .. mine .. ", R:Transmutes (1)=3600, G:Gild Cd, R:Mooncloth=0, G:Pal Cd, R:Transmutes (2)=1800"
+    EXPECT(lines() == want and CDP.allBtn:GetText() == "Collapse all", "Expand all: " .. lines())
+    -- the tooltip up on the button follows its label after a click; once
+    -- the mouse leaves, a click rebuilds no tooltip
+    local tipTitle
+    rawset(GameTooltip, "SetOwner", function(self, o) rawset(self, "_owner", o) end)
+    rawset(GameTooltip, "SetText", function(_, t) tipTitle = t end)
+    CDP.allBtn:GetScript("OnEnter")(CDP.allBtn)
+    EXPECT(tipTitle == "Collapse all", "the button's tooltip: " .. tostring(tipTitle))
+    CDP.allBtn:GetScript("OnClick")(CDP.allBtn)
+    EXPECT(tipTitle == "Expand all" and CDP.allBtn:GetText() == "Expand all", "the tooltip after a click: " .. tostring(tipTitle))
+    CDP.allBtn:GetScript("OnLeave")(CDP.allBtn)
+    tipTitle = nil
+    CDP.allBtn:GetScript("OnClick")(CDP.allBtn)
+    EXPECT(tipTitle == nil and CDP.allBtn:GetText() == "Collapse all", "a tooltip came back after the mouse left: " .. tostring(tipTitle))
+    rawset(GameTooltip, "SetText", nil)
+    EXPECT(lines() == want, "the list after the tooltip clicks: " .. lines())
+    local cs = PB.db.cooldownsCollapsed
+    EXPECT(cs[PB:NormKey(FRIEND)] == false and cs[PB:NormKey(GUILD)] == false and cs[PB:NormKey(me)] == false,
+           "Expand all saved no open state")
+    -- the old guildmate: gray, with when it came
+    EXPECT(r[3].headText:GetText():find("1 ready, synced 4d ago", 1, true), "the guildmate's heading: " .. tostring(r[3].headText:GetText()))
+    EXPECT(r[4].cdText:GetText() == "|cff808080Ready|r" and r[4].nameText:GetText() == "|cff808080Mooncloth|r"
+           and r[4].whoText:GetText() == "|cff808080Gild Cd|r" and r[4].syncText:GetText() == "|cff8080804d ago|r",
+           "the old row: " .. tostring(r[4].cdText:GetText()) .. " " .. tostring(r[4].syncText:GetText()))
+    -- the friend: as usual, synced when the recipes came, not the inventory
+    EXPECT(r[6].cdText:GetText() == "30m" and r[6].nameText:GetText() == "Transmutes (2)"
+           and r[6].syncText:GetText() == "|cffb3b3b32h ago|r", "the friend's row: " .. tostring(r[6].cdText:GetText())
+           .. " " .. tostring(r[6].syncText:GetText()))
+    EXPECT(not r[5].headText:GetText():find("synced", 1, true), "a fresh heading names its sync: " .. tostring(r[5].headText:GetText()))
+    -- your own: no Synced
+    EXPECT(r[2].syncText:GetText() == "" and r[2].cdText:GetText() == "1h 0m", "your row: " .. tostring(r[2].syncText:GetText()))
+    -- the tooltips
+    local tip = {}
+    rawset(GameTooltip, "_lines", tip)
+    local function tipOf(row)
+        for i = #tip, 1, -1 do tip[i] = nil end
+        CDP:ShowRowTip(row)
+        return table.concat(tip, "\n")
+    end
+    local t = tipOf(r[6])
+    EXPECT(t:find("Synced 2h ago.", 1, true) and t:find("Right-click to whisper or invite.", 1, true), "the friend's tooltip: " .. t)
+    t = tipOf(r[4])
+    EXPECT(t:find("Synced 4d ago, so these times may be out of date.", 1, true), "the old tooltip: " .. t)
+    t = tipOf(r[3])
+    EXPECT(t:find("Mooncloth | |cff808080Ready|r", 1, true) and t:find("Synced 4d ago, so these times may be out of date.", 1, true)
+           and t:find("Right-click to whisper or invite.", 1, true), "the guildmate's heading tooltip: " .. t)
+    t = tipOf(r[2])
+    EXPECT(not t:find("Right-click", 1, true) and not t:find("Synced", 1, true), "your tooltip: " .. t)
+    rawset(GameTooltip, "_lines", nil)
+
+    -- the setting: 7 days, the guildmate is not old; 1 day, nor is the friend
+    TSF:OpenSettings("main")
+    local dd = TSF.cooldownStaleDD
+    local opts = {}
+    for _, o in ipairs(dd and dd.optionBtns or {}) do opts[#opts + 1] = o.value end
+    EXPECT(table.concat(opts, ",") == "1 day,3 days,7 days" and dd.selectedValue == "3 days", "the setting: " .. table.concat(opts, ","))
+    local function choose(v) for _, o in ipairs(dd.optionBtns) do if o.value == v then o:GetScript("OnClick")(o) end end end
+    choose("7 days")
+    EXPECT(S.cooldownStaleDays == 7 and r[4].cdText:GetText() == "|cff00ff00Ready|r" and r[4].nameText:GetText() == "Mooncloth"
+           and not r[3].headText:GetText():find("synced", 1, true), "7 days: " .. tostring(r[4].cdText:GetText()))
+    choose("1 day")
+    EXPECT(S.cooldownStaleDays == 1 and r[6].cdText:GetText() == "30m", "1 day: " .. tostring(r[6].cdText:GetText()))
+    choose("3 days")
+    TSF:CloseSettings()
+    SlashCmdList.PROFBUDDY("cooldowns"); FLUSH()
+
+    -- Who: Friends, Guild, You and alts
+    CDP.whoFilter = "Friends"; CDP:Repaint()
+    EXPECT(lines() == "G:Pal Cd, R:Transmutes (2)=1800", "Friends: " .. lines())
+    CDP.whoFilter = "Guild"; CDP:Repaint()
+    EXPECT(lines() == "G:Gild Cd, R:Mooncloth=0", "Guild: " .. lines())
+    CDP.whoFilter = "You and alts"; CDP:Repaint()
+    EXPECT(lines() == "G:" .. mine .. ", R:Transmutes (1)=3600", "You and alts: " .. lines())
+    -- 2.2.6 B2 favorites: the Who list and its default, the friend
+    -- starred; a favorite goes after you and before everyone else
+    local whoOpts = {}
+    for _, o in ipairs(CDP.whoDD.optionBtns or {}) do whoOpts[#whoOpts + 1] = o.value end
+    EXPECT(table.concat(whoOpts, ",") == "Everyone,You, alts and favorites,You and alts,Favorites,Friends,Guild",
+           "the Who list: " .. table.concat(whoOpts, ","))
+    local keepFavs = PB.db.favorites
+    PB.db.favorites = { contacts = {} }
+    CDP.whoFilter = "You, alts and favorites"; CDP:Repaint()
+    EXPECT(lines() == "G:" .. mine .. ", R:Transmutes (1)=3600", "no favorites yet: " .. lines())
+    CDP.whoFilter = "Favorites"; CDP:Repaint()
+    EXPECT(#CDP.list == 0 and CDP.empty:GetText() == "No one here knows a recipe with a cooldown.", "Favorites, none: " .. lines())
+    PB:SetFavorite(FRIEND, true)
+    CDP:Repaint()
+    EXPECT(lines() == "G:Pal Cd, R:Transmutes (2)=1800", "Favorites: " .. lines())
+    CDP.whoFilter = "You, alts and favorites"; CDP:Repaint()
+    EXPECT(lines() == "G:" .. mine .. ", R:Transmutes (1)=3600, G:Pal Cd, R:Transmutes (2)=1800", "You, alts and favorites: " .. lines())
+    CDP.whoFilter = "Everyone"; CDP:Repaint()
+    EXPECT(lines() == "G:" .. mine .. ", R:Transmutes (1)=3600, G:Pal Cd, R:Transmutes (2)=1800, G:Gild Cd, R:Mooncloth=0",
+           "the favorite before the sooner guildmate: " .. lines())
+    -- by name too: Pal Cd before Gild Cd
+    CDP.headerBtns.who:GetScript("OnClick")(CDP.headerBtns.who)
+    EXPECT(lines() == "G:" .. mine .. ", R:Transmutes (1)=3600, G:Pal Cd, R:Transmutes (2)=1800, G:Gild Cd, R:Mooncloth=0",
+           "the favorite first by name: " .. lines())
+    CDP.headerBtns.cooldown:GetScript("OnClick")(CDP.headerBtns.cooldown)
+    -- the guildmate starred too: both favorites, the sooner first
+    PB:SetFavorite(GUILD, true); CDP:Repaint()
+    EXPECT(lines() == "G:" .. mine .. ", R:Transmutes (1)=3600, G:Gild Cd, R:Mooncloth=0, G:Pal Cd, R:Transmutes (2)=1800",
+           "two favorites: " .. lines())
+    -- an alt (2.2.6 B4, m4ru): right after you, before the favorites, even
+    -- with a later cooldown, by time and by name both ways
+    local ALT = "Alt Cd-" .. realm
+    chars[ALT] = { class = "WARRIOR", faction = chars[me].faction, professions = { Alchemy = { recipes = {
+        ["Transmute: Arcanite"] = { isKnown = true, spellID = 17187, cooldownReadyAt = now + 7200 } } } } }
+    CDP:Refresh()
+    local withAlt = "G:" .. mine .. ", R:Transmutes (1)=3600, G:Alt Cd, R:Transmutes (1)=7200, G:Gild Cd, R:Mooncloth=0, G:Pal Cd, R:Transmutes (2)=1800"
+    EXPECT(lines() == withAlt, "the alt after you: " .. lines())
+    CDP.headerBtns.who:GetScript("OnClick")(CDP.headerBtns.who)
+    EXPECT(lines() == withAlt, "the alt after you by name: " .. lines())
+    CDP.headerBtns.who:GetScript("OnClick")(CDP.headerBtns.who)
+    EXPECT(lines() == "G:" .. mine .. ", R:Transmutes (1)=3600, G:Alt Cd, R:Transmutes (1)=7200, G:Pal Cd, R:Transmutes (2)=1800, G:Gild Cd, R:Mooncloth=0",
+           "the alt after you by name, Z to A: " .. lines())
+    CDP.headerBtns.cooldown:GetScript("OnClick")(CDP.headerBtns.cooldown)
+    chars[ALT] = nil
+    CDP:Refresh()
+    -- the heading's star (2.2.6 B3): on a friend's or guildmate's heading
+    -- only, dim until starred; a click stars them without collapsing
+    PB.db.favorites = { contacts = {} }
+    for _, row in ipairs(r) do rawset(row.favBtn.icon, "SetAlpha", function(t, a) rawset(t, "_a", a) end) end
+    CDP.whoFilter = "Everyone"; CDP:Repaint()
+    local function headRow(k)
+        for _, row in ipairs(r) do
+            if row:IsShown() and row._line and row._line.group and PB:SameKey(row._line.group.key, k) then return row end
+        end
+    end
+    EXPECT(not headRow(me).favBtn:IsShown(), "a star on your own heading")
+    local pal = headRow(FRIEND)
+    EXPECT(pal.favBtn:IsShown() and rawget(pal.favBtn.icon, "_a") == 0.28 and headRow(GUILD).favBtn:IsShown(),
+           "the friend's and guildmate's stars")
+    -- an empty row hides whole, star and all, so only the rows on screen
+    for _, row in ipairs(r) do
+        if row:IsShown() and row._line and row._line.entry then EXPECT(not row.favBtn:IsShown(), "a star on a recipe row") end
+    end
+    pal.favBtn:GetScript("OnClick")(pal.favBtn)
+    EXPECT(PB:IsFavorite(FRIEND) and lines() == "G:" .. mine .. ", R:Transmutes (1)=3600, G:Pal Cd, R:Transmutes (2)=1800, G:Gild Cd, R:Mooncloth=0",
+           "the star clicked: " .. lines())
+    pal = headRow(FRIEND)
+    EXPECT(rawget(pal.favBtn.icon, "_a") == 1 and not CDP:IsCollapsed(FRIEND, "friend"), "the starred heading")
+    pal.favBtn:GetScript("OnClick")(pal.favBtn)
+    EXPECT(not PB:IsFavorite(FRIEND) and lines() == want, "the star clicked off: " .. lines())
+    PB.db.favorites = keepFavs
+    CDP.whoFilter = "Everyone"; CDP:Repaint()
+    -- the Synced heading sorts the rows; your own come last either way
+    CDP.headerBtns.synced:GetScript("OnClick")(CDP.headerBtns.synced)
+    EXPECT(CDP.headerBtns.synced.label:GetText() == "Synced ^" and CDP:SortValue(CDP.list[6].entry, "synced") == 7200
+           and CDP:SortValue(CDP.list[2].entry, "synced") == nil, "the Synced sort")
+    CDP.headerBtns.cooldown:GetScript("OnClick")(CDP.headerBtns.cooldown)
+    EXPECT(lines() == want, "back to Cooldown: " .. lines())
+
+    -- right-click: the Guild tab's menu, Whisper to the whisper name
+    local told = {}
+    ChatFrameUtil.SendTell = function(name) told[#told + 1] = name end
+    C_FriendList = nil
+    r[6]:GetScript("OnClick")(r[6], "RightButton")
+    local m = GP._memberMenu
+    EXPECT(m and m:IsShown() and rawget(m.title, "_text") == "Pal Cd", "the friend's menu: " .. tostring(m and rawget(m.title, "_text")))
+    EXPECT(m.buttons[1]:IsEnabled() and m.buttons[2]:IsEnabled(), "the friend's menu greyed with no friends list")
+    m.buttons[1]:GetScript("OnClick")(m.buttons[1])
+    EXPECT(told[1] == Comm:WhisperName(FRIEND) and told[1] == "Pal Cd", "Whisper: " .. tostring(told[1]))
+    -- the friends list says offline: greyed
+    C_FriendList = { GetFriendInfo = function(n) if n == "Pal Cd" then return { connected = false } end end }
+    r[5]:GetScript("OnClick")(r[5], "RightButton")
+    EXPECT(m:IsShown() and not m.buttons[1]:IsEnabled() and not m.buttons[2]:IsEnabled(), "an offline friend's menu not greyed")
+    m:Hide()
+    C_FriendList = { GetFriendInfo = function(n) if n == "Pal Cd" then return { connected = true } end end }
+    r[5]:GetScript("OnClick")(r[5], "RightButton")
+    EXPECT(m:IsShown() and m.buttons[1]:IsEnabled(), "an online friend's menu greyed")
+    m:Hide()
+    -- the guild roster says the guildmate is offline: greyed
+    r[4]:GetScript("OnClick")(r[4], "RightButton")
+    EXPECT(m:IsShown() and rawget(m.title, "_text") == "Gild Cd" and not m.buttons[1]:IsEnabled(), "an offline guildmate's menu")
+    m:Hide()
+    -- your own rows: no menu, and a right-click opens no recipe
+    local keepOpen, opened = TSF.OpenRecipeFor, nil
+    TSF.OpenRecipeFor = function(_, ...) opened = { ... } end
+    r[1]:GetScript("OnClick")(r[1], "RightButton")
+    r[2]:GetScript("OnClick")(r[2], "RightButton")
+    EXPECT(not m:IsShown() and opened == nil, "your own row opened a menu or a recipe")
+    -- a left click on a friend's row opens their recipe
+    r[6]:GetScript("OnClick")(r[6], "LeftButton")
+    EXPECT(opened and opened[1] == FRIEND and opened[2] == "Alchemy" and opened[3] == "Transmute: Air to Fire" and opened[4] == false,
+           "the friend's row opened " .. tostring(opened and opened[3]))
+    TSF.OpenRecipeFor = keepOpen
+    EXPECT(cs[PB:NormKey(FRIEND)] == false and cs[PB:NormKey(GUILD)] == false and cs[PB:NormKey(me)] == false,
+           "a right-click collapsed a group")
+
+    -- a sync landing: the record and its recipesSync, and the open tab repaints
+    local AS = LibStub("AceSerializer-3.0")
+    local keepSend = Comm.SendWhisper
+    Comm.SendWhisper = function() end
+    now = now + 600
+    Comm:OnMessageReceived("PBuddy", AS:Serialize({ _type = "SYNC_DATA", _commrev = 12, class = "PALADIN", level = 60,
+        faction = chars[me].faction or "Horde", partial = true,
+        professions = { Alchemy = { skillLevel = 300, maxSkill = 300, recipeNames = { "Transmute: Arcanite" },
+                                    recipeSpells = { 17187 }, recipeCooldowns = { now + 900 } } } }), "WHISPER", FRIEND)
+    FLUSH()
+    Comm.SendWhisper = keepSend
+    EXPECT(chars[FRIEND] and chars[FRIEND].recipesSync == now, "the sync kept no recipesSync")
+    local got
+    for _, l in ipairs(CDP.list) do
+        if l.entry and l.entry.key == FRIEND then got = l.entry end
+    end
+    EXPECT(got and got.label == "Transmutes (1)" and got.left == 900 and got.age == 0, "the tab after the sync: " .. lines())
+    EXPECT(r[6].syncText:GetText() == "|cffb3b3b3Just now|r", "Synced after the sync: " .. tostring(r[6].syncText:GetText()))
+    rawset(GameTooltip, "_lines", tip)
+    t = tipOf(r[6])
+    EXPECT(t:find("Synced just now.", 1, true), "the tooltip after the sync: " .. t)
+
+    -- WhisperName: Forever never sends a realm
+    EXPECT(Comm:WhisperName("Bob Stone-" .. realm) == "Bob Stone" and Comm:WhisperName("Bob Stone-Elsewhere") == "Bob Stone",
+           "WhisperName on Forever")
+
+    UI:Hide(); FLUSH()
+    time = keepTime
+    Comm.IsGuildMember, Comm.GuildOnline = keepIsGuild, keepGuildOn
+    C_FriendList, ChatFrameUtil.SendTell = keepFL, keepTell
+    for k in pairs(chars) do if keepChars[k] == nil then chars[k] = nil end end
+    chars[me].professions.Alchemy, chars[me].professions.Tailoring = keepAlch, keepTail
+    PB.db.contacts, PB.db.cooldownsCollapsed = keepContacts, nil
+end)()
+print("  PASS F134 2.2.6 Cooldowns tab B: friends' and guildmates' cooldowns, a stranger's not; Synced from the recipes' own sync time (lastSync before 2.2.6); gray rows, heading and tooltip line past the old-data setting (1, 3 or 7 days, 3 by default); Who filters and the Synced sort; right-click Whisper and Invite, greyed when the roster or friends list says offline, none on your own rows; a sync landing repaints the tab; B2: friends and guildmates start collapsed, Collapse all and Expand all saved, the Who list with You, alts and favorites and Favorites, a favorite after you and before everyone else by time and by name; B3: the star on a friend's or guildmate's heading; B4: an alt right after you and before the favorites by time and by name both ways, the Collapse all tooltip following its label after a click and gone once the mouse leaves")
+
+print("ALL FOREVER TESTS PASS (134)")

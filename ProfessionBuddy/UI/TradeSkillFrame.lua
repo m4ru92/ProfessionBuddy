@@ -2780,7 +2780,8 @@ function TSF:UpdateLinkButton()
 end
 
 ----------------------------------------------------------------------
--- Persistent bottom nav strip (Characters / Friends / Guild / Orders / Shuffle)
+-- Persistent bottom nav strip (Characters / Friends / Guild / Orders /
+-- Shuffle / Cooldowns)
 -- Mirrors the main /pb window's bottom tabs so navigation is the same
 -- everywhere. From the profession window these navigate by swapping to
 -- the main window on that tab (same behavior the old top Friends icon
@@ -2805,6 +2806,10 @@ function TSF:BuildNavStrip(parent)
         -- the vendor shuffle (2.2.0), as on the main window
         { text = "Shuffle", toggle = function()
             if addon.ShufflePanel then addon.ShufflePanel:Toggle() end
+        end },
+        -- profession cooldowns (2.2.6), as on the main window
+        { text = "Cooldowns", toggle = function()
+            if addon.CooldownsPanel then addon.CooldownsPanel:Toggle() end
         end },
     }
 
@@ -3261,7 +3266,7 @@ function TSF:BuildToolbar(parent)
         return "Sort: " .. state.sortBy .. arrow
     end
     self.sortDropdown = CreateDropdown(parent, 140,
-        {"Category", "Skill-ups", "Name", "Profit", "Rarity"}, "Category",
+        {"Category", "Skill-ups", "Name", "Profit", "Cost", "Rarity"}, "Category",
         function(val)
             if state.sortBy == val then
                 state.sortAsc = not state.sortAsc
@@ -3629,9 +3634,9 @@ function TSF:BuildRecipeList(parent)
     self.scrollBar = scrollBar
 end
 
--- Prices.lua: a recipe row's profit before its right-hand text (Settings >
--- Prices > Profit in the recipe list); a dash when it has none, a gray BoP
--- when its item binds when picked up (only a vendor buys it)
+-- Prices.lua: a recipe row's profit or cost before its right-hand text
+-- (Settings > Prices > Recipe list shows); a dash when it has none, a gray
+-- BoP when its item binds when picked up (only a vendor buys it)
 local function ProfitPrefix(entry)
     local P = addon.Prices
     -- the Vendor shuffle view (2.2.0): profit from a vendor and per hour
@@ -3639,6 +3644,12 @@ local function ProfitPrefix(entry)
         local v = P:ShuffleCached(entry, state.profName)
         if not (v and v.profit) then return "|cff666666-|r  " end
         return P:SignedMoney(v.profit, true) .. " |cff888888" .. P:Money(v.perHour, true) .. "/h|r  "
+    end
+    if P and P:ListCostOn() then
+        -- the cost alone, an enchant's too (rokartm); a BoP item costs the same
+        local c = P:ListCost(entry, state.profName)
+        if not c then return "|cff666666-|r  " end
+        return P:Money(c, true) .. "  "
     end
     if not (P and P:ListProfitOn()) then return "" end
     local v, bop = P:ListProfit(entry, state.profName)
@@ -3811,8 +3822,8 @@ function TSF:UpdateListRows()
                     row.rightText:SetText(ProfitPrefix(entry) .. c .. displaySrc .. "|r" .. skillText)
                 end
                 -- the name stops short of the right-hand text when the
-                -- Profit column or a bank count makes it longer
-                if longRight or addon.Prices and (addon.Prices:ListProfitOn() or state.showTab == "vendor") then
+                -- Profit or Cost column or a bank count makes it longer
+                if longRight or addon.Prices and (addon.Prices:ListShows() ~= "none" or state.showTab == "vendor") then
                     row.nameText:SetPoint("RIGHT", row.rightText, "LEFT", -4, 0)
                 else
                     row.nameText:SetPoint("RIGHT", -40, 0)
@@ -3924,6 +3935,8 @@ local function fmtCooldown(secs)
     if m > 0 then return m .. "m" end
     return "<1m"
 end
+-- the Cooldowns tab's times read the same (UI/CooldownsPanel.lua)
+TSF.FormatCooldown = fmtCooldown
 
 -- Orange "\nOn cooldown: ready in ..." suffix for the viewed character's recipe
 -- (self or a scanned alt), or "" if none active. Uses the absolute readyAt from
@@ -5902,6 +5915,33 @@ function TSF:BuildCraftBar(parent)
         label:SetWordWrap(true)
         label:Hide()
         self.enchantLabel = label
+
+        -- Leveling mode (2.2.6, m4ru and NotDave): under Craft, where Craft
+        -- all sits for other recipes. Off, every replace prompt is the
+        -- player's; on, PB answers the same enchant over itself
+        -- (TSF:OnReplaceEnchantPrompt). Kept between sessions.
+        local lvl = CreateFrame("CheckButton", nil, craftBar, "UICheckButtonTemplate")
+        lvl:SetSize(22, 22)
+        lvl:SetPoint("TOPLEFT", craftBar, "TOPLEFT", x1 - 2, ROW2_Y)
+        local lvlText = lvl:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+        lvlText:SetPoint("LEFT", lvl, "RIGHT", 0, 0)
+        lvlText:SetText("Leveling mode")
+        lvlText:SetTextColor(0.9, 0.9, 0.9)
+        lvl.text = lvlText
+        lvl:SetScript("OnClick", function(cb)
+            addon.db.settings.enchantLevelingMode = cb:GetChecked() and true or false
+        end)
+        lvl:SetScript("OnEnter", function(cb)
+            GameTooltip:SetOwner(cb, "ANCHOR_RIGHT")
+            GameTooltip:SetText("Leveling mode")
+            GameTooltip:AddLine("After you answer Yes once to the game's replace prompt for this item, "
+                .. "ProfessionBuddy answers it for you when the same enchant goes over itself, "
+                .. "as when you level on one item. A different enchant always asks you.", 1, 1, 1, true)
+            GameTooltip:Show()
+        end)
+        lvl:SetScript("OnLeave", function() GameTooltip:Hide() end)
+        lvl:Hide()
+        self.levelingCB = lvl
     end
 
     -- "Recipe unknown" label shown below qty box for unlearned recipes
@@ -7065,13 +7105,21 @@ end
 -- target (self._askGuid -> self._replaceOK, set only by a click on the
 -- prompt's Yes button; a No stands); after that PB answers Yes
 -- itself, but only to the one prompt that follows its own Craft onto
--- that target (self._enchantPending, cleared by the first prompt).
+-- that target (self._enchantPending, cleared by the first prompt), and
+-- only when the enchant goes over itself: a different enchant on the
+-- item is always the player's to replace (Kluga and NotDave, 12-05).
+-- All of that only while Leveling mode is ticked; off, PB answers none.
 ----------------------------------------------------------------------
 local ENCHANT_PENDING_S = 5     -- how long after Craft a prompt counts as ours
 local ENCHANT_MENU_MAX  = 25    -- rows in the target menu
 
 local function PBPrint(msg)
     print("|cff00ccffProfessionBuddy:|r " .. msg)
+end
+
+-- Leveling mode, the box under Craft: off, PB answers no replace prompt
+function TSF:LevelingModeOn()
+    return addon.db and addon.db.settings and addon.db.settings.enchantLevelingMode == true or false
 end
 
 -- The target, when this recipe can take it; nil otherwise
@@ -7107,13 +7155,16 @@ end
 
 -- Shows or hides the slot and its label for the selected recipe
 function TSF:ShowEnchantSlot(recipe)
-    local slot, label = self.enchantSlot, self.enchantLabel
+    local slot, label, lvl = self.enchantSlot, self.enchantLabel, self.levelingCB
     if not slot then return end
     if not recipe then
         slot:Hide()
         label:Hide()
+        lvl:Hide()
         return
     end
+    lvl:SetChecked(self:LevelingModeOn())
+    lvl:Show()
     local t = self.enchantTarget
     local fit = self:FittingEnchantTarget(recipe)
     local icon
@@ -7268,14 +7319,18 @@ function TSF:OnReplaceEnchantPrompt(existing, replacement)
     -- anything back from the game
     self._enchantPending = nil
     if not (p and t and p.guid == t.guid and GetTime() <= p.untilT) then return end
-    if self._replaceOK == t.guid then
+    -- the same enchant over itself, as when leveling on one item; the game
+    -- names both, so any other enchant there stays the player's call
+    local same = type(existing) == "string" and existing ~= "" and existing == replacement
+    if self._replaceOK == t.guid and same and self:LevelingModeOn() then
         addon.Source:ConfirmReplaceEnchant()
         StaticPopup_Hide(addon.Source.REPLACE_POPUP)
         C_Timer.After(0, function() StaticPopup_Hide(addon.Source.REPLACE_POPUP) end)
         PBPrint("Replaced " .. tostring(existing) .. " with " .. tostring(replacement)
             .. " on " .. (t.link or "your enchant target") .. ".")
     else
-        -- the player answers this one; a Yes covers this target from now on
+        -- the player answers this one; a Yes covers this target's
+        -- same-enchant prompts from now on
         self._askGuid, self._askAt = t.guid, GetTime()
     end
 end
@@ -7760,7 +7815,23 @@ function TSF:BuildSettingsPanel(parent)
         end
     end)
     TSF.guildFillCB = guildFillCB
-    yLeft = yLeft - 28   -- the 24 px check box and 4 px, matching the top
+    yLeft = yLeft - 30
+    -- 2.2.6: friends' and guildmates' cooldowns synced longer ago than this
+    -- show gray in the Cooldowns tab (UI/CooldownsPanel.lua)
+    local CD_STALE_ORDER = { 1, 3, 7 }
+    local cdStaleOpts = {}
+    for i, d in ipairs(CD_STALE_ORDER) do cdStaleOpts[i] = d .. (d == 1 and " day" or " days") end
+    local cdStale = tonumber(settings.cooldownStaleDays) or 3
+    local cdStaleDD = CreateDropdown(content, 322, cdStaleOpts, cdStale .. (cdStale == 1 and " day" or " days"),
+        function(val)
+            settings.cooldownStaleDays = tonumber(val:match("^(%d+)")) or 3
+            local CDP = addon.CooldownsPanel
+            if CDP and CDP.parent then CDP:Repaint() end
+        end,
+        "Cooldowns turn gray after: ")
+    cdStaleDD:SetPoint("TOPLEFT", content, "TOPLEFT", COL_LEFT + 4, yLeft)
+    self.cooldownStaleDD = cdStaleDD
+    yLeft = yLeft - 24   -- the 20 px dropdown and 4 px, matching the top
 
     -- ── Prices section (Prices.lua) ───────────────────────────
     yLeft = yLeft - 20
@@ -7861,9 +7932,27 @@ function TSF:BuildSettingsPanel(parent)
     yLeft = yLeft - 26
     local betterCB = MakeCheckbox("Only show the better sale price", "priceBetterSale", yLeft, COL_LEFT + 20)
     yLeft = yLeft - 26
-    -- The recipe list: a Profit column (also a Sort choice) and a filter
-    local listProfitCB = MakeCheckbox("Profit in the recipe list", "priceListProfit", yLeft)
-    yLeft = yLeft - 26
+    -- The recipe list: a Profit or Cost column (both Sort choices too) and
+    -- a filter. One column at a time: both leave the name a third of the
+    -- row (2.2.6, rokartm; the old Profit box carries over, Core.lua).
+    local LIST_SHOWS = { none = "Nothing", profit = "Profit", cost = "Cost" }
+    local listDD = CreateDropdown(content, 322, { LIST_SHOWS.none, LIST_SHOWS.profit, LIST_SHOWS.cost },
+        LIST_SHOWS[settings.priceListShows] or LIST_SHOWS.none,
+        function(val)
+            for k, label in pairs(LIST_SHOWS) do
+                if label == val then settings.priceListShows = k end
+            end
+            PricesChanged()
+            if TSF.scrollBar then TSF:RefreshRecipeList() end
+        end,
+        "Recipe list shows: ")
+    listDD:SetPoint("TOPLEFT", content, "TOPLEFT", COL_LEFT + 4, yLeft)
+    local function SyncListDD()
+        local label = LIST_SHOWS[settings.priceListShows] or LIST_SHOWS.none
+        listDD:SetValue(label)
+    end
+    self.priceListDD = listDD
+    yLeft = yLeft - 30
     local hideLossCB = MakeCheckbox("Hide crafts at a loss", "priceHideLoss", yLeft)
     yLeft = yLeft - 30
     local function ListChanged()
@@ -7931,8 +8020,8 @@ function TSF:BuildSettingsPanel(parent)
         Set(clearBtn, on)
         Set(vendorSellCB, on)
         Set(betterCB, on and settings.priceVendorSell ~= false)
-        Set(listProfitCB, on)
         Set(hideLossCB, on)
+        listDD:SetAlpha(on and 1 or 0.4)
         staleDD:SetAlpha(on and 1 or 0.4)
         interDD:SetAlpha(on and 1 or 0.4)
         shuffleDD:SetAlpha(on and 1 or 0.4)
@@ -7960,10 +8049,6 @@ function TSF:BuildSettingsPanel(parent)
         settings.priceBetterSale = cb:GetChecked() and true or false
         ListChanged()
     end)
-    listProfitCB:SetScript("OnClick", function(cb)
-        settings.priceListProfit = cb:GetChecked() and true or false
-        ListChanged()
-    end)
     hideLossCB:SetScript("OnClick", function(cb)
         settings.priceHideLoss = cb:GetChecked() and true or false
         ListChanged()
@@ -7971,7 +8056,7 @@ function TSF:BuildSettingsPanel(parent)
     UpdatePriceSub()
     self.showPricesCB, self.priceAucCB, self.priceTSMCB = showPricesCB, aucCB, tsmCB
     self.priceVendorSellCB, self.priceBetterCB = vendorSellCB, betterCB
-    self.priceListProfitCB, self.priceHideLossCB, self.priceTSMLabel = listProfitCB, hideLossCB, tsmLabel
+    self.priceHideLossCB, self.priceTSMLabel = hideLossCB, tsmLabel
 
 
     -- ════════════════════════════════════════════════════════════
@@ -8286,6 +8371,7 @@ function TSF:BuildSettingsPanel(parent)
         SyncBoardAlertDD()
         SyncMinimapCB()
         SyncColorblindDD()
+        SyncListDD()
         sf:SetVerticalScroll(0)
         -- Belt-and-suspenders: hide content that shouldn't be visible
         if TSF.craftBar then TSF.craftBar:Hide() end
@@ -8923,6 +9009,17 @@ function TSF:LoadRecipes(unknown)
                     if asc then return pa > pb else return pa < pb end
                 end
                 if (pa ~= nil) ~= (pb ~= nil) then return pa ~= nil end
+            elseif sortBy == "Cost" then
+                -- Prices.lua (2.2.6, rokartm): cheapest first (^), dearest
+                -- first (v); recipes with no cost last either way
+                local ca, cb
+                if PR then
+                    ca, cb = PR:ListCost(a, state.profName), PR:ListCost(b, state.profName)
+                end
+                if ca and cb and ca ~= cb then
+                    if asc then return ca < cb else return ca > cb end
+                end
+                if (ca ~= nil) ~= (cb ~= nil) then return ca ~= nil end
             end
             return a.name < b.name
         end)

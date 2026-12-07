@@ -240,6 +240,9 @@ function Scanner:OnCooldownCast(spellID)
         if TSF.UpdateListRows then TSF:UpdateListRows() end
         if TSF.RefreshDetailPanel then TSF:RefreshDetailPanel(true) end
     end
+    -- and the Cooldowns tab, if it shows (2.2.6)
+    local CDP = addon.CooldownsPanel
+    if set > 0 and CDP and CDP.parent and CDP.parent:IsVisible() then CDP:Refresh() end
     return set
 end
 

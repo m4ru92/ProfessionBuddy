@@ -1,0 +1,785 @@
+-- ProfessionBuddy  --  UI/CooldownsPanel.lua
+-- The Cooldowns tab (2.2.6): every recipe with a cooldown that you, your
+-- alts, your friends and your guildmates know, grouped by character, with
+-- when each is ready. Which recipes have a cooldown and which share one
+-- timer come from the baked addon.Cooldowns (Data/Cooldowns.lua,
+-- Data/Forever/Cooldowns.lua); the ready times are the ones the scan and a
+-- cast save (Scanner.lua), and a friend's or guildmate's come with their
+-- recipes in a sync (Comm.lua). Built like the Shuffle tab
+-- (UI/ShufflePanel.lua).
+
+local addon = ProfBuddy
+local CDP = addon:NewModule("CooldownsPanel")
+addon.CooldownsPanel = CDP
+
+local Theme = addon.Theme
+
+local ROW_HEIGHT   = 20
+-- the list: the 540-tall main window's 478 px of content, less the 52 px
+-- above the headings, the 18 px heading bar and a 2 px gap: 406 px
+local VISIBLE_ROWS = 20
+-- while the tab shows, its times count down: a repaint this often
+local TICK_SECONDS = 30
+
+-- The rows that fit: fewer while the craft strip shows (UI:FitRows)
+local function Rows()
+    local UI = addon.UI
+    return UI and UI.FitRows and UI:FitRows(VISIBLE_ROWS, ROW_HEIGHT) or VISIBLE_ROWS
+end
+CDP.VisibleRows = Rows   -- for the harness
+
+local COLS = {
+    -- rows are 704 px (the 720 px content less the scroll bar)
+    { key = "recipe",   label = "Recipe",     x = 6,   w = 232 },
+    { key = "who",      label = "Who",        x = 242, w = 146 },
+    { key = "cooldown", label = "Cooldown",   x = 392, w = 100 },
+    { key = "prof",     label = "Profession", x = 496, w = 120 },
+    { key = "synced",   label = "Synced",     x = 620, w = 84 },
+}
+local COL = {}
+for _, c in ipairs(COLS) do COL[c.key] = c end
+
+-- fav: the friends and guildmates starred on the Friends or Guild tab
+-- (addon:IsFavorite), whichever they are
+local WHO_FILTERS = { "Everyone", "You, alts and favorites", "You and alts", "Favorites", "Friends", "Guild" }
+local WHO_DEFAULT = "You, alts and favorites"
+local WHO_ALLOWS = {
+    ["Everyone"]                = { you = true, alt = true, friend = true, guild = true },
+    ["You, alts and favorites"] = { you = true, alt = true, fav = true },
+    ["You and alts"]            = { you = true, alt = true },
+    ["Favorites"]               = { fav = true },
+    ["Friends"]                 = { friend = true },
+    ["Guild"]                   = { guild = true },
+}
+-- Friends and guildmates: their times are as of their last sync
+local REMOTE = { friend = true, guild = true }
+
+-- PB's own names for the shared timers (the game's are in
+-- addon.CooldownGroups): one row stands for every recipe on it
+local GROUP_LABELS = { [310] = "Transmutes", [1174] = "Spheres" }
+
+local GREEN, GREY = "|cff00ff00", "|cff808080"
+
+local function Fmt(secs)
+    local TSF = addon.TradeSkillFrame
+    return TSF and TSF.FormatCooldown and TSF.FormatCooldown(secs) or tostring(math.floor(secs))
+end
+
+-- "Ready" in green, or the time left; gray when the sync is old
+local function LeftText(e, old)
+    if e.left <= 0 then return (old and GREY or GREEN) .. "Ready|r" end
+    return old and (GREY .. Fmt(e.left) .. "|r") or Fmt(e.left)
+end
+
+-- "4h ago": how long since a friend's or guildmate's recipes came
+local function AgoText(age)
+    local FP = addon.FriendsPanel
+    if FP and FP.FormatElapsed then return FP:FormatElapsed(age) end
+    return Fmt(age) .. " ago"
+end
+
+-- Settings > Friend data > "Cooldowns turn gray after" (1, 3 or 7 days)
+function CDP:StaleDays()
+    local d = tonumber(addon.db and addon.db.settings and addon.db.settings.cooldownStaleDays)
+    return (d and d > 0) and d or 3
+end
+
+-- A friend's or guildmate's group or row synced longer ago than that, or
+-- never: they may have used a cooldown since
+function CDP:IsOld(x)
+    if not REMOTE[x.rel] then return false end
+    return not x.age or x.age > self:StaleDays() * 86400
+end
+
+-- The characters opened or closed, saved across /reload and relog by
+-- their canonical key: true = collapsed, false = expanded, nil = never
+-- clicked, which starts friends and guildmates collapsed (a whole guild
+-- would bury your own rows) and you and your alts expanded. Created when
+-- first needed.
+function CDP:CollapsedSet()
+    addon.db.cooldownsCollapsed = addon.db.cooldownsCollapsed or {}
+    return addon.db.cooldownsCollapsed
+end
+
+function CDP:IsCollapsed(key, rel)
+    local v = self:CollapsedSet()[addon:NormKey(key) or key]
+    if v == nil then return REMOTE[rel] or false end
+    return v and true or false
+end
+
+function CDP:SetCollapsed(key, collapsed)
+    self:CollapsedSet()[addon:NormKey(key) or key] = collapsed and true or false
+end
+
+-- Does the Who filter let this character's group through?
+function CDP:Allows(g)
+    local allow = WHO_ALLOWS[self.whoFilter] or WHO_ALLOWS[WHO_DEFAULT]
+    return allow[g.rel] or (allow.fav and REMOTE[g.rel] and addon:IsFavorite(g.key)) or false
+end
+
+-- The filter bar's Collapse all / Expand all: every character the list
+-- shows now (the Who filter and Show ready), the rest left as they are.
+-- Collapse while any of them is open.
+function CDP:AnyExpanded()
+    for _, g in ipairs(self.visibleGroups or {}) do
+        if not self:IsCollapsed(g.key, g.rel) then return true end
+    end
+    return false
+end
+
+function CDP:SetAllCollapsed(collapsed)
+    for _, g in ipairs(self.visibleGroups or {}) do self:SetCollapsed(g.key, collapsed) end
+    self.scrollOffset = 0
+    self:Repaint()
+end
+
+function CDP:Init()
+    self.whoFilter = WHO_DEFAULT
+    self.showReady = true
+    self.sortKey = "cooldown"
+    self.sortAsc = true
+    if addon.UI and addon.UI.AddTab then
+        addon.UI:AddTab("cooldowns", "Cooldowns", function(parent)
+            self:CreateContent(parent)
+        end)
+    end
+end
+
+-- The profession window's Cooldowns bottom tab and /pb cooldowns: the main
+-- window on this tab, with the profession kept open behind it, as Shuffle
+-- does (ShufflePanel.lua)
+function CDP:Toggle()
+    if not addon.UI then return end
+    local tsf = addon.TradeSkillFrame
+    if tsf and tsf.frame and tsf.frame:IsShown() then
+        -- in combat the game blocks hiding it: when combat ends
+        if tsf:WaitForCombat("Cooldowns opens", function() CDP:Toggle() end) then return end
+        tsf:HideForMain()
+    end
+    if not addon.UI.frame:IsShown() then
+        addon.UI:Show()
+    end
+    for i, tab in ipairs(addon.UI.frame.tabs) do
+        if tab.name == "cooldowns" then
+            addon.UI:SelectTab(i)
+            break
+        end
+    end
+end
+
+----------------------------------------------------------------------
+-- The list: one group per character, one row per recipe with a cooldown,
+-- or one row per shared timer naming how many recipes it covers
+----------------------------------------------------------------------
+function CDP:Build()
+    local C, DS, SP = addon.Cooldowns, addon.DataStore, addon.ShufflePanel
+    self.groups = {}
+    if not (C and DS and SP) then return end
+    local now = time()
+    for key, charData in pairs(DS:GetAllCharacters() or {}) do
+        local rel = type(charData) == "table" and SP:Relation(key, charData)
+        if rel and charData.professions
+           and (rel == "you" or addon:ShowsFaction(charData, key)) then
+            -- a friend's or guildmate's recipes came when they last synced
+            -- (recipesSync; before 2.2.6 only lastSync was kept)
+            local age
+            if REMOTE[rel] then
+                local at = tonumber(charData.recipesSync) or tonumber(charData.lastSync) or 0
+                age = at > 0 and math.max(0, now - at) or nil
+            end
+            local byTimer, rows = {}, {}
+            for profName, prof in pairs(charData.professions) do
+                for name, rec in pairs(type(prof) == "table" and prof.recipes or {}) do
+                    local sid = type(rec) == "table" and rec.spellID
+                    local cd = sid and C[sid]
+                    if cd then
+                        -- a shared timer is one row; a recipe on its own timer is its own
+                        local id = cd[2] and ("timer|" .. cd[2]) or (profName .. "|" .. name)
+                        local e = byTimer[id]
+                        if not e then
+                            e = { key = key, rel = rel, prof = profName, timer = cd[2],
+                                  recipes = {}, readyAt = 0, age = age }
+                            byTimer[id] = e
+                            rows[#rows + 1] = e
+                        end
+                        e.recipes[#e.recipes + 1] = name
+                        e.icon = e.icon or rec.icon
+                        e.itemID = e.itemID or rec.itemID
+                        if not (e.icon or e.itemID) then
+                            -- a synced recipe has no icon: the item it makes
+                            local st = addon.RecipeDB and addon.RecipeDB:GetRecipeBySpell(sid)
+                            e.itemID = st and st.itemID
+                        end
+                        -- the game locks every recipe on a shared timer for
+                        -- the same time: the latest one saved stands for it
+                        if (rec.cooldownReadyAt or 0) > e.readyAt then e.readyAt = rec.cooldownReadyAt end
+                    end
+                end
+            end
+            if #rows > 0 then
+                local g = { key = key, rel = rel, class = charData.class, rows = rows,
+                            ready = 0, soonest = nil, nextLeft = nil, age = age }
+                for _, e in ipairs(rows) do
+                    table.sort(e.recipes)
+                    e.open = e.recipes[1]
+                    if e.timer then
+                        e.label = (GROUP_LABELS[e.timer] or (addon.CooldownGroups and addon.CooldownGroups[e.timer])
+                            or e.open) .. " (" .. #e.recipes .. ")"
+                    else
+                        e.label = e.open
+                    end
+                    e.left = math.max(0, e.readyAt - now)
+                    if e.left <= 0 then
+                        g.ready = g.ready + 1
+                    elseif not g.nextLeft or e.left < g.nextLeft then
+                        g.nextLeft = e.left
+                    end
+                    if not g.soonest or e.left < g.soonest then g.soonest = e.left end
+                end
+                self.groups[#self.groups + 1] = g
+            end
+        end
+    end
+end
+
+----------------------------------------------------------------------
+-- Sorting: you first, then your alts, then your favorites, then everyone
+-- else; inside
+-- each, the groups go by each character's soonest cooldown (Ready first),
+-- or by name when the Who heading sorts; the rows inside a group by the
+-- sorted column, a second click the other way
+----------------------------------------------------------------------
+function CDP:SetSort(key)
+    if self.sortKey == key then
+        self.sortAsc = not self.sortAsc
+    else
+        self.sortKey = key
+        self.sortAsc = true
+    end
+    self:Repaint()
+end
+
+function CDP:SortValue(e, key)
+    if key == "recipe" then return e.label end
+    if key == "who" then return addon:ShortName(e.key) end
+    if key == "prof" then return e.prof end
+    if key == "synced" then return e.age end
+    return e.left
+end
+
+-- "2 ready, next in 4h 12m": a character's summary, and when an old
+-- sync's times came
+function CDP:Summary(g)
+    local parts = {}
+    if g.ready > 0 then parts[#parts + 1] = g.ready .. " ready" end
+    if g.nextLeft then parts[#parts + 1] = "next in " .. Fmt(g.nextLeft) end
+    if self:IsOld(g) then parts[#parts + 1] = g.age and ("synced " .. AgoText(g.age)) or "never synced" end
+    return table.concat(parts, ", ")
+end
+
+-- The groups the Who filter allows, sorted, each with the rows Show ready
+-- lets through, flattened into the lines the list shows
+function CDP:Filter()
+    local cmp = addon.ShufflePanel.CompareCells
+    local key, asc = self.sortKey, self.sortAsc
+    local groups = {}
+    for _, g in ipairs(self.groups or {}) do
+        if self:Allows(g) then
+            local shown = {}
+            for _, e in ipairs(g.rows) do
+                if self.showReady or e.left > 0 then shown[#shown + 1] = e end
+            end
+            if #shown > 0 then
+                for _, e in ipairs(shown) do e._sortVal = self:SortValue(e, key) end
+                table.sort(shown, function(a, b)
+                    local first = cmp(a._sortVal, b._sortVal, asc)
+                    if first ~= nil then return first end
+                    if a.left ~= b.left then return a.left < b.left end
+                    return a.label < b.label
+                end)
+                g.shown = shown
+                -- the soonest of the rows shown, so with Show ready unticked
+                -- a character's hidden ready rows don't put them first
+                g.order = shown[1].left
+                for _, e in ipairs(shown) do if e.left < g.order then g.order = e.left end end
+                g.name = addon:ShortName(g.key)
+                -- 1 you, 2 your alts, 3 a favorite, 4 everyone else
+                g.tier = g.rel == "you" and 1 or g.rel == "alt" and 2
+                    or (REMOTE[g.rel] and addon:IsFavorite(g.key)) and 3 or 4
+                groups[#groups + 1] = g
+            end
+        end
+    end
+    table.sort(groups, function(a, b)
+        if a.tier ~= b.tier then return a.tier < b.tier end
+        if key == "who" then
+            local first = cmp(a.name, b.name, asc)
+            if first ~= nil then return first end
+        elseif a.order ~= b.order then
+            return a.order < b.order
+        end
+        return a.key < b.key
+    end)
+    local lines = {}
+    for _, g in ipairs(groups) do
+        lines[#lines + 1] = { group = g }
+        if not self:IsCollapsed(g.key, g.rel) then
+            for _, e in ipairs(g.shown) do lines[#lines + 1] = { entry = e } end
+        end
+    end
+    self.visibleGroups = groups
+    self.list = lines
+end
+
+----------------------------------------------------------------------
+-- Layout
+----------------------------------------------------------------------
+function CDP:CreateRow(parent)
+    local row = CreateFrame("Button", nil, parent)
+    row:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+
+    -- a character's heading: the background and one line across the row
+    local bg = row:CreateTexture(nil, "BACKGROUND")
+    bg:SetAllPoints()
+    Theme:Fill(bg, "characterRow")
+    row.bg = bg
+    local head = row:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+    head:SetPoint("LEFT", 5, 0)
+    head:SetPoint("RIGHT", -5, 0)
+    head:SetJustifyH("LEFT")
+    head:SetWordWrap(false)
+    row.headText = head
+
+    -- a friend's or guildmate's heading: the Friends and Guild tabs' star,
+    -- its own hit-area, so a click pins them without collapsing the rows
+    local favBtn = CreateFrame("Button", nil, row)
+    favBtn:SetSize(16, 16)
+    favBtn:SetPoint("LEFT", 4, 0)
+    local favTex = favBtn:CreateTexture(nil, "ARTWORK")
+    favTex:SetAllPoints()
+    favTex:SetTexture("Interface\\Common\\FavoritesIcon")
+    favBtn.icon = favTex
+    favBtn:SetScript("OnClick", function()
+        if not favBtn._key then return end
+        addon:ToggleFavorite(favBtn._key)
+        CDP:Repaint()
+    end)
+    favBtn:SetScript("OnEnter", function(b)
+        GameTooltip:SetOwner(b, "ANCHOR_RIGHT")
+        GameTooltip:SetText("Favorite")
+        GameTooltip:AddLine("Pin this character right after you and your alts, here and at the top of the Friends and Guild tabs.", 1, 1, 1, true)
+        GameTooltip:Show()
+    end)
+    favBtn:SetScript("OnLeave", function() GameTooltip:Hide() end)
+    favBtn:Hide()
+    row.favBtn = favBtn
+
+    local icon = row:CreateTexture(nil, "ARTWORK")
+    icon:SetSize(16, 16)
+    icon:SetPoint("LEFT", COL.recipe.x, 0)
+    icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+    row.icon = icon
+
+    local function cell(col, x)
+        local fs = row:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+        fs:SetPoint("LEFT", x or col.x, 0)
+        fs:SetWidth(col.w - ((x or col.x) - col.x))
+        fs:SetJustifyH("LEFT")
+        fs:SetWordWrap(false)
+        return fs
+    end
+    row.nameText = cell(COL.recipe, COL.recipe.x + 20)
+    row.whoText  = cell(COL.who)
+    row.cdText   = cell(COL.cooldown)
+    row.profText = cell(COL.prof)
+    row.syncText = cell(COL.synced)
+
+    local hl = row:CreateTexture(nil, "HIGHLIGHT")
+    hl:SetAllPoints()
+    Theme:Fill(hl, "guildRowHover")
+
+    row:SetScript("OnClick", function(r, button)
+        local line = r._line
+        if not line then return end
+        if button == "RightButton" then
+            -- a friend or guildmate: the Guild tab's Whisper and Invite menu
+            CDP:ShowMenu(r, (line.group or line.entry).key, (line.group or line.entry).rel)
+            return
+        end
+        if line.group then
+            -- a heading opens or closes its character's rows
+            local g = line.group
+            CDP:SetCollapsed(g.key, not CDP:IsCollapsed(g.key, g.rel))
+            CDP:Repaint()
+            CDP:ShowRowTip(r)
+            return
+        end
+        local e = line.entry
+        local TSF = addon.TradeSkillFrame
+        if TSF and TSF.OpenRecipeFor then
+            -- the View as it is: a cooldown need not be a vendor shuffle
+            TSF:OpenRecipeFor(e.key, e.prof, e.open, false)
+        end
+    end)
+    row:SetScript("OnEnter", function(r) CDP:ShowRowTip(r) end)
+    row:SetScript("OnLeave", function() GameTooltip:Hide() end)
+    return row
+end
+
+-- The exact time a cooldown ends, as the tooltips give it
+local function ReadyAtText(e)
+    return date("%a %b %d, %H:%M", e.readyAt)
+end
+
+-- A heading's tooltip: every cooldown that character has, shown or not;
+-- a row's: its recipes, when it is ready, and the click
+function CDP:ShowRowTip(row)
+    local line = row._line
+    if not line then return end
+    GameTooltip:SetOwner(row, "ANCHOR_RIGHT")
+    if line.group then
+        local g = line.group
+        GameTooltip:SetText(addon:ShortName(g.key), 1, 1, 1)
+        local all = {}
+        for _, e in ipairs(g.rows) do all[#all + 1] = e end
+        table.sort(all, function(a, b)
+            if a.left ~= b.left then return a.left < b.left end
+            return a.label < b.label
+        end)
+        local old = self:IsOld(g)
+        for _, e in ipairs(all) do
+            GameTooltip:AddDoubleLine(e.label, LeftText(e, old), 0.9, 0.9, 0.9, 1, 1, 1)
+        end
+        self:AddSyncLines(g)
+        GameTooltip:AddLine(self:IsCollapsed(g.key, g.rel) and "Click to show the rows." or "Click to hide the rows.",
+            0.5, 0.5, 0.5)
+        if REMOTE[g.rel] then GameTooltip:AddLine("Right-click to whisper or invite.", 0.5, 0.5, 0.5) end
+    else
+        local e = line.entry
+        GameTooltip:SetText(e.label, 1, 1, 1)
+        GameTooltip:AddLine(e.prof, 0.7, 0.7, 0.7)
+        if e.timer then
+            GameTooltip:AddLine("One shared timer for:", 1, 0.82, 0)
+            for _, name in ipairs(e.recipes) do GameTooltip:AddLine("  " .. name, 0.9, 0.9, 0.9) end
+        end
+        if e.left <= 0 then
+            GameTooltip:AddLine("Ready", 0, 1, 0)
+        else
+            GameTooltip:AddDoubleLine("Ready in " .. Fmt(e.left), ReadyAtText(e), 1, 0.82, 0, 1, 1, 1)
+        end
+        self:AddSyncLines(e)
+        GameTooltip:AddLine("Click to open " .. e.open .. ".", 0.5, 0.5, 0.5)
+        if REMOTE[e.rel] then GameTooltip:AddLine("Right-click to whisper or invite.", 0.5, 0.5, 0.5) end
+    end
+    GameTooltip:Show()
+end
+
+-- A friend's or guildmate's tooltip: when their times came, and whether
+-- that is old
+function CDP:AddSyncLines(x)
+    if not REMOTE[x.rel] then return end
+    if not x.age then
+        GameTooltip:AddLine("Never synced, so these times may be out of date.", 0.5, 0.5, 0.5, true)
+    elseif self:IsOld(x) then
+        GameTooltip:AddLine("Synced " .. AgoText(x.age) .. ", so these times may be out of date.", 0.5, 0.5, 0.5, true)
+    else
+        -- "Just now" heads the Synced column; mid-sentence it is lower case
+        GameTooltip:AddLine("Synced " .. AgoText(x.age):gsub("^Just now", "just now") .. ".", 0.7, 0.7, 0.7)
+    end
+end
+
+----------------------------------------------------------------------
+-- Right-click on a friend's or guildmate's row: the Guild tab's menu
+-- (GuildPanel.lua, GP:ShowMemberMenu), Whisper and Invite. Your own and
+-- your alts' rows have none.
+----------------------------------------------------------------------
+-- Online: true or false when the guild roster or your friends list
+-- knows, nil when neither does
+function CDP:OnlineState(key, name)
+    local C = addon.Comm
+    if C and C.IsGuildMember and C:IsGuildMember(key) and C.GuildOnline then
+        local online = C:GuildOnline(key)
+        if online ~= nil then return online end
+    end
+    local get = C_FriendList and C_FriendList.GetFriendInfo
+    local info = get and name and get(name)
+    if type(info) == "table" then return info.connected and true or false end
+    return nil
+end
+
+function CDP:ShowMenu(row, key, rel)
+    local GP = addon.GuildPanel
+    if not (REMOTE[rel] and GP and GP.ShowMemberMenu) then return end
+    local C = addon.Comm
+    local name = C and C.WhisperName and C:WhisperName(key) or addon:ShortName(key)
+    -- greyed only when PB knows they are offline: a whisper to someone
+    -- offline just gets the game's "No player named" line
+    GP:ShowMemberMenu(row, { name = name, charKey = key, online = self:OnlineState(key, name) ~= false })
+end
+
+function CDP:CreateContent(parent)
+    self.parent = parent
+    local CreateDropdown = addon.CreateDropdown
+
+    self.header = parent:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+    self.header:SetPoint("TOPLEFT", 6, -6)
+    self.header:SetText("Cooldowns")
+
+    local sub = parent:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
+    sub:SetPoint("LEFT", self.header, "RIGHT", 10, 0)
+    sub:SetText("Crafts with a cooldown, and when each is ready.")
+    self.sub = sub
+
+    local filterBar = CreateFrame("Frame", nil, parent)
+    filterBar:SetPoint("TOPLEFT", 0, -26)
+    filterBar:SetPoint("TOPRIGHT", 0, -26)
+    filterBar:SetHeight(22)
+    self.filterBar = filterBar
+
+    if CreateDropdown then
+        -- 180 px, wider than build A's 140, for "Who: You, alts and favorites"
+        local whoDD = CreateDropdown(filterBar, 180, WHO_FILTERS, self.whoFilter, function(val)
+            self.whoFilter = val
+            self:Repaint()
+        end, "Who: ")
+        whoDD:SetPoint("LEFT", 4, 0)
+        self.whoDD = whoDD
+    end
+
+    local readyCheck = CreateFrame("CheckButton", nil, filterBar, "UICheckButtonTemplate")
+    readyCheck:SetSize(20, 20)
+    readyCheck:SetPoint("LEFT", self.whoDD or filterBar, self.whoDD and "RIGHT" or "LEFT", 8, 0)
+    readyCheck:SetChecked(self.showReady)
+    readyCheck:SetScript("OnClick", function(cb)
+        self.showReady = cb:GetChecked() and true or false
+        self:Repaint()
+    end)
+    readyCheck:SetScript("OnEnter", function(cb)
+        GameTooltip:SetOwner(cb, "ANCHOR_TOP")
+        GameTooltip:SetText("Show ready")
+        GameTooltip:AddLine("List the cooldowns that are ready as well as the ones still running.", 1, 1, 1, true)
+        GameTooltip:Show()
+    end)
+    readyCheck:SetScript("OnLeave", function() GameTooltip:Hide() end)
+    local readyLabel = filterBar:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+    readyLabel:SetPoint("LEFT", readyCheck, "RIGHT", 2, 0)
+    readyLabel:SetText("Show ready")
+    self.readyCheck = readyCheck
+
+    local allBtn = CreateFrame("Button", nil, filterBar, "UIPanelButtonTemplate")
+    allBtn:SetSize(96, 20)
+    allBtn:SetPoint("RIGHT", -16, 0)
+    allBtn:SetText("Collapse all")
+    allBtn:SetScript("OnClick", function() self:SetAllCollapsed(self:AnyExpanded()) end)
+    allBtn:SetScript("OnEnter", function(b)
+        GameTooltip:SetOwner(b, "ANCHOR_TOP")
+        GameTooltip:SetText(b:GetText())
+        GameTooltip:AddLine("Every character listed now. Click a character's heading to open or close just that one.", 1, 1, 1, true)
+        GameTooltip:Show()
+    end)
+    allBtn:SetScript("OnLeave", function() GameTooltip:Hide() end)
+    self.allBtn = allBtn
+
+    -- Column headers: each one sorts (CDP:SetSort)
+    local headerBar = CreateFrame("Frame", nil, parent)
+    headerBar:SetPoint("TOPLEFT", 0, -52)
+    headerBar:SetPoint("TOPRIGHT", 0, -52)
+    headerBar:SetHeight(18)
+    local headerBg = headerBar:CreateTexture(nil, "BACKGROUND")
+    headerBg:SetAllPoints()
+    Theme:Fill(headerBg, "columnHeader")
+    self.headerBar = headerBar
+    self.headerBtns = {}
+    for _, c in ipairs(COLS) do
+        local btn = CreateFrame("Button", nil, headerBar)
+        btn:SetPoint("LEFT", c.x, 0)
+        btn:SetSize(c.w, 18)
+        local fs = btn:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+        fs:SetPoint("LEFT", 0, 0)
+        fs:SetJustifyH("LEFT")
+        fs:SetWordWrap(false)
+        btn.label = fs
+        btn.colLabel = c.label
+        local hl = btn:CreateTexture(nil, "HIGHLIGHT")
+        hl:SetAllPoints()
+        Theme:Fill(hl, "columnHeaderHover")
+        btn:SetScript("OnClick", function() self:SetSort(c.key) end)
+        if c.key == "who" then
+            btn:SetScript("OnEnter", function(b)
+                GameTooltip:SetOwner(b, "ANCHOR_TOP")
+                GameTooltip:SetText("Who")
+                GameTooltip:AddLine("Sorts the characters by name. The other headings sort the rows under each character, and the characters go by their soonest cooldown. You and your alts stay first, then your favorites.", 1, 1, 1, true)
+                GameTooltip:Show()
+            end)
+            btn:SetScript("OnLeave", function() GameTooltip:Hide() end)
+        end
+        self.headerBtns[c.key] = btn
+    end
+
+    local listFrame = CreateFrame("Frame", nil, parent)
+    listFrame:SetPoint("TOPLEFT", headerBar, "BOTTOMLEFT", 0, -2)
+    listFrame:SetPoint("BOTTOMRIGHT", parent, "BOTTOMRIGHT", 0, 0)
+    self.listFrame = listFrame
+
+    self.rows = {}
+    for i = 1, VISIBLE_ROWS do
+        local row = self:CreateRow(listFrame)
+        row:SetPoint("TOPLEFT", 0, -(i - 1) * ROW_HEIGHT)
+        row:SetPoint("RIGHT", -16, 0)
+        row:SetHeight(ROW_HEIGHT)
+        self.rows[i] = row
+    end
+
+    local scrollBar = CreateFrame("Slider", "ProfBuddyCooldownsScroll", listFrame)
+    scrollBar:SetPoint("TOPRIGHT", 0, 0)
+    scrollBar:SetPoint("BOTTOMRIGHT", 0, 0)
+    scrollBar:SetWidth(16)
+    scrollBar:SetMinMaxValues(0, 0)
+    scrollBar:SetValueStep(1)
+    scrollBar:SetValue(0)
+    scrollBar:SetObeyStepOnDrag(true)
+    local thumbTex = scrollBar:CreateTexture(nil, "ARTWORK")
+    thumbTex:SetSize(16, 24)
+    thumbTex:SetTexture("Interface\\Buttons\\UI-ScrollBar-Knob")
+    scrollBar:SetThumbTexture(thumbTex)
+    local bgTex = scrollBar:CreateTexture(nil, "BACKGROUND")
+    bgTex:SetAllPoints()
+    Theme:Fill(bgTex, "listBackground")
+    scrollBar:SetScript("OnValueChanged", function(_, value)
+        self.scrollOffset = math.floor(value)
+        self:UpdateRows()
+    end)
+    self.scrollBar = scrollBar
+    listFrame:EnableMouseWheel(true)
+    listFrame:SetScript("OnMouseWheel", function(_, delta)
+        scrollBar:SetValue(scrollBar:GetValue() - delta)
+    end)
+
+    -- the times count down while the tab shows (OnUpdate runs only then)
+    self._sinceTick = 0
+    listFrame:SetScript("OnUpdate", function(_, elapsed)
+        self._sinceTick = self._sinceTick + (elapsed or 0)
+        if self._sinceTick >= TICK_SECONDS then
+            self._sinceTick = 0
+            self:Refresh()
+        end
+    end)
+
+    self.empty = listFrame:CreateFontString(nil, "OVERLAY", "GameFontDisable")
+    self.empty:SetPoint("TOPLEFT", 6, -8)
+    self.empty:SetPoint("RIGHT", -22, 0)
+    self.empty:SetJustifyH("LEFT")
+    self.empty:Hide()
+
+    self.scrollOffset = 0
+    parent.Refresh = function() self:Refresh() end
+    self:Refresh()
+end
+
+-- Work the list out again (on show, after a cooldown cast, and as the
+-- times count down)
+function CDP:Refresh()
+    if not self.parent then return end
+    self._sinceTick = 0
+    self:Build()
+    self:Repaint()
+end
+
+-- Filters, sort, headers and rows from the list worked out last
+function CDP:Repaint()
+    if not self.parent then return end
+    self:Filter()
+    for key, btn in pairs(self.headerBtns or {}) do
+        btn.label:SetText(btn.colLabel .. addon.ShufflePanel.SortMark(key == self.sortKey, self.sortAsc))
+    end
+    if self.readyCheck then self.readyCheck:SetChecked(self.showReady) end
+    if self.allBtn then
+        self.allBtn:SetText(self:AnyExpanded() and "Collapse all" or "Expand all")
+        self.allBtn:SetEnabled(#(self.visibleGroups or {}) > 0)
+        -- a tooltip up on the button follows the new label
+        if GameTooltip:IsOwned(self.allBtn) then
+            self.allBtn:GetScript("OnEnter")(self.allBtn)
+        end
+    end
+    local maxScroll = math.max(0, #self.list - Rows())
+    self.scrollBar:SetMinMaxValues(0, maxScroll)
+    if (self.scrollOffset or 0) > maxScroll then self.scrollOffset = maxScroll end
+    self.scrollBar:SetValue(self.scrollOffset or 0)
+    if #self.list == 0 then
+        local any = false
+        for _, g in ipairs(self.groups or {}) do
+            if self:Allows(g) then any = true; break end
+        end
+        self.empty:SetText(any and "Every cooldown here is ready. Tick Show ready to list them."
+            or "No one here knows a recipe with a cooldown.")
+        self.empty:Show()
+    else
+        self.empty:Hide()
+    end
+    self:UpdateRows()
+end
+
+function CDP:UpdateRows()
+    local shown = Rows()
+    for i, row in ipairs(self.rows or {}) do
+        local line = i <= shown and self.list and self.list[i + (self.scrollOffset or 0)] or nil
+        row._line = line
+        if line and line.group then
+            local g = line.group
+            local collapsed = self:IsCollapsed(g.key, g.rel)
+            local arrow = collapsed and "+ " or "- "
+            if Theme:IsClassic() then arrow = Theme:ExpandIcon(collapsed) end
+            local name = addon:ShortName(g.key)
+            if g.class and addon.ClassColor then name = addon:ClassColor(g.class) .. name .. "|r" end
+            local you = g.rel == "you" and (" " .. GREEN .. "(you)|r") or ""
+            row.headText:SetText(arrow .. name .. you .. "  " .. GREY .. self:Summary(g) .. "|r")
+            -- the star for a friend or guildmate, gold when a favorite;
+            -- the heading's text moves right of it
+            local star = REMOTE[g.rel] and true or false
+            row.headText:ClearAllPoints()
+            row.headText:SetPoint("LEFT", star and 24 or 5, 0)
+            row.headText:SetPoint("RIGHT", -5, 0)
+            if star then
+                local fav = addon:IsFavorite(g.key)
+                row.favBtn._key = g.key
+                row.favBtn.icon:SetDesaturated(not fav)
+                row.favBtn.icon:SetAlpha(fav and 1 or 0.28)
+                row.favBtn:Show()
+            else
+                row.favBtn._key = nil
+                row.favBtn:Hide()
+            end
+            row.bg:Show(); row.headText:Show()
+            row.icon:Hide()
+            for _, fs in ipairs({ row.nameText, row.whoText, row.cdText, row.profText, row.syncText }) do fs:Hide() end
+            row:Show()
+        elseif line then
+            local e = line.entry
+            row.bg:Hide(); row.headText:Hide()
+            row.favBtn._key = nil
+            row.favBtn:Hide()
+            local icon = e.icon
+            if not icon and e.itemID then
+                local get = GetItemIcon or (C_Item and C_Item.GetItemIconByID)
+                icon = get and get(e.itemID)
+            end
+            row.icon:SetTexture(icon or "Interface\\Icons\\INV_Misc_QuestionMark")
+            row.icon:Show()
+            -- an old sync: the whole row gray
+            local old = self:IsOld(e)
+            local g1, g2 = old and GREY or "", old and "|r" or ""
+            row.nameText:SetText(g1 .. e.label .. g2)
+            row.whoText:SetText(g1 .. addon:ShortName(e.key) .. g2)
+            row.cdText:SetText(LeftText(e, old))
+            row.profText:SetText(g1 .. e.prof .. g2)
+            local synced = ""
+            if REMOTE[e.rel] then synced = e.age and AgoText(e.age) or "Never" end
+            row.syncText:SetText(synced ~= "" and ((old and GREY or "|cffb3b3b3") .. synced .. "|r") or "")
+            row.icon:SetDesaturated(old)
+            for _, fs in ipairs({ row.nameText, row.whoText, row.cdText, row.profText, row.syncText }) do fs:Show() end
+            row:Show()
+        else
+            row:Hide()
+        end
+    end
+end

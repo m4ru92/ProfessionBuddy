@@ -44,17 +44,22 @@ local PB = ProfBuddy
 EXPECT(PB.Source.flavor == "classic", "flavor is " .. tostring(PB.Source.flavor))
 EXPECT(PB.Theme:Name() == LOOK, "look is " .. tostring(PB.Theme:Name()))
 EXPECT(PB.db.settings.openBesideBlizzard == false, "a player with Replace on got Open beside Blizzard's window")
+-- 2.2.6: settings saved without the Profit box get Recipe list shows: Nothing
+EXPECT(PB.db.settings.priceListShows == "none" and PB.db.settings.enchantLevelingMode == false,
+       "old settings: priceListShows " .. tostring(PB.db.settings.priceListShows))
 local DS = PB.DataStore
 EXPECT(DS:GetProfession(nil, "Leatherworking") and DS:GetProfession(nil, "Enchanting"),
        "professions not recorded from the skill lines")
 print("  PASS " .. TAG .. "1 TBC toc loads Classic source and no Forever data; every module starts; look " .. LOOK)
 
--- U2: the main window and its five tabs (Shuffle since 2.2.0)
+-- U2: the main window and its six tabs (Shuffle since 2.2.0, Cooldowns
+-- since 2.2.6)
 local ok, err = pcall(SlashCmdList.PROFBUDDY, "")
 EXPECT(ok, "/pb: " .. tostring(err))
 local UI = PB.UI
-EXPECT(UI.frame and UI.frame:IsShown() and #UI.frame.tabs == 5 and UI.frame.tabs[5].name == "shuffle",
-       "main window not shown with 5 tabs, Shuffle last")
+EXPECT(UI.frame and UI.frame:IsShown() and #UI.frame.tabs == 6 and UI.frame.tabs[5].name == "shuffle"
+       and UI.frame.tabs[6].name == "cooldowns",
+       "main window not shown with 6 tabs, Shuffle then Cooldowns last")
 for i = 1, #UI.frame.tabs do
     ok, err = pcall(UI.SelectTab, UI, i)
     EXPECT(ok, "main tab " .. i .. ": " .. tostring(err))
@@ -71,7 +76,7 @@ end)
 EXPECT(ok and told == "Guildie-Realm", "guild right-click whisper: " .. tostring(err or told))
 ok, err = pcall(UI.Hide, UI)
 EXPECT(ok, "main window hide: " .. tostring(err))
-print("  PASS " .. TAG .. "2 /pb opens; Characters, Friends, Guild, Orders and Shuffle tabs all build and select; guild right-click whispers")
+print("  PASS " .. TAG .. "2 /pb opens; Characters, Friends, Guild, Orders, Shuffle and Cooldowns tabs all build and select; guild right-click whispers")
 
 -- U3: a trade skill profession window, a recipe selected
 local TSF = PB.TradeSkillFrame
@@ -87,7 +92,7 @@ ok, err = pcall(function()
     TSF:UpdateListRows()
 end)
 EXPECT(ok, "selecting a recipe: " .. tostring(err))
-EXPECT(TSF.navTabs and #TSF.navTabs == 5, "the profession window's own tabs were not built (5 with Shuffle)")
+EXPECT(TSF.navTabs and #TSF.navTabs == 6, "the profession window's own tabs were not built (6 with Shuffle and Cooldowns)")
 -- no profession link on TBC Anniversary (a Wrath feature): no button, and
 -- the skill bar keeps its full width
 EXPECT(rawget(TSF, "linkButton") == nil, "a profession link button on TBC Anniversary")
@@ -587,7 +592,7 @@ local function U14()
     clean()
     EXPECT(TSF.frame:IsProtected() and UI.frame:IsProtected(), "harness: the windows are not protected")
     -- his case, and each other tab
-    for i, name in ipairs({ "Characters", "Friends", "Guild", "Orders", "Shuffle" }) do
+    for i, name in ipairs({ "Characters", "Friends", "Guild", "Orders", "Shuffle", "Cooldowns" }) do
         clean(); OPEN_TRADE()
         fight(true); PRINTS = {}
         TSF.navTabs[i]:GetScript("OnClick")(TSF.navTabs[i]); FLUSH()
@@ -1033,6 +1038,8 @@ local function U23()
     end
     run("Characters tab, Back", tab(1), backBtn)
     run("Shuffle tab, Back", tab(5), backBtn)
+    run("Cooldowns tab, Back", tab(6), backBtn)
+    run("/pb cooldowns, Back", function() SlashCmdList.PROFBUDDY("cooldowns"); FLUSH() end, backBtn)
     run("/pb, Back", function() SlashCmdList.PROFBUDDY(""); FLUSH() end, backBtn)
     run("Friends tab, the parked icon", tab(2), cover)
     run("Characters tab, your own Shuffle row", tab(1),
@@ -2149,4 +2156,125 @@ do
 end
 print("  PASS " .. TAG .. "43 2.2.5 recipe indent on TBC Anniversary: a recipe's icon 14 px in under its category and 28 under a subcategory, a recipe with no icon the same; Name sort has no headers and no indent")
 
-print("ALL TBC WINDOW TESTS PASS (" .. LOOK .. ", 43)")
+-- U44/C44 2.2.6 Cooldowns tab on TBC Anniversary, in both looks: the
+-- 6th tab and its bottom tab, /pb cooldowns, a sphere timer and a
+-- transmute timer each one row, the +/- on a heading (Blizzard's button
+-- in Classic), and a row click opening the recipe
+do
+    local CDP, UI, TSF = PB.CooldownsPanel, PB.UI, PB.TradeSkillFrame
+    local me = PB:PlayerKey()
+    local mine = PB.db.characters[me].professions
+    local keepEnch, keepAlch, keepTime = mine.Enchanting, mine.Alchemy, time
+    local now = 100000
+    time = function() return now end
+    mine.Enchanting = { recipes = {
+        ["Prismatic Sphere"] = { spellID = 28027, cooldownReadyAt = now + 86400 + 2 * 3600 },
+        ["Void Sphere"] = { spellID = 28028, cooldownReadyAt = now + 86400 + 2 * 3600 } } }
+    mine.Alchemy = { recipes = {
+        ["Transmute: Air to Fire"] = { spellID = 17559 },
+        ["Transmute: Iron to Gold"] = { spellID = 11479 } } }
+    PB.db.cooldownsCollapsed = nil
+    EXPECT(UI.frame.tabs[6] and UI.frame.tabs[6].name == "cooldowns", "Cooldowns is not the 6th tab")
+    EXPECT(TSF.navTabs[6]:GetText() == "Cooldowns", "the profession window's 6th tab is " .. tostring(TSF.navTabs[6]:GetText()))
+    SlashCmdList.PROFBUDDY("cooldowns"); FLUSH()
+    EXPECT(UI.frame:IsShown() and UI.frame.tabs[UI.activeTab].name == "cooldowns", "/pb cooldowns did not open the tab")
+    CDP.whoFilter, CDP.showReady, CDP.sortKey, CDP.sortAsc = "Everyone", true, "cooldown", true
+    CDP:Refresh()
+    local out = {}
+    for _, l in ipairs(CDP.list) do
+        if l.group and l.group.key == me then out[#out + 1] = "G"
+        elseif l.entry and l.entry.key == me then out[#out + 1] = l.entry.label .. "=" .. l.entry.left end
+    end
+    EXPECT(table.concat(out, ", ") == "G, Transmutes (2)=0, Spheres (2)=" .. (86400 + 2 * 3600),
+           "your rows: " .. table.concat(out, ", "))
+    local head, row
+    for i, r in ipairs(CDP.rows) do
+        if r._line and r._line.group and r._line.group.key == me then head = r end
+        if r._line and r._line.entry and r._line.entry.label == "Spheres (2)" then row = r end
+    end
+    local minus = LOOK == "classic" and "UI-MinusButton-Up" or "- "
+    EXPECT(head and head.headText:GetText():find(minus, 1, true),
+           "your heading: " .. tostring(head and head.headText:GetText()))
+    EXPECT(row.cdText:GetText() == "1d 2h" and row.profText:GetText() == "Enchanting", "Spheres: " .. tostring(row.cdText:GetText()))
+    local keepOpen, opened = TSF.OpenRecipeFor, nil
+    TSF.OpenRecipeFor = function(_, ...) opened = { ... } end
+    row:GetScript("OnClick")(row)
+    EXPECT(opened and opened[2] == "Enchanting" and opened[3] == "Prismatic Sphere" and opened[4] == false,
+           "the Spheres row opened " .. tostring(opened and opened[3]))
+    TSF.OpenRecipeFor = keepOpen
+    head:GetScript("OnClick")(head)
+    local plus = LOOK == "classic" and "UI-PlusButton-Up" or "+ "
+    EXPECT(head.headText:GetText():find(plus, 1, true) and PB.db.cooldownsCollapsed[PB:NormKey(me)] == true,
+           "collapsed heading: " .. tostring(head.headText:GetText()))
+    head:GetScript("OnClick")(head)
+    UI:Hide(); FLUSH()
+    time = keepTime
+    mine.Enchanting, mine.Alchemy, PB.db.cooldownsCollapsed = keepEnch, keepAlch, nil
+end
+print("  PASS " .. TAG .. "44 2.2.6 Cooldowns tab on TBC Anniversary: the 6th tab and its bottom tab, /pb cooldowns, Spheres (2) and Transmutes (2) as one row each, the heading's +/- in this look, a row click opening the recipe, a collapse saved")
+
+-- U45/C45 2.2.6 Cooldowns tab B on TBC Anniversary, in both looks: a
+-- friend on another realm and an old guildmate, the Synced column and
+-- the gray rows, the setting in Settings, and right-click Whisper to
+-- Name-Realm (a same-realm name goes short)
+do
+    local CDP, UI, TSF, GP, Comm = PB.CooldownsPanel, PB.UI, PB.TradeSkillFrame, PB.GuildPanel, PB.Comm
+    local me = PB:PlayerKey()
+    local realm = me:match("%-(.*)$")
+    local FRIEND, GUILD = "Palcd-Otherrealm", "Gildcd-" .. realm
+    local chars = PB.db.characters
+    local keepContacts, keepTime = PB.db.contacts, time
+    local keepIsGuild, keepGuildOn = Comm.IsGuildMember, Comm.GuildOnline
+    local keepTell, keepCFU = rawget(_G, "ChatFrame_SendTell"), rawget(_G, "ChatFrameUtil")
+    local now = 1000000
+    time = function() return now end
+    chars[FRIEND] = { isRemote = true, class = "PALADIN", recipesSync = now - 3 * 3600,
+        professions = { Enchanting = { recipes = {
+            ["Prismatic Sphere"] = { isKnown = true, spellID = 28027, cooldownReadyAt = now + 5 * 3600 } } } } }
+    chars[GUILD] = { isRemote = true, class = "MAGE", recipesSync = now - 8 * 86400,
+        professions = { Tailoring = { recipes = { ["Primal Mooncloth"] = { isKnown = true, spellID = 26751 } } } } }
+    PB.db.contacts = { [FRIEND] = { trusted = true, autoSync = false, lastSync = now } }
+    Comm.IsGuildMember = function(_, k) return PB:SameKey(k, GUILD) end
+    Comm.GuildOnline = function(_, k) return true end
+    SlashCmdList.PROFBUDDY("cooldowns"); FLUSH()
+    CDP.whoFilter, CDP.showReady, CDP.sortKey, CDP.sortAsc = "Everyone", true, "cooldown", true
+    CDP:Refresh()
+    -- 2.2.6 B2: friends and guildmates start collapsed; Expand all opens them
+    EXPECT(CDP.allBtn and CDP.allBtn:GetText() == "Expand all", "the button: " .. tostring(CDP.allBtn and CDP.allBtn:GetText()))
+    CDP.allBtn:GetScript("OnClick")(CDP.allBtn)
+    EXPECT(CDP.allBtn:GetText() == "Collapse all", "after Expand all: " .. tostring(CDP.allBtn:GetText()))
+    local fr, gr
+    for _, r in ipairs(CDP.rows) do
+        local e = r._line and r._line.entry
+        if e and e.key == FRIEND then fr = r end
+        if e and e.key == GUILD then gr = r end
+    end
+    EXPECT(fr and fr.nameText:GetText() == "Spheres (1)" and fr.cdText:GetText() == "5h 0m"
+           and fr.syncText:GetText() == "|cffb3b3b33h ago|r", "the friend's row: " .. tostring(fr and fr.syncText:GetText()))
+    EXPECT(gr and gr.cdText:GetText() == "|cff808080Ready|r" and gr.syncText:GetText() == "|cff8080808d ago|r",
+           "the old guildmate's row: " .. tostring(gr and gr.cdText:GetText()))
+    TSF:OpenSettings("main")
+    EXPECT(TSF.cooldownStaleDD and TSF.cooldownStaleDD.selectedValue == "3 days", "Settings has no Cooldowns turn gray after")
+    TSF:CloseSettings()
+    SlashCmdList.PROFBUDDY("cooldowns"); FLUSH()
+    -- Whisper: another realm keeps it, ours goes short
+    EXPECT(Comm:WhisperName(FRIEND) == "Palcd-Otherrealm" and Comm:WhisperName(GUILD) == "Gildcd", "WhisperName")
+    local told = {}
+    ChatFrameUtil = { SendTell = function(n) told[#told + 1] = n end }
+    fr:GetScript("OnClick")(fr, "RightButton")
+    local m = GP._memberMenu
+    EXPECT(m and m:IsShown() and m.buttons[1]:IsEnabled(), "the friend's menu")
+    m.buttons[1]:GetScript("OnClick")(m.buttons[1])
+    gr:GetScript("OnClick")(gr, "RightButton")
+    m.buttons[1]:GetScript("OnClick")(m.buttons[1])
+    EXPECT(told[1] == "Palcd-Otherrealm" and told[2] == "Gildcd", "Whisper: " .. tostring(told[1]) .. ", " .. tostring(told[2]))
+    UI:Hide(); FLUSH()
+    time = keepTime
+    Comm.IsGuildMember, Comm.GuildOnline = keepIsGuild, keepGuildOn
+    ChatFrameUtil, ChatFrame_SendTell = keepCFU, keepTell
+    chars[FRIEND], chars[GUILD] = nil, nil
+    PB.db.contacts = keepContacts
+end
+print("  PASS " .. TAG .. "45 2.2.6 Cooldowns tab B on TBC Anniversary: a friend's Spheres row and Synced, an old guildmate gray, the old-data setting in Settings, right-click Whisper to Name-Realm for another realm and the short name for ours; B2: friends and guildmates start collapsed and Expand all opens them")
+
+print("ALL TBC WINDOW TESTS PASS (" .. LOOK .. ", 45)")

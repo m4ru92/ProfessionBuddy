@@ -13,7 +13,7 @@ dofile("tests/forever_tradeskill.lua")
 local _, errs = LOAD_TOC("ProfessionBuddy_Forever.toc")
 EXPECT(#errs == 0, "load errors: " .. table.concat(errs, " | "))
 -- saved data as a pre-realm-token build left it (W3)
-ProfBuddyDB = { settings = { replaceTradeSkill = false }, schemaVersion = 2,
+ProfBuddyDB = { settings = { replaceTradeSkill = false, priceListProfit = true }, schemaVersion = 2,
                 contacts = { ["Friend Surname-ClassicBetaPvP2"] = { trusted = true, autoSync = false, lastSync = 1 } } }
 FIRE("ADDON_LOADED", "ProfessionBuddy")
 FIRE("PLAYER_LOGIN")
@@ -63,6 +63,12 @@ EXPECT(ProfBuddyDB.settings.openBesideBlizzard == true, "Replace-off player lost
 EXPECT(ProfBuddyDB.settings.tooltipShowDisenchant == true, "old settings: Show disenchant results "
        .. tostring(ProfBuddyDB.settings.tooltipShowDisenchant))
 print("  PASS W7 a player with Replace off before 2.0.2 gets Open beside Blizzard's window on; Show disenchant results on")
+-- W8 (2.2.6, rokartm): a ticked Profit in the recipe list box carries over
+-- as Recipe list shows: Profit; Leveling mode starts off
+EXPECT(ProfBuddyDB.settings.priceListShows == "profit" and ProfBuddyDB.settings.enchantLevelingMode == false,
+       "old settings: priceListShows " .. tostring(ProfBuddyDB.settings.priceListShows)
+       .. ", enchantLevelingMode " .. tostring(ProfBuddyDB.settings.enchantLevelingMode))
+print("  PASS W8 a ticked Profit in the recipe list box carries over as Recipe list shows: Profit; Leveling mode starts off")
 
 -- W8: with it off, Blizzard's window opens alone and PB still records the
 -- recipes; with PB's window already open, PB follows the profession
@@ -134,4 +140,4 @@ print("  PASS W9 unticking Replace offers Reload / Later; the sub-setting greys 
 EXPECT(ProfBuddyDB.settings.campBenefitTooltip == true, "old settings: Camp item benefits "
        .. tostring(ProfBuddyDB.settings.campBenefitTooltip))
 print("  PASS W10 2.2.2: settings saved before 2.2.2 get Camp item benefits on tooltips on")
-print("ALL FOREVER REPLACE-OFF TESTS PASS (10)")
+print("ALL FOREVER REPLACE-OFF TESTS PASS (11)")

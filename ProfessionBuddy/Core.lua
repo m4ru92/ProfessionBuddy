@@ -6,7 +6,7 @@
 ProfBuddy = ProfBuddy or {}
 
 local addon = ProfBuddy
-addon.version = "2.2.5"
+addon.version = "2.2.6"
 addon.modules = {}
 
 -- Professions with a browsable recipe list in the static DB. The gathering
@@ -701,8 +701,9 @@ addon:RegisterEvent("ADDON_LOADED", function(_, loadedName)
         priceIntermediates  = "both", -- a material you craft: "both" (buy and craft) | "cheaper"
         priceVendorSell     = true, -- show the vendor's sale price beside the auction price
         priceBetterSale     = false, -- only the better of the two (auction less 5%, vendor)
-        priceListProfit     = false, -- Profit column in the recipe list
+        priceListShows      = "none", -- the recipe list's column: "none" | "profit" | "cost" (2.2.6)
         priceHideLoss       = false, -- hide recipes that lose money
+        cooldownStaleDays   = 3,    -- friends' and guildmates' cooldowns synced longer ago show gray (2.2.6)
         showAltInDetail     = true,
         showAltInTooltips   = true,
         showCrossFactionAlts = false,
@@ -841,16 +842,25 @@ addon:RegisterEvent("ADDON_LOADED", function(_, loadedName)
     -- 2.1.0 prices (Prices.lua)
     local PRICE_DEFAULTS = { showPrices = true, priceAuctionator = true, priceTSM = true,
         priceTSMSource = "DBMarket", priceStaleDays = 7, priceIntermediates = "both",
-        priceVendorSell = true, priceBetterSale = false, priceListProfit = false, priceHideLoss = false }
+        priceVendorSell = true, priceBetterSale = false, priceHideLoss = false }
     for k, v in pairs(PRICE_DEFAULTS) do
         if ProfBuddyDB.settings[k] == nil then ProfBuddyDB.settings[k] = v end
     end
+    -- 2.2.6 (rokartm): the Profit in the recipe list box became Recipe list
+    -- shows: Nothing / Profit / Cost; a ticked box carries over as Profit
+    if ProfBuddyDB.settings.priceListShows == nil then
+        ProfBuddyDB.settings.priceListShows = ProfBuddyDB.settings.priceListProfit == true and "profit" or "none"
+    end
+    -- 2.2.6: Leveling mode beside the enchant target (UI/TradeSkillFrame.lua)
+    if ProfBuddyDB.settings.enchantLevelingMode == nil then ProfBuddyDB.settings.enchantLevelingMode = false end
     -- 2.1.0 TEST-c: window state and positions kept across a reload or
     -- logout (UI/Main.lua), per character in ProfBuddyDB.windows
     if ProfBuddyDB.settings.keepWindowState == nil then ProfBuddyDB.settings.keepWindowState = true end
     ProfBuddyDB.windows = ProfBuddyDB.windows or {}
     -- TEST-c G2: guildmates' recipes filled in the background (UI/GuildPanel.lua)
     if ProfBuddyDB.settings.guildKeepRecipes == nil then ProfBuddyDB.settings.guildKeepRecipes = true end
+    -- 2.2.6: the Cooldowns tab's old data (UI/CooldownsPanel.lua)
+    if ProfBuddyDB.settings.cooldownStaleDays == nil then ProfBuddyDB.settings.cooldownStaleDays = 3 end
     -- 2.0.2: before this setting, Replace off always opened both windows.
     -- Players who had it off keep that; everyone else starts with it off.
     if ProfBuddyDB.settings.openBesideBlizzard == nil then
@@ -1041,6 +1051,18 @@ SlashCmdList["PROFBUDDY"] = function(msg)
     elseif msg == "guild" then
         if addon.GuildPanel then
             addon.GuildPanel:Toggle()
+        end
+
+    -- the Shuffle and Cooldowns tabs (2.2.6); each keeps an open
+    -- profession behind it, as the bottom tabs do
+    elseif msg == "shuffle" then
+        if addon.ShufflePanel then
+            addon.ShufflePanel:Toggle()
+        end
+
+    elseif msg == "cooldowns" then
+        if addon.CooldownsPanel then
+            addon.CooldownsPanel:Toggle()
         end
 
     elseif msg:sub(1, 4) == "comm" or msg:sub(1, 5) == "share" then
