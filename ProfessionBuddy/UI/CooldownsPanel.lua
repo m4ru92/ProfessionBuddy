@@ -8,6 +8,8 @@
 -- recipes in a sync (Comm.lua). Built like the Shuffle tab
 -- (UI/ShufflePanel.lua). You and your alts also get a row for a Salt Shaker
 -- in the bags or bank (2.2.7), its time read by Scanner:ReadSaltShaker.
+-- The Show filter picks which rows list, and Export to calendar copies the
+-- running ones as an .ics file (2.2.7).
 
 local addon = ProfBuddy
 local CDP = addon:NewModule("CooldownsPanel")
@@ -52,6 +54,10 @@ local WHO_ALLOWS = {
     ["Friends"]                 = { friend = true },
     ["Guild"]                   = { guild = true },
 }
+-- Show: every row, or only the ready ones, the running ones, or a Salt
+-- Shaker PB never read. Not saved: it starts on All each session.
+local SHOW_FILTERS = { "All", "Ready", "On cooldown", "Unknown" }
+local SHOW_DEFAULT = "All"
 -- Friends and guildmates: their times are as of their last sync
 local REMOTE = { friend = true, guild = true }
 
@@ -120,8 +126,18 @@ function CDP:Allows(g)
     return allow[g.rel] or (allow.fav and REMOTE[g.rel] and addon:IsFavorite(g.key)) or false
 end
 
+-- Does the Show filter list this row? Each choice but All is its own
+-- rows: an unknown Salt Shaker is neither ready nor on cooldown.
+function CDP:Shows(e)
+    local f = self.showFilter
+    if f == "Ready" then return not e.unknown and e.left <= 0 end
+    if f == "On cooldown" then return not e.unknown and e.left > 0 end
+    if f == "Unknown" then return e.unknown and true or false end
+    return true
+end
+
 -- The filter bar's Collapse all / Expand all: every character the list
--- shows now (the Who filter and Show ready), the rest left as they are.
+-- shows now (the Who and Show filters), the rest left as they are.
 -- Collapse while any of them is open.
 function CDP:AnyExpanded()
     for _, g in ipairs(self.visibleGroups or {}) do
@@ -138,7 +154,7 @@ end
 
 function CDP:Init()
     self.whoFilter = WHO_DEFAULT
-    self.showReady = true
+    self.showFilter = SHOW_DEFAULT
     self.sortKey = "cooldown"
     self.sortAsc = true
     if addon.UI and addon.UI.AddTab then
@@ -299,8 +315,8 @@ function CDP:Summary(g)
     return table.concat(parts, ", ")
 end
 
--- The groups the Who filter allows, sorted, each with the rows Show ready
--- lets through, flattened into the lines the list shows
+-- The groups the Who filter allows, sorted, each with the rows the Show
+-- filter lets through, flattened into the lines the list shows
 function CDP:Filter()
     local cmp = addon.ShufflePanel.CompareCells
     local key, asc = self.sortKey, self.sortAsc
@@ -309,7 +325,7 @@ function CDP:Filter()
         if self:Allows(g) then
             local shown = {}
             for _, e in ipairs(g.rows) do
-                if self.showReady or e.left > 0 then shown[#shown + 1] = e end
+                if self:Shows(e) then shown[#shown + 1] = e end
             end
             if #shown > 0 then
                 for _, e in ipairs(shown) do e._sortVal = self:SortValue(e, key) end
@@ -320,8 +336,8 @@ function CDP:Filter()
                     return a.label < b.label
                 end)
                 g.shown = shown
-                -- the soonest of the rows shown, so with Show ready unticked
-                -- a character's hidden ready rows don't put them first
+                -- the soonest of the rows shown, so a character's hidden
+                -- ready rows don't put them first
                 g.order = shown[1].left
                 for _, e in ipairs(shown) do if e.left < g.order then g.order = e.left end end
                 g.name = addon:ShortName(g.key)
@@ -574,25 +590,15 @@ function CDP:CreateContent(parent)
         self.whoDD = whoDD
     end
 
-    local readyCheck = CreateFrame("CheckButton", nil, filterBar, "UICheckButtonTemplate")
-    readyCheck:SetSize(20, 20)
-    readyCheck:SetPoint("LEFT", self.whoDD or filterBar, self.whoDD and "RIGHT" or "LEFT", 8, 0)
-    readyCheck:SetChecked(self.showReady)
-    readyCheck:SetScript("OnClick", function(cb)
-        self.showReady = cb:GetChecked() and true or false
-        self:Repaint()
-    end)
-    readyCheck:SetScript("OnEnter", function(cb)
-        GameTooltip:SetOwner(cb, "ANCHOR_TOP")
-        GameTooltip:SetText("Show ready")
-        GameTooltip:AddLine("List the cooldowns that are ready as well as the ones still running.", 1, 1, 1, true)
-        GameTooltip:Show()
-    end)
-    readyCheck:SetScript("OnLeave", function() GameTooltip:Hide() end)
-    local readyLabel = filterBar:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
-    readyLabel:SetPoint("LEFT", readyCheck, "RIGHT", 2, 0)
-    readyLabel:SetText("Show ready")
-    self.readyCheck = readyCheck
+    if CreateDropdown then
+        -- 130 px: room for "Show: On cooldown"
+        local showDD = CreateDropdown(filterBar, 130, SHOW_FILTERS, self.showFilter, function(val)
+            self.showFilter = val
+            self:Repaint()
+        end, "Show: ")
+        showDD:SetPoint("LEFT", self.whoDD or filterBar, self.whoDD and "RIGHT" or "LEFT", 8, 0)
+        self.showDD = showDD
+    end
 
     local allBtn = CreateFrame("Button", nil, filterBar, "UIPanelButtonTemplate")
     allBtn:SetSize(96, 20)
@@ -607,6 +613,23 @@ function CDP:CreateContent(parent)
     end)
     allBtn:SetScript("OnLeave", function() GameTooltip:Hide() end)
     self.allBtn = allBtn
+
+    -- Export to calendar: greyed with nothing running listed, and its
+    -- tooltip still says why (motion scripts while disabled)
+    local calBtn = CreateFrame("Button", nil, filterBar, "UIPanelButtonTemplate")
+    calBtn:SetSize(130, 20)
+    calBtn:SetPoint("RIGHT", allBtn, "LEFT", -8, 0)
+    calBtn:SetText("Export to calendar")
+    if calBtn.SetMotionScriptsWhileDisabled then calBtn:SetMotionScriptsWhileDisabled(true) end
+    calBtn:SetScript("OnClick", function() self:ExportCalendar() end)
+    calBtn:SetScript("OnEnter", function(b)
+        GameTooltip:SetOwner(b, "ANCHOR_TOP")
+        GameTooltip:SetText("Export to calendar")
+        GameTooltip:AddLine(self:CalendarBlock() or "Copy the cooldowns listed now as a calendar file (.ics): a 15 minute event when each one is ready. Ready and unknown ones are left out.", 1, 1, 1, true)
+        GameTooltip:Show()
+    end)
+    calBtn:SetScript("OnLeave", function() GameTooltip:Hide() end)
+    self.calBtn = calBtn
 
     -- Column headers: each one sorts (CDP:SetSort)
     local headerBar = CreateFrame("Frame", nil, parent)
@@ -720,7 +743,13 @@ function CDP:Repaint()
     for key, btn in pairs(self.headerBtns or {}) do
         btn.label:SetText(btn.colLabel .. addon.ShufflePanel.SortMark(key == self.sortKey, self.sortAsc))
     end
-    if self.readyCheck then self.readyCheck:SetChecked(self.showReady) end
+    if self.showDD and self.showDD.selectedValue ~= self.showFilter then self.showDD:SetValue(self.showFilter) end
+    if self.calBtn then
+        if self:CalendarBlock() then self.calBtn:Disable() else self.calBtn:Enable() end
+        if GameTooltip:IsOwned(self.calBtn) then
+            self.calBtn:GetScript("OnEnter")(self.calBtn)
+        end
+    end
     if self.allBtn then
         self.allBtn:SetText(self:AnyExpanded() and "Collapse all" or "Expand all")
         self.allBtn:SetEnabled(#(self.visibleGroups or {}) > 0)
@@ -734,17 +763,137 @@ function CDP:Repaint()
     if (self.scrollOffset or 0) > maxScroll then self.scrollOffset = maxScroll end
     self.scrollBar:SetValue(self.scrollOffset or 0)
     if #self.list == 0 then
-        local any = false
-        for _, g in ipairs(self.groups or {}) do
-            if self:Allows(g) then any = true; break end
-        end
-        self.empty:SetText(any and "Every cooldown here is ready. Tick Show ready to list them."
-            or "No one here knows a recipe with a cooldown.")
+        self.empty:SetText(self:EmptyText())
         self.empty:Show()
     else
         self.empty:Hide()
     end
     self:UpdateRows()
+end
+
+-- The empty list's line: no one with a cooldown, or what the Show filter
+-- hides and how to list it
+function CDP:EmptyText()
+    local any, ready, running, unknown = false, 0, 0, 0
+    for _, g in ipairs(self.groups or {}) do
+        if self:Allows(g) then
+            any = true
+            for _, e in ipairs(g.rows) do
+                if e.unknown then unknown = unknown + 1
+                elseif e.left <= 0 then ready = ready + 1
+                else running = running + 1 end
+            end
+        end
+    end
+    if not any then return "No one here knows a recipe with a cooldown." end
+    local f = self.showFilter
+    if f == "Ready" then return "Nothing here is ready yet. Pick On cooldown or All under Show to list them." end
+    if f == "Unknown" then return "Nothing here is unknown. Pick All under Show to list the rest." end
+    if ready > 0 then return "Every cooldown here is ready. Pick Ready or All under Show to list them." end
+    return "Nothing here is on cooldown. Pick Unknown or All under Show to list them."
+end
+
+----------------------------------------------------------------------
+-- Export to calendar (2.2.7): the rows listed now, collapsed characters
+-- included, that have a time left, as .ics text in the copy box
+-- (addon:ShowCopyBox). Each is a 15 minute event when it is ready, its UID
+-- fixed by the character, the cooldown and the ready time, so the same
+-- export imported twice is the same events.
+----------------------------------------------------------------------
+local EVENT_SECONDS = 15 * 60
+
+-- Why the button is greyed, or nil when it works
+function CDP:CalendarBlock()
+    if self.showFilter == "Ready" then
+        return "Ready cooldowns have no time left to put in a calendar. Pick All or On cooldown under Show."
+    end
+    if self.showFilter == "Unknown" then
+        return "An unknown cooldown has no time to put in a calendar. Pick All or On cooldown under Show."
+    end
+    if #self:CalendarRows() == 0 then
+        return "Nothing listed now is on cooldown, so there is nothing to put in a calendar."
+    end
+    return nil
+end
+
+function CDP:CalendarRows()
+    local out = {}
+    for _, g in ipairs(self.visibleGroups or {}) do
+        for _, e in ipairs(g.shown or {}) do
+            if not e.unknown and e.left > 0 then out[#out + 1] = e end
+        end
+    end
+    return out
+end
+
+-- iCalendar text: \ ; , and line breaks escaped
+local function IcsText(s)
+    return (tostring(s):gsub("\\", "\\\\"):gsub(";", "\\;"):gsub(",", "\\,"):gsub("\n", "\\n"))
+end
+
+-- A line past 75 bytes folds onto lines that start with a space, never
+-- inside a multi-byte letter
+local function IcsFold(line)
+    if #line <= 75 then return line end
+    local parts, start, limit = {}, 1, 75
+    while #line - start + 1 > limit do
+        local cut = start + limit
+        -- back off a UTF-8 continuation byte (128-191)
+        while cut > start + 1 do
+            local b = line:byte(cut)
+            if b < 128 or b > 191 then break end
+            cut = cut - 1
+        end
+        parts[#parts + 1] = line:sub(start, cut - 1)
+        start, limit = cut, 74
+    end
+    parts[#parts + 1] = line:sub(start)
+    return table.concat(parts, "\n ")
+end
+
+CDP.IcsFold = IcsFold   -- for the harness
+
+local function IcsTime(t)
+    return date("!%Y%m%dT%H%M%SZ", t)
+end
+
+-- The UID's own part: letters, digits and dashes
+local function UidPart(s)
+    return (tostring(s):gsub("[^%w%-]", ""))
+end
+
+function CDP:CalendarText()
+    local now = time()
+    local lines = {
+        "BEGIN:VCALENDAR",
+        "VERSION:2.0",
+        "PRODID:-//ProfessionBuddy//Cooldowns " .. (addon.version or "") .. "//EN",
+        "CALSCALE:GREGORIAN",
+    }
+    for _, e in ipairs(self:CalendarRows()) do
+        local who = addon:ShortName(e.key)
+        local what = e.timer and ("t" .. e.timer) or (e.prof .. e.open)
+        local desc = e.prof
+        if e.timer then desc = desc .. ". One shared timer for: " .. table.concat(e.recipes, ", ") end
+        lines[#lines + 1] = "BEGIN:VEVENT"
+        lines[#lines + 1] = "UID:" .. UidPart(addon:NormKey(e.key) or e.key) .. "-" .. UidPart(what) .. "-"
+            .. math.floor(e.readyAt) .. "@professionbuddy"
+        lines[#lines + 1] = "DTSTAMP:" .. IcsTime(now)
+        lines[#lines + 1] = "DTSTART:" .. IcsTime(e.readyAt)
+        lines[#lines + 1] = "DTEND:" .. IcsTime(e.readyAt + EVENT_SECONDS)
+        lines[#lines + 1] = IcsFold("SUMMARY:" .. IcsText(e.label .. " ready (" .. who .. ")"))
+        lines[#lines + 1] = IcsFold("DESCRIPTION:" .. IcsText(desc))
+        lines[#lines + 1] = "END:VEVENT"
+    end
+    lines[#lines + 1] = "END:VCALENDAR"
+    return table.concat(lines, "\n") .. "\n"
+end
+
+function CDP:ExportCalendar()
+    if self:CalendarBlock() then return end
+    addon:ShowCopyBox("ProfessionBuddy Cooldowns Calendar",
+        "Press |cffffd100Ctrl+C|r to copy, paste it into a new text file saved as |cffffd100cooldowns.ics|r, then open that file with your calendar. Each cooldown is a 15 minute event when it is ready.",
+        self:CalendarText())
 end
 
 function CDP:UpdateRows()

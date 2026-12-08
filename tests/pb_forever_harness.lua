@@ -10413,7 +10413,7 @@ print("  PASS F132 2.2.5 recipe indent: in Category and Rarity sort a recipe's i
     EXPECT(CDP.whoFilter == "You, alts and favorites" and CDP.whoDD.selectedValue == "You, alts and favorites",
            "the Who default: " .. tostring(CDP.whoFilter))
     -- the tab as it opens for a player (F93's combat clicks untick the box)
-    CDP.whoFilter, CDP.showReady, CDP.sortKey, CDP.sortAsc = "Everyone", true, "cooldown", true
+    CDP.whoFilter, CDP.showFilter, CDP.sortKey, CDP.sortAsc = "Everyone", "All", "cooldown", true
     CDP:Refresh()
 
     local function lines()
@@ -10456,20 +10456,24 @@ print("  PASS F132 2.2.5 recipe indent: in Category and Rarity sort a recipe's i
            "a row click opened " .. tostring(opened and opened[3]))
     TSF.OpenRecipeFor = keepOpen
 
-    -- Show ready off: the ready row goes; a group with only ready rows goes
-    rawset(CDP.readyCheck, "GetChecked", function() return false end)
-    CDP.readyCheck:GetScript("OnClick")(CDP.readyCheck)
-    EXPECT(lines() == "G:" .. mine .. ", R:Transmutes (2)=7200, G:Altcd, R:Mooncloth=" .. (2 * 86400 + 3 * 3600), "Show ready off: " .. lines())
+    -- Show: On cooldown: the ready row goes; a group with only ready rows goes
+    -- (2.2.7: the dropdown that replaced the Show ready box)
+    local function pickShow(v)
+        for _, b in ipairs(CDP.showDD.optionBtns) do
+            if b.value == v then b:GetScript("OnClick")(b); return end
+        end
+        error("no Show option " .. v)
+    end
+    pickShow("On cooldown")
+    EXPECT(lines() == "G:" .. mine .. ", R:Transmutes (2)=7200, G:Altcd, R:Mooncloth=" .. (2 * 86400 + 3 * 3600), "Show On cooldown: " .. lines())
     -- unticked, the alt's 10 minutes is sooner than your 2 hours, but you
     -- stay first (2.2.6 B2)
     local moon = chars["Altcd-Realm"].professions.Tailoring.recipes["Mooncloth"]
     local keepMoon = moon.cooldownReadyAt
     moon.cooldownReadyAt = now + 600; CDP:Refresh()
-    EXPECT(lines() == "G:" .. mine .. ", R:Transmutes (2)=7200, G:Altcd, R:Mooncloth=600", "Show ready off, you first: " .. lines())
+    EXPECT(lines() == "G:" .. mine .. ", R:Transmutes (2)=7200, G:Altcd, R:Mooncloth=600", "Show On cooldown, you first: " .. lines())
     moon.cooldownReadyAt = keepMoon; CDP:Refresh()
-    rawset(CDP.readyCheck, "GetChecked", function() return true end)
-    CDP.readyCheck:GetScript("OnClick")(CDP.readyCheck)
-    rawset(CDP.readyCheck, "GetChecked", nil)
+    pickShow("All")
 
     -- Who: by name, both ways, you first either way (2.2.6 B2: a second
     -- alt to sort against); then back to the soonest
@@ -10570,7 +10574,7 @@ print("  PASS F133 2.2.6 Cooldowns tab A: the 6th tab, its bottom tab, /pb coold
     Comm.GuildOnline = function(_, k) if PB:SameKey(k, GUILD) then return false end return false end
 
     SlashCmdList.PROFBUDDY("cooldowns"); FLUSH()
-    CDP.whoFilter, CDP.showReady, CDP.sortKey, CDP.sortAsc = "Everyone", true, "cooldown", true
+    CDP.whoFilter, CDP.showFilter, CDP.sortKey, CDP.sortAsc = "Everyone", "All", "cooldown", true
     CDP:Refresh()
     local function lines()
         local out = {}
@@ -10846,7 +10850,7 @@ print("  PASS F134 2.2.6 Cooldowns tab B: friends' and guildmates' cooldowns, a 
     EXPECT(REGISTERED["BAG_UPDATE_COOLDOWN"], "BAG_UPDATE_COOLDOWN is not registered")
 
     SlashCmdList.PROFBUDDY("cooldowns"); FLUSH()
-    CDP.whoFilter, CDP.showReady, CDP.sortKey, CDP.sortAsc = "Everyone", true, "cooldown", true
+    CDP.whoFilter, CDP.showFilter, CDP.sortKey, CDP.sortAsc = "Everyone", "All", "cooldown", true
     CDP:Refresh()
     local function lines()
         local out = {}
@@ -10966,13 +10970,13 @@ print("  PASS F134 2.2.6 Cooldowns tab B: friends' and guildmates' cooldowns, a 
            "the alt's unknown tooltip: " .. t)
     t = tipOf(r[1])
     EXPECT(t:find("Salt Shaker | |cff808080Unknown|r", 1, true), "the alt's heading tooltip: " .. t)
-    -- Show ready unticked: an unknown Shaker stays
-    rawset(CDP.readyCheck, "GetChecked", function() return false end)
-    CDP.readyCheck:GetScript("OnClick")(CDP.readyCheck)
-    EXPECT(lines() == "G:Shalt, R:Transmutes (1)=3600, R:Salt Shaker=?", "Show ready off: " .. lines())
-    rawset(CDP.readyCheck, "GetChecked", function() return true end)
-    CDP.readyCheck:GetScript("OnClick")(CDP.readyCheck)
-    rawset(CDP.readyCheck, "GetChecked", nil)
+    -- Show: Unknown lists only the unknown Shaker, On cooldown leaves it out
+    -- (2.2.7: before the dropdown, unticking Show ready kept it)
+    CDP.showFilter = "Unknown"; CDP:Repaint()
+    EXPECT(lines() == "G:Shalt, R:Salt Shaker=?", "Show Unknown: " .. lines())
+    CDP.showFilter = "On cooldown"; CDP:Repaint()
+    EXPECT(lines() == "G:Shalt, R:Transmutes (1)=3600", "Show On cooldown: " .. lines())
+    CDP.showFilter = "All"; CDP:Repaint()
 
     -- a friend's record with a Shaker and a time: no row (not sent, and
     -- not theirs to show)
@@ -10993,4 +10997,214 @@ print("  PASS F134 2.2.6 Cooldowns tab B: friends' and guildmates' cooldowns, a 
 end)()
 print("  PASS F135 2.2.7 Salt Shaker: read with C_Container.GetItemCooldown while in your bags, on BAG_UPDATE_COOLDOWN and the bag scan; 70 hours left as 2d 22h, a second off no change, a start past the clock wrapped back, the global cooldown and a secret value not read as its own; its use starts 71 hours and another cast does not; in the bank the time saved stands; Unknown when never read, gray, sorted last, outside the heading's count, with how to read it; your alts' Shakers in their group, a friend's never; no click")
 
-print("ALL FOREVER TESTS PASS (135)")
+-- F136 (2.2.7 D): the Cooldowns tab's Show menu (All, Ready, On cooldown,
+-- Unknown; each but All its own rows), the empty line for each, Export to
+-- calendar (the running rows listed, collapsed ones included, as .ics;
+-- greyed with Ready or Unknown or nothing running, its tooltip saying
+-- why), and F: 300, Forever's top skill, where a profession's max is
+-- missing (Character tab tooltip, the profession window's skill bar, a
+-- friend's HELLO and our own).
+;(function()
+    local PB = ProfBuddy
+    local CDP, UI, TSF, CP, Comm = PB.CooldownsPanel, PB.UI, PB.TradeSkillFrame, PB.CharacterPanel, PB.Comm
+    local me = PB:PlayerKey()
+    local realm = me:match("%-(.*)$")
+    local ALT = "Calt-" .. realm
+    local chars = PB.db.characters
+    local keepChars = {}
+    for k, v in pairs(chars) do keepChars[k] = v end
+    local keepContacts, keepTime = PB.db.contacts, time
+    local keepProfs, keepInv, keepShaker = chars[me].professions, chars[me].inventory, chars[me].saltShakerReadyAt
+    local now = 1700000000
+    time = function() return now end
+    -- you: two transmutes on the shared timer running, Iron to Gold ready,
+    -- a Salt Shaker never read; an alt with Mooncloth running
+    chars[me].professions = {
+        Alchemy = { recipes = {
+            ["Transmute: Arcanite"] = { spellID = 17187, cooldownReadyAt = now + 3600 },
+            ["Transmute: Air to Fire"] = { spellID = 17559, cooldownReadyAt = now + 3600 },
+            ["Transmute: Iron to Gold"] = { spellID = 11479 } } },
+        Leatherworking = { recipes = { ["Light Armor Kit"] = { spellID = 2152 } } } }
+    chars[me].inventory = { bags = { [15846] = 1 }, bank = {}, bankScanned = true }
+    chars[me].saltShakerReadyAt = nil
+    chars[ALT] = { class = "MAGE", professions = { Tailoring = { recipes = {
+        ["Mooncloth"] = { spellID = 18560, cooldownReadyAt = now + 2 * 86400 } } } } }
+    PB.db.contacts = {}
+    PB.db.cooldownsCollapsed = nil
+
+    SlashCmdList.PROFBUDDY("cooldowns"); FLUSH()
+    -- the menu: four choices, All to start (a new session's default)
+    local opts = {}
+    for _, b in ipairs(CDP.showDD.optionBtns) do if b:IsShown() then opts[#opts + 1] = b.value end end
+    EXPECT(table.concat(opts, ",") == "All,Ready,On cooldown,Unknown", "the Show choices: " .. table.concat(opts, ","))
+    EXPECT(CDP.showDD.btnText:GetText() == "Show: All", "the Show label: " .. tostring(CDP.showDD.btnText:GetText()))
+    CDP.whoFilter, CDP.sortKey, CDP.sortAsc = "Everyone", "cooldown", true
+    CDP:Refresh()
+    local mine = PB:ShortName(me)
+    local function lines()
+        local out = {}
+        for _, l in ipairs(CDP.list) do
+            out[#out + 1] = l.group and ("G:" .. PB:ShortName(l.group.key))
+                or ("R:" .. l.entry.label .. "=" .. (l.entry.unknown and "?" or l.entry.left))
+        end
+        return table.concat(out, ", ")
+    end
+    local function pickShow(v)
+        for _, b in ipairs(CDP.showDD.optionBtns) do
+            if b.value == v then b:GetScript("OnClick")(b); return end
+        end
+        error("no Show option " .. v)
+    end
+    local tip = {}
+    local function tipOf(f)
+        for i = #tip, 1, -1 do tip[i] = nil end
+        rawset(GameTooltip, "_lines", tip)
+        f:GetScript("OnEnter")(f)
+        rawset(GameTooltip, "_lines", nil)
+        return table.concat(tip, "\n")
+    end
+    local cal = CDP.calBtn
+    local all = "G:" .. mine .. ", R:Transmute: Iron to Gold=0, R:Transmutes (2)=3600, R:Salt Shaker=?, G:Calt, R:Mooncloth=" .. 2 * 86400
+    pickShow("All")
+    EXPECT(lines() == all, "Show All: " .. lines())
+    EXPECT(cal:IsEnabled() and cal:GetText() == "Export to calendar", "the calendar button with All")
+    EXPECT(tipOf(cal):find("a 15 minute event when each one is ready", 1, true), "the calendar tooltip: " .. tipOf(cal))
+    pickShow("Ready")
+    EXPECT(CDP.showFilter == "Ready" and CDP.showDD.btnText:GetText() == "Show: Ready", "picking Ready")
+    EXPECT(lines() == "G:" .. mine .. ", R:Transmute: Iron to Gold=0", "Show Ready: " .. lines())
+    EXPECT(not cal:IsEnabled() and tipOf(cal):find("Ready cooldowns have no time left to put in a calendar. Pick All or On cooldown under Show.", 1, true),
+           "the calendar button with Ready: " .. tipOf(cal))
+    pickShow("On cooldown")
+    EXPECT(lines() == "G:" .. mine .. ", R:Transmutes (2)=3600, G:Calt, R:Mooncloth=" .. 2 * 86400, "Show On cooldown: " .. lines())
+    EXPECT(cal:IsEnabled(), "the calendar button with On cooldown")
+    pickShow("Unknown")
+    EXPECT(lines() == "G:" .. mine .. ", R:Salt Shaker=?", "Show Unknown: " .. lines())
+    EXPECT(not cal:IsEnabled() and tipOf(cal):find("An unknown cooldown has no time to put in a calendar. Pick All or On cooldown under Show.", 1, true),
+           "the calendar button with Unknown: " .. tipOf(cal))
+    -- a click on the greyed button opens nothing
+    local keepBox, box = PB.ShowCopyBox, nil
+    PB.ShowCopyBox = function(_, title, instr, text) box = { title = title, instr = instr, text = text } end
+    cal:GetScript("OnClick")(cal)
+    EXPECT(box == nil, "the greyed button opened the copy box")
+    -- a tooltip up on the button follows the Show choice
+    rawset(GameTooltip, "_lines", tip)
+    for i = #tip, 1, -1 do tip[i] = nil end
+    cal:GetScript("OnEnter")(cal)
+    local keepOwned = GameTooltip.IsOwned
+    GameTooltip.IsOwned = function(_, f) return f == cal end
+    for i = #tip, 1, -1 do tip[i] = nil end
+    pickShow("Ready")
+    GameTooltip.IsOwned = keepOwned
+    rawset(GameTooltip, "_lines", nil)
+    EXPECT(table.concat(tip, "\n"):find("Ready cooldowns have no time left", 1, true), "the open tooltip after picking Ready: " .. table.concat(tip, "\n"))
+
+    -- the empty line for each choice
+    local keepIron = chars[me].professions.Alchemy.recipes["Transmute: Iron to Gold"]
+    chars[me].professions.Alchemy.recipes["Transmute: Iron to Gold"] = nil
+    CDP:Refresh()
+    EXPECT(#CDP.list == 0 and CDP.empty:IsShown() and CDP.empty:GetText() == "Nothing here is ready yet. Pick On cooldown or All under Show to list them.",
+           "Ready, none ready: " .. tostring(CDP.empty:GetText()))
+    chars[me].professions.Alchemy.recipes["Transmute: Iron to Gold"] = keepIron
+    chars[me].saltShakerReadyAt = now + 600
+    pickShow("Unknown"); CDP:Refresh()
+    EXPECT(CDP.empty:IsShown() and CDP.empty:GetText() == "Nothing here is unknown. Pick All under Show to list the rest.",
+           "Unknown, none unknown: " .. tostring(CDP.empty:GetText()))
+    chars[me].saltShakerReadyAt = nil
+    now = now + 3 * 86400
+    pickShow("On cooldown"); CDP:Refresh()
+    EXPECT(CDP.empty:IsShown() and CDP.empty:GetText() == "Every cooldown here is ready. Pick Ready or All under Show to list them.",
+           "On cooldown, all ready: " .. tostring(CDP.empty:GetText()))
+    EXPECT(not cal:IsEnabled() and tipOf(cal):find("Nothing listed now is on cooldown, so there is nothing to put in a calendar.", 1, true),
+           "the calendar button with nothing running: " .. tipOf(cal))
+    CDP.whoFilter = "You and alts"
+    chars[me].professions.Alchemy, chars[ALT] = nil, nil
+    CDP:Refresh()
+    EXPECT(CDP.empty:GetText() == "Nothing here is on cooldown. Pick Unknown or All under Show to list them.",
+           "On cooldown, only an unknown Shaker: " .. tostring(CDP.empty:GetText()))
+    now = now - 3 * 86400
+    chars[me].professions = {
+        Alchemy = { recipes = {
+            ["Transmute: Arcanite"] = { spellID = 17187, cooldownReadyAt = now + 3600 },
+            ["Transmute: Air to Fire"] = { spellID = 17559, cooldownReadyAt = now + 3600 },
+            ["Transmute: Iron to Gold"] = { spellID = 11479 } } },
+        Leatherworking = { recipes = { ["Light Armor Kit"] = { spellID = 2152 } } } }
+    chars[ALT] = { class = "MAGE", professions = { Tailoring = { recipes = {
+        ["Mooncloth"] = { spellID = 18560, cooldownReadyAt = now + 2 * 86400 } } } } }
+    CDP.whoFilter = "Everyone"
+
+    -- the export: All, the alt collapsed; the two running rows, not the
+    -- ready one or the unknown Shaker
+    pickShow("All")
+    CDP:SetCollapsed(ALT, true); CDP:Refresh()
+    EXPECT(lines() == "G:" .. mine .. ", R:Transmute: Iron to Gold=0, R:Transmutes (2)=3600, R:Salt Shaker=?, G:Calt", "collapsed: " .. lines())
+    cal:GetScript("OnClick")(cal)
+    PB.ShowCopyBox = keepBox
+    EXPECT(box and box.title == "ProfessionBuddy Cooldowns Calendar" and box.instr:find("cooldowns.ics", 1, true), "the copy box: " .. tostring(box and box.title))
+    local ics = box.text
+    for line in ics:gmatch("[^\n]+") do
+        EXPECT(#line <= 75, "a calendar line past 75 bytes: " .. line)
+    end
+    local flat = ics:gsub("\n ", "")
+    local _, nEvents = flat:gsub("BEGIN:VEVENT", "")
+    EXPECT(flat:sub(1, 15) == "BEGIN:VCALENDAR" and flat:find("VERSION:2.0\n", 1, true) and flat:find("\nEND:VCALENDAR\n$")
+           and nEvents == 2, "the calendar: " .. flat)
+    local function utc(t) return date("!%Y%m%dT%H%M%SZ", t) end
+    EXPECT(flat:find("SUMMARY:Transmutes (2) ready (" .. mine .. ")\n", 1, true)
+           and flat:find("DTSTART:" .. utc(now + 3600) .. "\nDTEND:" .. utc(now + 3600 + 900) .. "\n", 1, true)
+           and flat:find("DESCRIPTION:Alchemy. One shared timer for: Transmute: Air to Fire\\, Transmute: Arcanite\n", 1, true),
+           "the transmutes event: " .. flat)
+    EXPECT(flat:find("SUMMARY:Mooncloth ready (Calt)\n", 1, true) and flat:find("DTSTART:" .. utc(now + 2 * 86400) .. "\n", 1, true)
+           and flat:find("DESCRIPTION:Tailoring\n", 1, true), "the collapsed alt's event: " .. flat)
+    EXPECT(not flat:find("Iron to Gold ready", 1, true) and not flat:find("Salt Shaker", 1, true), "a ready or unknown row exported: " .. flat)
+    -- the same rows later: the same UIDs; a new ready time: a new UID
+    local function uids(t)
+        local u = {}
+        for id in t:gmatch("UID:([^\n]+)") do u[#u + 1] = id end
+        table.sort(u)
+        return table.concat(u, " ")
+    end
+    local first = uids(flat)
+    now = now + 60
+    CDP:Refresh()
+    EXPECT(uids((CDP:CalendarText():gsub("\n ", ""))) == first and first:find("@professionbuddy", 1, true), "the UIDs a minute later: " .. first)
+    chars[ALT].professions.Tailoring.recipes["Mooncloth"].cooldownReadyAt = now + 4 * 86400
+    CDP:Refresh()
+    EXPECT(uids((CDP:CalendarText():gsub("\n ", ""))) ~= first, "a new ready time kept its UID")
+    -- folding never splits a two-byte letter
+    local long = "SUMMARY:" .. string.rep("\195\169", 80)
+    local folded = CDP.IcsFold(long)
+    EXPECT(folded:gsub("\n ", "") == long, "the fold lost text")
+    for part in (folded .. "\n"):gmatch("([^\n]*)\n") do
+        local b = part:gsub("^ ", ""):byte(1)
+        EXPECT(#part <= 75 and not (b and b >= 128 and b <= 191), "a folded line split a letter: " .. #part)
+    end
+
+    -- F: 300 where the max is missing
+    EXPECT(PB:SkillCap() == 300, "Forever's skill cap: " .. tostring(PB:SkillCap()))
+    rawset(GameTooltip, "_lines", tip)
+    for i = #tip, 1, -1 do tip[i] = nil end
+    CP:ShowProfessionTooltip(UIParent, me, "Leatherworking", { skillLevel = 12, recipes = {} })
+    rawset(GameTooltip, "_lines", nil)
+    EXPECT(table.concat(tip, "\n"):find("Skill: 12 / 300", 1, true), "the Character tab tooltip: " .. table.concat(tip, "\n"))
+    UI:Hide(); FLUSH()
+    chars[me].professions = { Leatherworking = { skillLevel = 12, recipes = {} } }
+    TSF:OpenWithCharacter(me, "Leatherworking"); FLUSH()
+    EXPECT(TSF.skillBarText:GetText():find("Leatherworking 12/300$"), "the skill bar: " .. tostring(TSF.skillBarText:GetText()))
+    TSF:Hide(); FLUSH()
+    local hello = Comm:BuildHelloPayload()
+    EXPECT(hello.professions.Leatherworking and hello.professions.Leatherworking.maxSkill == 300,
+           "our HELLO's max: " .. tostring(hello.professions.Leatherworking and hello.professions.Leatherworking.maxSkill))
+    local HELLO = "Hellocap-" .. realm
+    Comm:StoreLightweight(HELLO, { class = "MAGE", level = 20, professions = { Tailoring = { skillLevel = 40 } } })
+    EXPECT(chars[HELLO] and chars[HELLO].professions.Tailoring.maxSkill == 300,
+           "a friend's HELLO with no max: " .. tostring(chars[HELLO] and chars[HELLO].professions.Tailoring.maxSkill))
+
+    time = keepTime
+    for k in pairs(chars) do if keepChars[k] == nil then chars[k] = nil end end
+    chars[me].professions, chars[me].inventory, chars[me].saltShakerReadyAt = keepProfs, keepInv, keepShaker
+    PB.db.contacts, PB.db.cooldownsCollapsed = keepContacts, nil
+    CDP.showFilter, CDP.whoFilter = "All", "Everyone"
+end)()
+print("  PASS F136 2.2.7 D: the Show menu (All, Ready, On cooldown, Unknown, All to start, each but All its own rows) and its empty lines; Export to calendar: the running rows listed, a collapsed alt's included, ready and unknown ones out, 15 minute events in UTC, escaped and folded at 75 bytes without splitting a letter, the same UIDs a minute later and a new one for a new time; greyed with Ready, Unknown or nothing running, its tooltip saying why and following the choice, a greyed click opening nothing; F: 300 where a max is missing on the Character tab tooltip, the skill bar, our HELLO and a friend's")
+
+print("ALL FOREVER TESTS PASS (136)")

@@ -25,11 +25,11 @@ ADDON = "ProfessionBuddy"
 HARNESSES = [
     ("pb_harness.lua", "ALL 103 HARNESS TESTS PASS"),
     ("pb_ghost_harness.lua", "ALL GHOST HARNESS TESTS PASS"),
-    ("pb_forever_harness.lua", "ALL FOREVER TESTS PASS (135)"),
+    ("pb_forever_harness.lua", "ALL FOREVER TESTS PASS (136)"),
     ("pb_forever_replaceoff_harness.lua", "ALL FOREVER REPLACE-OFF TESTS PASS (11)"),
     ("pb_otherclient_harness.lua", "ALL OTHER-CLIENT TESTS PASS (2)"),
-    ("pb_tbc_ui_harness.lua", "ALL TBC WINDOW TESTS PASS (modern, 46)"),
-    ("pb_tbc_ui_classic.lua", "ALL TBC WINDOW TESTS PASS (classic, 46)"),
+    ("pb_tbc_ui_harness.lua", "ALL TBC WINDOW TESTS PASS (modern, 47)"),
+    ("pb_tbc_ui_classic.lua", "ALL TBC WINDOW TESTS PASS (classic, 47)"),
     ("pb_forever_pair.lua", "FOREVER PAIR TEST PASS"),   # driven by forever_pair.py
 ]
 

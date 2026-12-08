@@ -21,6 +21,8 @@
 local addon  = ProfBuddy
 local Source = addon.Source
 Source.flavor = "forever"
+-- Professions stop at 300 here (Artisan), not TBC's 375
+Source.SKILL_CAP = 300
 
 -- Moved off the global table on this client; see TradeSkillFrame.lua.
 local GetItemInfo = GetItemInfo or (C_Item and C_Item.GetItemInfo)

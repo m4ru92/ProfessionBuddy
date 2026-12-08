@@ -1645,7 +1645,7 @@ function Comm:BuildHelloPayload()
     for profName, profData in pairs(sharedProfessions(charData)) do
         profSummary[profName] = {
             skillLevel = profData.skillLevel or 0,
-            maxSkill = profData.maxSkill or 375,
+            maxSkill = profData.maxSkill or addon:SkillCap(),
         }
     end
 
@@ -1819,12 +1819,12 @@ function Comm:StoreLightweight(sender, data)
                 if not char.professions[profName] then
                     char.professions[profName] = {
                         skillLevel = sanInt(summary.skillLevel, 0, 500, 0),
-                        maxSkill = sanInt(summary.maxSkill, 1, 500, 375),
+                        maxSkill = sanInt(summary.maxSkill, 1, 500, addon:SkillCap()),
                         recipes = {},
                     }
                 else
                     char.professions[profName].skillLevel = sanInt(summary.skillLevel, 0, 500, char.professions[profName].skillLevel or 0)
-                    char.professions[profName].maxSkill = sanInt(summary.maxSkill, 1, 500, char.professions[profName].maxSkill or 375)
+                    char.professions[profName].maxSkill = sanInt(summary.maxSkill, 1, 500, char.professions[profName].maxSkill or addon:SkillCap())
                 end
             end
         end
@@ -2120,7 +2120,7 @@ function Comm:BuildFullPayload(opts)
         end
         professions[profName] = {
             skillLevel = profData.skillLevel or 0,
-            maxSkill = profData.maxSkill or 375,
+            maxSkill = profData.maxSkill or addon:SkillCap(),
             recipeNames = recipeNames,
             recipeSpells = recipeSpells,
             recipeCooldowns = recipeCooldowns,
@@ -2257,7 +2257,7 @@ function Comm:HandleSyncData(sender, data, distribution)
                 end
                 charRecord.professions[profName] = {
                     skillLevel = sanInt(profPayload.skillLevel, 0, 500, 0),
-                    maxSkill = sanInt(profPayload.maxSkill, 1, 500, 375),
+                    maxSkill = sanInt(profPayload.maxSkill, 1, 500, addon:SkillCap()),
                     recipes = recipes,
                 }
             end

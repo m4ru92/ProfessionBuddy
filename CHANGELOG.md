@@ -4,13 +4,19 @@ Every ProfessionBuddy release, newest first. Each entry lists what is new, what 
 
 ## 2.2.7 - 2026-12-07
 
-The Cooldowns tab shows when your Salt Shaker is ready.
+The Cooldowns tab shows when your Salt Shaker is ready, has a Show menu, and exports your cooldowns to a calendar.
 
 <!-- more -->
 
 **Changes**
 
 - The Cooldowns tab has a Salt Shaker row for you and each of your alts with one in their bags or bank, under Leatherworking. ProfessionBuddy reads its cooldown while it is in your bags and starts its 71 hours when you use it. On an alt, the time is from that alt's last login. Until ProfessionBuddy has read it, the row shows Unknown in gray and goes last; hover it to see how to read it. Clicking the row does nothing, as the Salt Shaker is not a recipe. Friends' and guildmates' Salt Shakers come in a later version.
+- The Cooldowns tab's Show ready box is now a Show menu: All, Ready, On cooldown or Unknown. All lists everything, as the ticked box did. Ready, On cooldown and Unknown each list only those rows; Unknown is a Salt Shaker ProfessionBuddy has not read yet. Show starts on All each time you log in or reload.
+- Export to calendar, on the Cooldowns tab, gives you the cooldowns listed now as calendar text. Copy it into a new text file named cooldowns.ics and open that file with your calendar. Each cooldown still running is a 15 minute event at the time it is ready, characters you collapsed included; ready and unknown ones are left out. The button is gray while Show is on Ready or Unknown, or when nothing listed is on cooldown, and hovering it says why.
+
+**Fixes**
+
+- WoW: Forever: where ProfessionBuddy had no top skill for a profession, it used 375, TBC's top. It uses 300, Forever's top.
 
 ## 2.2.6 - 2026-12-07
 

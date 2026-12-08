@@ -28,6 +28,14 @@ addon.CLASS_PROFS = {
     ["Poisons"] = "ROGUE",
 }
 
+-- The highest skill a profession reaches on this client: 375 on TBC
+-- Anniversary, 300 on WoW: Forever (Source.SKILL_CAP). The fallback for a
+-- profession whose max is missing.
+function addon:SkillCap()
+    local S = self.Source
+    return S and S.SKILL_CAP or 375
+end
+
 -- WoW: Forever's Comprehension is a spellbook skill with no profession
 -- window, so PB no longer lists it. 2.0.0 saved it for mages: drop it from
 -- every saved character.

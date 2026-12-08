@@ -2178,7 +2178,7 @@ do
     EXPECT(TSF.navTabs[6]:GetText() == "Cooldowns", "the profession window's 6th tab is " .. tostring(TSF.navTabs[6]:GetText()))
     SlashCmdList.PROFBUDDY("cooldowns"); FLUSH()
     EXPECT(UI.frame:IsShown() and UI.frame.tabs[UI.activeTab].name == "cooldowns", "/pb cooldowns did not open the tab")
-    CDP.whoFilter, CDP.showReady, CDP.sortKey, CDP.sortAsc = "Everyone", true, "cooldown", true
+    CDP.whoFilter, CDP.showFilter, CDP.sortKey, CDP.sortAsc = "Everyone", "All", "cooldown", true
     CDP:Refresh()
     local out = {}
     for _, l in ipairs(CDP.list) do
@@ -2237,7 +2237,7 @@ do
     Comm.IsGuildMember = function(_, k) return PB:SameKey(k, GUILD) end
     Comm.GuildOnline = function(_, k) return true end
     SlashCmdList.PROFBUDDY("cooldowns"); FLUSH()
-    CDP.whoFilter, CDP.showReady, CDP.sortKey, CDP.sortAsc = "Everyone", true, "cooldown", true
+    CDP.whoFilter, CDP.showFilter, CDP.sortKey, CDP.sortAsc = "Everyone", "All", "cooldown", true
     CDP:Refresh()
     -- 2.2.6 B2: friends and guildmates start collapsed; Expand all opens them
     EXPECT(CDP.allBtn and CDP.allBtn:GetText() == "Expand all", "the button: " .. tostring(CDP.allBtn and CDP.allBtn:GetText()))
@@ -2297,7 +2297,7 @@ print("  PASS " .. TAG .. "45 2.2.6 Cooldowns tab B on TBC Anniversary: a friend
     FIRE("BAG_UPDATE_COOLDOWN")
     EXPECT(char.saltShakerReadyAt == now + 70 * 3600, "the read: " .. tostring(char.saltShakerReadyAt))
     SlashCmdList.PROFBUDDY("cooldowns"); FLUSH()
-    CDP.whoFilter, CDP.showReady, CDP.sortKey, CDP.sortAsc = "Everyone", true, "cooldown", true
+    CDP.whoFilter, CDP.showFilter, CDP.sortKey, CDP.sortAsc = "Everyone", "All", "cooldown", true
     CDP:Refresh()
     local row
     for _, r in ipairs(CDP.rows) do
@@ -2323,4 +2323,73 @@ print("  PASS " .. TAG .. "45 2.2.6 Cooldowns tab B on TBC Anniversary: a friend
 end)()
 print("  PASS " .. TAG .. "46 2.2.7 Salt Shaker on TBC Anniversary: read with C_Container.GetItemCooldown on BAG_UPDATE_COOLDOWN, 70 hours left as 2d 22h under Leatherworking, its use starting 71 hours, no click")
 
-print("ALL TBC WINDOW TESTS PASS (" .. LOOK .. ", 46)")
+-- U47/C47 2.2.7 D on TBC Anniversary, in both looks: the Show menu, Export
+-- to calendar greyed with Ready and working with All, and F: 375, TBC's top
+-- skill, where a profession's max is missing
+;(function()
+    local CDP, UI, TSF, CP, Comm = PB.CooldownsPanel, PB.UI, PB.TradeSkillFrame, PB.CharacterPanel, PB.Comm
+    local me = PB:PlayerKey()
+    local char = PB.db.characters[me]
+    local keepProfs, keepInv, keepShaker, keepTime = char.professions, char.inventory, char.saltShakerReadyAt, time
+    local now = 1700000000
+    time = function() return now end
+    char.professions = {
+        Alchemy = { recipes = { ["Transmute: Iron to Gold"] = { spellID = 11479 } } },
+        Enchanting = { recipes = { ["Prismatic Sphere"] = { spellID = 28027, cooldownReadyAt = now + 3600 } } },
+        Leatherworking = { recipes = { ["Light Armor Kit"] = { spellID = 2152 } } } }
+    char.inventory = { bags = { [15846] = 1 }, bank = {}, bankScanned = true }
+    char.saltShakerReadyAt = nil
+    PB.db.cooldownsCollapsed = nil
+    SlashCmdList.PROFBUDDY("cooldowns"); FLUSH()
+    CDP.whoFilter, CDP.sortKey, CDP.sortAsc = "Everyone", "cooldown", true
+    CDP:Refresh()
+    local opts = {}
+    for _, b in ipairs(CDP.showDD.optionBtns) do if b:IsShown() then opts[#opts + 1] = b.value end end
+    EXPECT(table.concat(opts, ",") == "All,Ready,On cooldown,Unknown" and CDP.showDD.btnText:GetText() == "Show: All",
+           "the Show menu: " .. table.concat(opts, ","))
+    local function pick(v)
+        for _, b in ipairs(CDP.showDD.optionBtns) do if b.value == v then b:GetScript("OnClick")(b) end end
+        CDP:Refresh()
+    end
+    local function labels()
+        local t = {}
+        for _, l in ipairs(CDP.list) do if l.entry then t[#t + 1] = l.entry.label end end
+        return table.concat(t, ",")
+    end
+    pick("Ready")
+    EXPECT(labels() == "Transmutes (1)" and not CDP.calBtn:IsEnabled(), "Ready: " .. labels())
+    pick("On cooldown")
+    EXPECT(labels() == "Spheres (1)" and CDP.calBtn:IsEnabled(), "On cooldown: " .. labels())
+    pick("Unknown")
+    EXPECT(labels() == "Salt Shaker" and not CDP.calBtn:IsEnabled(), "Unknown: " .. labels())
+    pick("All")
+    EXPECT(#CDP.list == 4 and labels():find("Transmutes (1)", 1, true) and labels():find("Spheres (1)", 1, true) and labels():find("Salt Shaker", 1, true) and CDP.calBtn:IsEnabled(), "All: " .. labels())
+    local keepBox, box = PB.ShowCopyBox, nil
+    PB.ShowCopyBox = function(_, title, _, text) box = { title = title, text = text } end
+    CDP.calBtn:GetScript("OnClick")(CDP.calBtn)
+    PB.ShowCopyBox = keepBox
+    local _, n = (box and box.text or ""):gsub("BEGIN:VEVENT", "")
+    EXPECT(box and n == 1 and box.text:find("DTSTART:" .. date("!%Y%m%dT%H%M%SZ", now + 3600), 1, true),
+           "the calendar: " .. tostring(box and box.text))
+    UI:Hide(); FLUSH()
+    -- F: 375 where the max is missing
+    EXPECT(PB:SkillCap() == 375, "TBC's skill cap: " .. tostring(PB:SkillCap()))
+    local tip = {}
+    rawset(GameTooltip, "_lines", tip)
+    CP:ShowProfessionTooltip(UIParent, me, "Leatherworking", { skillLevel = 12, recipes = {} })
+    rawset(GameTooltip, "_lines", nil)
+    EXPECT(table.concat(tip, "\n"):find("Skill: 12 / 375", 1, true), "the Character tab tooltip: " .. table.concat(tip, "\n"))
+    char.professions = { Leatherworking = { skillLevel = 12, recipes = {} } }
+    TSF:OpenWithCharacter(me, "Leatherworking"); FLUSH()
+    EXPECT(TSF.skillBarText:GetText():find("Leatherworking 12/375$"), "the skill bar: " .. tostring(TSF.skillBarText:GetText()))
+    TSF:Hide(); FLUSH()
+    local hello = Comm:BuildHelloPayload()
+    EXPECT(hello.professions.Leatherworking and hello.professions.Leatherworking.maxSkill == 375, "our HELLO's max")
+    time = keepTime
+    char.professions, char.inventory, char.saltShakerReadyAt = keepProfs, keepInv, keepShaker
+    PB.db.cooldownsCollapsed = nil
+    CDP.showFilter = "All"
+end)()
+print("  PASS " .. TAG .. "47 2.2.7 D on TBC Anniversary: the Show menu (All, Ready, On cooldown, Unknown), Export to calendar greyed with Ready and Unknown and one event with All; F: 375 where a max is missing on the Character tab tooltip, the skill bar and our HELLO")
+
+print("ALL TBC WINDOW TESTS PASS (" .. LOOK .. ", 47)")

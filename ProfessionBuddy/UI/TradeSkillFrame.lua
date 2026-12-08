@@ -395,7 +395,7 @@ local state = {
     profDisplayName = nil, -- localized skill-line name, title only
     _isLinkedView = false, -- chat-linked view of someone else's profession
     skillLevel   = 0,
-    maxSkill     = 375,
+    maxSkill     = addon:SkillCap(),
     recipes      = {},
     allRecipes   = {},
     recipeOrder  = {},
@@ -2640,7 +2640,7 @@ function TSF:BuildHeader(parent)
         bar:SetStatusBarTexture("Interface\\TargetingFrame\\UI-StatusBar")
         bar:SetStatusBarColor(0.2, 0.45, 0.85)
     end
-    bar:SetMinMaxValues(0, 375)
+    bar:SetMinMaxValues(0, addon:SkillCap())
 
     local barBg = bar:CreateTexture(nil, "BACKGROUND")
     barBg:SetAllPoints()
@@ -2868,7 +2868,7 @@ end
 
 function TSF:UpdateSkillBar()
     local skill = state.skillLevel or 0
-    local maxSkill = state.maxSkill or 375
+    local maxSkill = state.maxSkill or addon:SkillCap()
     -- state.profName is the canonical English key everything is looked up
     -- by; the title shows the skill-line name the client gave us, so a
     -- non-enUS window still reads in the player's own language.
@@ -9398,7 +9398,7 @@ function TSF:OpenWith(profName, rank, maxRank, isCraft)
 
     state.profName      = profName
     state.skillLevel    = rank or 0
-    state.maxSkill      = maxRank or 375
+    state.maxSkill      = maxRank or addon:SkillCap()
     state.isCraftWindow = isCraft or false
     -- One backend session at a time. Opening Enchanting leaves a Tailoring
     -- session live (and vice versa); PB only ever shows one, so close the
@@ -9689,7 +9689,7 @@ function TSF:OpenWithCharacter(charKey, profName)
     self._qtyKey = nil
 
     local skill = profData.level or profData.skillLevel or 0
-    local maxSkill = profData.maxLevel or profData.maxSkill or 375
+    local maxSkill = profData.maxLevel or profData.maxSkill or addon:SkillCap()
 
     state.profName      = profName
     -- Stored professions are keyed by the canonical English name.
@@ -9895,11 +9895,11 @@ function TSF:OnCraftShow()
     -- If already showing this profession, just refresh data in place
     if self.frame and self.frame:IsShown() and state.profName == profName
        and state.isCraftWindow then
-        self:RefreshTradeData(profName, rank or 0, maxRank or 375, true)
+        self:RefreshTradeData(profName, rank or 0, maxRank or addon:SkillCap(), true)
         return
     end
 
-    self:OpenWith(profName, rank or 0, maxRank or 375, true)
+    self:OpenWith(profName, rank or 0, maxRank or addon:SkillCap(), true)
 end
 
 -- Mining's window is Smelting on TBC Anniversary: one name for comparing
@@ -10156,7 +10156,7 @@ function TSF:RefreshTradeData(profName, rank, maxRank, isCraft)
     if self._craftingActive then return end
 
     state.skillLevel = rank or 0
-    state.maxSkill   = maxRank or 375
+    state.maxSkill   = maxRank or addon:SkillCap()
 
     local itemsPending = scrapeRecipes(isCraft)
 
