@@ -47,6 +47,14 @@ EXPECT(PRINTED("loaded. Type /pb or /profbuddy."), "no loaded line")
 -- 2.2.5 (F131): a fresh install starts with Keep ProfessionBuddy on top
 -- unticked, so PB's windows sit on the normal layer
 EXPECT(ProfBuddyDB.settings.keepOnTop == false, "a fresh install has Keep ProfessionBuddy on top " .. tostring(ProfBuddyDB.settings.keepOnTop))
+-- 2.2.7 (F137): the cooldown-ready alerts' defaults: You and alts, a chat
+-- line, the login summary; sound, screen and pop-up off
+do
+    local st = ProfBuddyDB.settings
+    EXPECT(st.cooldownAlertFor == "alts" and st.cooldownAlertChat == true and st.cooldownAlertSound == false
+        and st.cooldownAlertScreen == false and st.cooldownAlertPopup == false and st.cooldownAlertSummary == true,
+        "a fresh install's alert settings")
+end
 do
     local function count()
         local n = 0
@@ -11207,4 +11215,185 @@ print("  PASS F135 2.2.7 Salt Shaker: read with C_Container.GetItemCooldown whil
 end)()
 print("  PASS F136 2.2.7 D: the Show menu (All, Ready, On cooldown, Unknown, All to start, each but All its own rows) and its empty lines; Export to calendar: the running rows listed, a collapsed alt's included, ready and unknown ones out, 15 minute events in UTC, escaped and folded at 75 bytes without splitting a letter, the same UIDs a minute later and a new one for a new time; greyed with Ready, Unknown or nothing running, its tooltip saying why and following the choice, a greyed click opening nothing; F: 300 where a max is missing on the Character tab tooltip, the skill bar, our HELLO and a friend's")
 
-print("ALL FOREVER TESTS PASS (136)")
+-- F137 (2.2.7 G): cooldown-ready alerts. The first check ever marks what is
+-- ready and says nothing; a row alerts once per ready time, only for whom
+-- the setting covers, the ways Alert with ticks; the first check of a
+-- session sends one summary line; the pop-up waits for combat and offers
+-- Open Cooldowns; Off says nothing but still marks.
+;(function()
+    local PB = ProfBuddy
+    local CDP, TSF = PB.CooldownsPanel, PB.TradeSkillFrame
+    local me = PB:PlayerKey()
+    local realm = me:match("%-(.*)$")
+    local ALT, FR, GM = "Galt-" .. realm, "Fren-" .. realm, "Plain-" .. realm
+    local chars, s = PB.db.characters, PB.db.settings
+    local keepChars = {}
+    for k, v in pairs(chars) do keepChars[k] = v end
+    local keepS = {}
+    for _, k in ipairs({ "cooldownAlertFor", "cooldownAlertChat", "cooldownAlertSound", "cooldownAlertScreen",
+                         "cooldownAlertPopup", "cooldownAlertSummary" }) do keepS[k] = s[k] end
+    local keep = { contacts = PB.db.contacts, alerted = PB.db.cooldownAlerted, time = time,
+                   profs = chars[me].professions, inv = chars[me].inventory, shaker = chars[me].saltShakerReadyAt,
+                   sound = PlaySound, show = StaticPopup_Show, hide = StaticPopup_Hide, dialogs = StaticPopupDialogs,
+                   icl = InCombatLockdown, rwu = rawget(_G, "RaidWarningUtil") }
+    -- set as a fresh install has them (F137's check at login); COMBAT_SWEEP
+    -- (F93) clicked every box since
+    s.cooldownAlertFor, s.cooldownAlertChat, s.cooldownAlertSound = "alts", true, false
+    s.cooldownAlertScreen, s.cooldownAlertPopup, s.cooldownAlertSummary = false, false, true
+    local now = 1700000000
+    time = function() return now end
+    local sounds, popups, screen, hid = {}, {}, {}, 0
+    PlaySound = function(id) sounds[#sounds + 1] = id end
+    StaticPopupDialogs = {}
+    StaticPopup_Show = function(which, text) popups[#popups + 1] = { which = which, text = text } end
+    StaticPopup_Hide = function() hid = hid + 1 end
+    rawset(_G, "RaidWarningUtil", { AddMessage = function(text, c) screen[#screen + 1] = text end })
+    local combat = false
+    InCombatLockdown = function() return combat end
+    local function said()
+        local out = {}
+        for _, l in ipairs(PRINTS) do
+            if l:find("is ready (", 1, true) or l:find("Ready while you were away", 1, true) then out[#out + 1] = l end
+        end
+        for i = #PRINTS, 1, -1 do PRINTS[i] = nil end
+        return out
+    end
+    -- you: Transmutes (2) ready a while ago; an alt: Mooncloth in a minute
+    -- and a Salt Shaker never read; a favorite friend: Mooncloth in two
+    -- minutes; another friend: Mooncloth in two minutes
+    chars[me].professions = { Alchemy = { recipes = {
+        ["Transmute: Arcanite"] = { spellID = 17187, cooldownReadyAt = now - 600 },
+        ["Transmute: Air to Fire"] = { spellID = 17559, cooldownReadyAt = now - 600 },
+        ["Transmute: Iron to Gold"] = { spellID = 11479 } } } }
+    chars[me].inventory, chars[me].saltShakerReadyAt = {}, nil
+    chars[ALT] = { class = "MAGE", inventory = { bags = { [15846] = 1 }, bank = {} },
+        professions = { Tailoring = { recipes = { ["Mooncloth"] = { spellID = 18560, cooldownReadyAt = now + 60 } } } } }
+    chars[FR] = { isRemote = true, class = "MAGE", professions = { Tailoring = { recipes = {
+        ["Mooncloth"] = { spellID = 18560, cooldownReadyAt = now + 120 } } } } }
+    chars[GM] = { isRemote = true, class = "MAGE", professions = { Tailoring = { recipes = {
+        ["Mooncloth"] = { spellID = 18560, cooldownReadyAt = now + 120 } } } } }
+    PB.db.contacts = { [FR] = { trusted = true }, [GM] = { trusted = true } }
+    PB:SetFavorite(FR, true)
+    for i = #PRINTS, 1, -1 do PRINTS[i] = nil end
+
+    -- the first check ever (an update): your ready Transmutes marked, nothing said
+    PB.db.cooldownAlerted, CDP.alertsChecked = nil, nil
+    CDP:CheckAlerts()
+    EXPECT(#said() == 0, "the first check after updating said something")
+    local seenT
+    for id, at in pairs(PB.db.cooldownAlerted) do if id:find("|t", 1, true) then seenT = at end end
+    EXPECT(seenT == now - 600, "the ready Transmutes not marked seen: " .. tostring(seenT))
+    -- a minute on: the alt's Mooncloth, one chat line, nothing else (defaults)
+    now = now + 61
+    CDP:CheckAlerts()
+    local l = said()
+    EXPECT(#l == 1 and l[1]:find("Mooncloth is ready (Galt).", 1, true), "the alt's alert: " .. table.concat(l, " | "))
+    EXPECT(#sounds == 0 and #popups == 0 and #screen == 0, "sound, pop-up or screen with only Chat line ticked")
+    -- once per ready time: again, a reload's first check, nothing
+    CDP:CheckAlerts()
+    CDP.alertsChecked = nil
+    CDP:CheckAlerts()
+    EXPECT(#said() == 0, "the same ready time alerted twice")
+    -- You and alts: the friends' times pass, no alert, yet marked
+    now = now + 120
+    CDP:CheckAlerts()
+    EXPECT(#said() == 0, "a friend alerted under You and alts")
+    -- a sync moves the favorite's time: under You, alts and favorites, the
+    -- new time alerts (the old one stays quiet), the other friend does not
+    s.cooldownAlertFor = "favs"
+    chars[FR].professions.Tailoring.recipes["Mooncloth"].cooldownReadyAt = now + 30
+    chars[GM].professions.Tailoring.recipes["Mooncloth"].cooldownReadyAt = now + 30
+    now = now + 31
+    s.cooldownAlertSound, s.cooldownAlertScreen, s.cooldownAlertPopup = true, true, true
+    CDP:CheckAlerts()
+    l = said()
+    EXPECT(#l == 1 and l[1]:find("Mooncloth is ready (Fren).", 1, true), "the favorite's new time: " .. table.concat(l, " | "))
+    EXPECT(#sounds == 1 and sounds[1] == SOUNDKIT.READY_CHECK, "the ready check sound once")
+    EXPECT(#screen == 1 and screen[1] == "Mooncloth is ready (Fren).", "the screen message: " .. tostring(screen[1]))
+    EXPECT(#popups == 1 and popups[1].which == "PROFBUDDY_COOLDOWNS_READY"
+        and popups[1].text:find("Mooncloth (Fren)", 1, true), "the pop-up")
+    local D = StaticPopupDialogs.PROFBUDDY_COOLDOWNS_READY
+    EXPECT(D and D.button2 == "Open Cooldowns" and D.OnButton2 and not D.OnCancel, "the pop-up's Open Cooldowns button")
+    D.OnHide()
+    -- Everyone, two at once, in combat: a chat line each, one sound, one
+    -- screen line naming both; the pop-up waits for combat to end
+    s.cooldownAlertFor = "all"
+    chars[ALT].professions.Tailoring.recipes["Mooncloth"].cooldownReadyAt = now + 10
+    chars[GM].professions.Tailoring.recipes["Mooncloth"].cooldownReadyAt = now + 20
+    now = now + 21
+    combat = true
+    sounds, screen, popups = {}, {}, {}
+    CDP:CheckAlerts()
+    l = said()
+    EXPECT(#l == 2 and l[1]:find("Mooncloth is ready (Galt).", 1, true) and l[2]:find("Mooncloth is ready (Plain).", 1, true),
+        "two at once: " .. table.concat(l, " | "))
+    EXPECT(#sounds == 1 and #screen == 1 and screen[1] == "Ready: Mooncloth (Galt), Mooncloth (Plain).",
+        "one sound, one screen line: " .. tostring(screen[1]))
+    EXPECT(#popups == 0, "the pop-up showed in combat")
+    combat = false
+    FIRE("PLAYER_REGEN_ENABLED")
+    EXPECT(#popups == 1 and popups[1].text:find("Mooncloth (Galt)\nMooncloth (Plain)", 1, true), "the pop-up after combat: "
+        .. tostring(popups[1] and popups[1].text))
+    D.OnHide()
+    -- Open Cooldowns opens the tab
+    D.OnButton2()
+    if PB.UI.frame:IsShown() and PB.UI.frame.tabs[PB.UI.activeTab].name == "cooldowns" then
+        for i, tab in ipairs(PB.UI.frame.tabs) do if tab.name == "shuffle" then PB.UI:SelectTab(i) end end
+        D.OnButton2()
+    end
+    EXPECT(PB.UI.frame:IsShown() and PB.UI.frame.tabs[PB.UI.activeTab].name == "cooldowns", "Open Cooldowns did not open the tab")
+    -- the login summary: one line for what came ready while away
+    s.cooldownAlertSound, s.cooldownAlertScreen, s.cooldownAlertPopup = false, false, false
+    chars[me].professions.Alchemy.recipes["Transmute: Arcanite"].cooldownReadyAt = now + 100
+    chars[ALT].professions.Tailoring.recipes["Mooncloth"].cooldownReadyAt = now + 200
+    now = now + 3600
+    CDP.alertsChecked = nil
+    CDP:CheckAlerts()
+    l = said()
+    EXPECT(#l == 1 and l[1]:find("Ready while you were away: Transmutes (2) (" .. PB:ShortName(me) .. "), Mooncloth (Galt).", 1, true),
+        "the login summary: " .. table.concat(l, " | "))
+    -- summary off: nothing at login, still marked; Off: nothing, still marked
+    s.cooldownAlertSummary = false
+    chars[ALT].professions.Tailoring.recipes["Mooncloth"].cooldownReadyAt = now + 50
+    now = now + 60
+    CDP.alertsChecked = nil
+    CDP:CheckAlerts()
+    CDP:CheckAlerts()
+    EXPECT(#said() == 0, "said something with the summary off")
+    s.cooldownAlertFor = "off"
+    chars[ALT].professions.Tailoring.recipes["Mooncloth"].cooldownReadyAt = now + 50
+    now = now + 60
+    CDP:CheckAlerts()
+    s.cooldownAlertFor = "alts"
+    CDP:CheckAlerts()
+    EXPECT(#said() == 0, "Off said something, or turning it on alerted an old time")
+    -- the Settings rows
+    SlashCmdList.PROFBUDDY("config"); FLUSH()
+    local dd = TSF.cooldownAlertForDD
+    local o = {}
+    for _, b in ipairs(dd.optionBtns) do if b:IsShown() then o[#o + 1] = b.value end end
+    EXPECT(table.concat(o, ",") == "Off,You and alts,You, alts and favorites,Everyone", "the Alert for choices: " .. table.concat(o, ","))
+    for _, b in ipairs(dd.optionBtns) do if b.value == "Everyone" then b:GetScript("OnClick")(b) end end
+    EXPECT(s.cooldownAlertFor == "all", "picking Everyone: " .. tostring(s.cooldownAlertFor))
+    EXPECT(TSF.cooldownAlertChatCB and TSF.cooldownAlertSoundCB and TSF.cooldownAlertScreenCB and TSF.cooldownAlertPopupCB
+        and TSF.cooldownAlertSummaryCB, "an Alert with check box missing")
+    -- the mock check box reads unticked: say ticked, then click
+    local cb = TSF.cooldownAlertPopupCB
+    rawset(cb, "GetChecked", function() return true end)
+    cb:GetScript("OnClick")(cb)
+    rawset(cb, "GetChecked", nil)
+    EXPECT(s.cooldownAlertPopup == true and cb.settingKey == "cooldownAlertPopup", "Pop-up box did not tick")
+
+    time, PlaySound, StaticPopup_Show, StaticPopup_Hide, StaticPopupDialogs, InCombatLockdown =
+        keep.time, keep.sound, keep.show, keep.hide, keep.dialogs, keep.icl
+    rawset(_G, "RaidWarningUtil", keep.rwu)
+    for k in pairs(chars) do if keepChars[k] == nil then chars[k] = nil end end
+    chars[me].professions, chars[me].inventory, chars[me].saltShakerReadyAt = keep.profs, keep.inv, keep.shaker
+    PB:SetFavorite(FR, false)
+    PB.db.contacts, PB.db.cooldownAlerted = keep.contacts, keep.alerted
+    for k, v in pairs(keepS) do s[k] = v end
+    CDP.popupLines, CDP.popupWaiting = nil, nil
+end)()
+print("  PASS F137 2.2.7 G: cooldown-ready alerts: the first check after updating marks and says nothing; a row alerts once per ready time, a reload or second check repeating nothing; You and alts leaves friends out, You, alts and favorites adds a starred friend's new time only, Everyone adds a guildmate; a chat line each, one ready check sound, one screen line, one pop-up with Open Cooldowns that waits for combat to end; the login summary in one line, none with it off; Off says nothing and turning it on alerts no old time; the Settings dropdown and check boxes")
+
+print("ALL FOREVER TESTS PASS (137)")

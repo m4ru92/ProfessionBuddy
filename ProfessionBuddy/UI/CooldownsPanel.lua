@@ -191,9 +191,15 @@ end
 -- or one row per shared timer naming how many recipes it covers
 ----------------------------------------------------------------------
 function CDP:Build()
+    self.groups = self:BuildGroups()
+end
+
+-- Every character's group, built fresh: the tab's list and the ready
+-- alerts (2.2.7) both read it. Touches none of the tab's state.
+function CDP:BuildGroups()
     local C, DS, SP = addon.Cooldowns, addon.DataStore, addon.ShufflePanel
-    self.groups = {}
-    if not (C and DS and SP) then return end
+    local groups = {}
+    if not (C and DS and SP) then return groups end
     local now = time()
     for key, charData in pairs(DS:GetAllCharacters() or {}) do
         local rel = type(charData) == "table" and SP:Relation(key, charData)
@@ -260,10 +266,11 @@ function CDP:Build()
                     end
                     if not e.unknown and (not g.soonest or e.left < g.soonest) then g.soonest = e.left end
                 end
-                self.groups[#self.groups + 1] = g
+                groups[#groups + 1] = g
             end
         end
     end
+    return groups
 end
 
 -- The Salt Shaker's row (2.2.7): you or an alt with one in the bags or the
@@ -960,3 +967,188 @@ function CDP:UpdateRows()
         end
     end
 end
+
+----------------------------------------------------------------------
+-- Ready alerts (2.2.7): when a cooldown the "Alert when a cooldown is
+-- ready for" setting covers comes ready, PB says so the ways "Alert with"
+-- ticks (chat line, sound, message on screen, pop-up box). Each row alerts
+-- once for each ready time: ProfBuddyDB.cooldownAlerted keeps the last
+-- one seen per row, account-wide, so another character does not repeat
+-- it. The first check after login sends what came ready while you were
+-- away as one summary instead. A ticker that only reads, every
+-- ALERT_SECONDS; the pop-up waits for combat to end.
+----------------------------------------------------------------------
+local ALERT_SECONDS = 15
+-- after login: the login scan (Core.lua, 2 s) has saved your times
+local ALERT_FIRST_DELAY = 10
+local ALERT_FOR = {
+    alts = { you = true, alt = true },
+    favs = { you = true, alt = true, fav = true },
+    all  = { you = true, alt = true, friend = true, guild = true },
+}
+CDP.ALERT_FOR_ORDER = { "off", "alts", "favs", "all" }
+CDP.ALERT_FOR_LABELS = {
+    off  = "Off",
+    alts = "You and alts",
+    favs = "You, alts and favorites",
+    all  = "Everyone",
+}
+local ALERT_POPUP = "PROFBUDDY_COOLDOWNS_READY"
+local ALERT_COLOR = { r = 1, g = 0.82, b = 0 }
+local PREFIX = "|cff00ccffProfessionBuddy:|r "
+
+-- One row's own id: the character and its timer, recipe or Shaker
+local function AlertId(e)
+    local what = e.shaker and "shaker" or (e.timer and ("t" .. e.timer)) or (e.prof .. "|" .. e.open)
+    return (addon:NormKey(e.key) or e.key) .. "|" .. what
+end
+
+local function AlertText(e)
+    return e.label .. " (" .. addon:ShortName(e.key) .. ")"
+end
+
+function CDP:AlertAllows(g, mode)
+    local allow = ALERT_FOR[mode]
+    if not allow then return false end
+    return allow[g.rel] or (allow.fav and REMOTE[g.rel] and addon:IsFavorite(g.key)) or false
+end
+
+-- The rows that came ready since the last check and that the setting
+-- covers. Every ready row is marked seen, covered or not, so turning the
+-- setting on later does not alert for old times. A row with no time
+-- (readyAt 0: PB never saw it used) or a Shaker never read never alerts.
+-- The first check ever only marks (seed): nothing alerts for what was
+-- already ready when you updated.
+function CDP:NewlyReady(now)
+    local db = addon.db
+    if not db then return {} end
+    local seed = db.cooldownAlerted == nil
+    db.cooldownAlerted = db.cooldownAlerted or {}
+    local seen = db.cooldownAlerted
+    local s = db.settings or {}
+    local mode = s.cooldownAlertFor or "alts"
+    local out = {}
+    for _, g in ipairs(self:BuildGroups()) do
+        local covered = self:AlertAllows(g, mode)
+        for _, e in ipairs(g.rows) do
+            local at = math.floor(e.readyAt or 0)
+            if not e.unknown and at > 0 and at <= now then
+                local id = AlertId(e)
+                if seen[id] ~= at then
+                    seen[id] = at
+                    if covered and not seed then out[#out + 1] = e end
+                end
+            end
+        end
+    end
+    table.sort(out, function(a, b)
+        if a.readyAt ~= b.readyAt then return a.readyAt < b.readyAt end
+        return AlertText(a) < AlertText(b)
+    end)
+    return out
+end
+
+-- Say it: chat lines (one per row, or the one summary line), one sound,
+-- one message on screen, one pop-up listing them all
+function CDP:SendAlerts(rows, summary)
+    if #rows == 0 then return end
+    local s = addon.db and addon.db.settings or {}
+    local names = {}
+    for i, e in ipairs(rows) do names[i] = AlertText(e) end
+    local head = summary and "Ready while you were away: " or (#rows == 1 and "" or "Ready: ")
+    local one = summary and (head .. table.concat(names, ", ") .. ".")
+        or (#rows == 1 and (rows[1].label .. " is ready (" .. addon:ShortName(rows[1].key) .. ")."))
+        or (head .. table.concat(names, ", ") .. ".")
+    if s.cooldownAlertChat then
+        if summary or #rows == 1 then
+            print(PREFIX .. one)
+        else
+            for _, e in ipairs(rows) do
+                print(PREFIX .. e.label .. " is ready (" .. addon:ShortName(e.key) .. ").")
+            end
+        end
+    end
+    if s.cooldownAlertSound and PlaySound and SOUNDKIT and SOUNDKIT.READY_CHECK then
+        PlaySound(SOUNDKIT.READY_CHECK)
+    end
+    if s.cooldownAlertScreen then self:ScreenMessage(one) end
+    if s.cooldownAlertPopup then
+        local lines = self.popupLines or {}
+        self.popupLines = lines
+        if summary then lines[#lines + 1] = "Ready while you were away:" end
+        for _, n in ipairs(names) do lines[#lines + 1] = n end
+        self:ShowAlertPopup()
+    end
+end
+
+-- The big text mid-screen, where raid warnings show. TBC Anniversary:
+-- RaidNotice_AddMessage on RaidWarningFrame; WoW: Forever:
+-- RaidWarningUtil.AddMessage (its RaidNotice_AddMessage only comes with
+-- the deprecation fallbacks)
+function CDP:ScreenMessage(text)
+    if RaidWarningUtil and RaidWarningUtil.AddMessage then
+        RaidWarningUtil.AddMessage(text, ALERT_COLOR)
+    elseif RaidNotice_AddMessage and RaidWarningFrame then
+        RaidNotice_AddMessage(RaidWarningFrame, text, ALERT_COLOR)
+    end
+end
+
+-- The pop-up: OK, or Open Cooldowns. In combat it waits for combat to
+-- end (PLAYER_REGEN_ENABLED); what comes meanwhile joins its list.
+function CDP:ShowAlertPopup()
+    if not (self.popupLines and #self.popupLines > 0) then return end
+    if InCombatLockdown and InCombatLockdown() then
+        self.popupWaiting = true
+        return
+    end
+    self.popupWaiting = false
+    if not StaticPopupDialogs[ALERT_POPUP] then
+        StaticPopupDialogs[ALERT_POPUP] = {
+            text = "%s",
+            button1 = OKAY or "OK",
+            button2 = "Open Cooldowns",
+            OnButton2 = function() CDP:Toggle() end,
+            OnHide = function() CDP.popupLines = nil end,
+            timeout = 0,
+            whileDead = true,
+            hideOnEscape = true,
+        }
+    end
+    local text = "ProfessionBuddy: cooldowns ready\n\n" .. table.concat(self.popupLines, "\n")
+    -- already open: the new list replaces it (OnHide would clear the lines)
+    local lines = self.popupLines
+    if StaticPopup_Hide then StaticPopup_Hide(ALERT_POPUP) end
+    self.popupLines = lines
+    StaticPopup_Show(ALERT_POPUP, text)
+end
+
+-- One check: the first after login is the summary
+function CDP:CheckAlerts()
+    local s = addon.db and addon.db.settings or {}
+    local rows = self:NewlyReady(time())
+    local summary = not self.alertsChecked
+    self.alertsChecked = true
+    if (s.cooldownAlertFor or "alts") == "off" then return end
+    if summary and not s.cooldownAlertSummary then return end
+    self:SendAlerts(rows, summary)
+end
+
+function CDP:StartAlerts()
+    if self.alertTicker then return end
+    self:CheckAlerts()
+    if C_Timer and C_Timer.NewTicker then
+        self.alertTicker = C_Timer.NewTicker(ALERT_SECONDS, function() CDP:CheckAlerts() end)
+    end
+end
+
+addon:RegisterEvent("PLAYER_ENTERING_WORLD", function()
+    if CDP.alertsStarting or CDP.alertTicker then return end
+    CDP.alertsStarting = true
+    if C_Timer and C_Timer.After then
+        C_Timer.After(ALERT_FIRST_DELAY, function() CDP:StartAlerts() end)
+    end
+end)
+
+addon:RegisterEvent("PLAYER_REGEN_ENABLED", function()
+    if CDP.popupWaiting then CDP:ShowAlertPopup() end
+end)

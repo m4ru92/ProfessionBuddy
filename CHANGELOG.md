@@ -4,7 +4,7 @@ Every ProfessionBuddy release, newest first. Each entry lists what is new, what 
 
 ## 2.2.7 - 2026-12-07
 
-The Cooldowns tab shows when your Salt Shaker is ready, has a Show menu, and exports your cooldowns to a calendar.
+ProfessionBuddy tells you when a cooldown is ready, and the Cooldowns tab shows your Salt Shaker, has a Show menu, and exports your cooldowns to a calendar.
 
 <!-- more -->
 
@@ -13,6 +13,7 @@ The Cooldowns tab shows when your Salt Shaker is ready, has a Show menu, and exp
 - The Cooldowns tab has a Salt Shaker row for you and each of your alts with one in their bags or bank, under Leatherworking. ProfessionBuddy reads its cooldown while it is in your bags and starts its 71 hours when you use it. On an alt, the time is from that alt's last login. Until ProfessionBuddy has read it, the row shows Unknown in gray and goes last; hover it to see how to read it. Clicking the row does nothing, as the Salt Shaker is not a recipe. Friends' and guildmates' Salt Shakers come in a later version.
 - The Cooldowns tab's Show ready box is now a Show menu: All, Ready, On cooldown or Unknown. All lists everything, as the ticked box did. Ready, On cooldown and Unknown each list only those rows; Unknown is a Salt Shaker ProfessionBuddy has not read yet. Show starts on All each time you log in or reload.
 - Export to calendar, on the Cooldowns tab, gives you the cooldowns listed now as calendar text. Copy it into a new text file named cooldowns.ics and open that file with your calendar. Each cooldown still running is a 15 minute event at the time it is ready, characters you collapsed included; ready and unknown ones are left out. The button is gray while Show is on Ready or Unknown, or when nothing listed is on cooldown, and hovering it says why.
+- ProfessionBuddy tells you when a cooldown comes ready. In Settings, under Cooldowns turn gray after, pick whose cooldowns: Off, You and alts, You, alts and favorites, or Everyone. Under Alert with, tick Chat line, Sound, Message on screen or Pop-up box. The pop-up waits until combat ends, and its Open Cooldowns button opens the Cooldowns tab. Each cooldown alerts once for each time it comes ready. Summary of ready cooldowns at login sends what came ready while you were away as one alert. You start with You and alts, a chat line and the login summary. Cooldowns already ready when you update do not alert.
 
 **Fixes**
 

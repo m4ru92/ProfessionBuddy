@@ -2392,4 +2392,62 @@ print("  PASS " .. TAG .. "46 2.2.7 Salt Shaker on TBC Anniversary: read with C_
 end)()
 print("  PASS " .. TAG .. "47 2.2.7 D on TBC Anniversary: the Show menu (All, Ready, On cooldown, Unknown), Export to calendar greyed with Ready and Unknown and one event with All; F: 375 where a max is missing on the Character tab tooltip, the skill bar and our HELLO")
 
-print("ALL TBC WINDOW TESTS PASS (" .. LOOK .. ", 47)")
+-- U48/C48 2.2.7 G on TBC Anniversary, in both looks: a cooldown-ready
+-- alert as a chat line, the ready check sound, the message on screen
+-- through RaidNotice_AddMessage on RaidWarningFrame, and the pop-up with
+-- Open Cooldowns; the Settings rows
+;(function()
+    local CDP, TSF = PB.CooldownsPanel, PB.TradeSkillFrame
+    local me = PB:PlayerKey()
+    local char, s = PB.db.characters[me], PB.db.settings
+    local keep = { profs = char.professions, time = time, alerted = PB.db.cooldownAlerted, sound = PlaySound,
+                   show = StaticPopup_Show, hide = StaticPopup_Hide, dialogs = StaticPopupDialogs,
+                   rn = rawget(_G, "RaidNotice_AddMessage"), rwf = rawget(_G, "RaidWarningFrame"),
+                   rwu = rawget(_G, "RaidWarningUtil") }
+    local keepS = {}
+    for _, k in ipairs({ "cooldownAlertFor", "cooldownAlertChat", "cooldownAlertSound", "cooldownAlertScreen",
+                         "cooldownAlertPopup", "cooldownAlertSummary" }) do keepS[k] = s[k] end
+    local now = 1700000000
+    time = function() return now end
+    local sounds, popups, screen = {}, {}, {}
+    PlaySound = function(id) sounds[#sounds + 1] = id end
+    StaticPopupDialogs = {}
+    StaticPopup_Show = function(which, text) popups[#popups + 1] = text end
+    StaticPopup_Hide = function() end
+    local RWF = {}
+    rawset(_G, "RaidWarningFrame", RWF)
+    rawset(_G, "RaidWarningUtil", {})   -- no AddMessage: TBC Anniversary's way
+    rawset(_G, "RaidNotice_AddMessage", function(f, text, c)
+        screen[#screen + 1] = (f == RWF and "RWF:" or "?:") .. text .. (c and c.r == 1 and "" or " (color)")
+    end)
+    s.cooldownAlertFor, s.cooldownAlertChat, s.cooldownAlertSound = "alts", true, true
+    s.cooldownAlertScreen, s.cooldownAlertPopup, s.cooldownAlertSummary = true, true, true
+    char.professions = { Enchanting = { recipes = { ["Prismatic Sphere"] = { spellID = 28027, cooldownReadyAt = now + 60 } } } }
+    PB.db.cooldownAlerted, CDP.alertsChecked = nil, nil
+    CDP:CheckAlerts()
+    now = now + 61
+    for i = #PRINTS, 1, -1 do PRINTS[i] = nil end
+    CDP:CheckAlerts()
+    EXPECT(PRINTED("Spheres (1) is ready (" .. PB:ShortName(me) .. ")."), "the chat line")
+    EXPECT(#sounds == 1 and sounds[1] == SOUNDKIT.READY_CHECK, "the ready check sound")
+    EXPECT(#screen == 1 and screen[1] == "RWF:Spheres (1) is ready (" .. PB:ShortName(me) .. ").", "the screen: " .. tostring(screen[1]))
+    local D = StaticPopupDialogs.PROFBUDDY_COOLDOWNS_READY
+    EXPECT(#popups == 1 and popups[1]:find("Spheres (1) (", 1, true) and D and D.button2 == "Open Cooldowns", "the pop-up")
+    D.OnHide()
+    D.OnButton2(); FLUSH()
+    EXPECT(PB.UI.frame:IsShown() and PB.UI.frame.tabs[PB.UI.activeTab].name == "cooldowns", "Open Cooldowns")
+    PB.UI:Hide(); FLUSH()
+    SlashCmdList.PROFBUDDY("config"); FLUSH()
+    EXPECT(TSF.cooldownAlertForDD and TSF.cooldownAlertForDD.btnText:GetText() == "You and alts"
+        and TSF.cooldownAlertChatCB and TSF.cooldownAlertSoundCB and TSF.cooldownAlertScreenCB
+        and TSF.cooldownAlertPopupCB and TSF.cooldownAlertSummaryCB, "the Settings rows")
+    TSF:Hide(); FLUSH()
+    time, PlaySound, StaticPopup_Show, StaticPopup_Hide, StaticPopupDialogs = keep.time, keep.sound, keep.show, keep.hide, keep.dialogs
+    rawset(_G, "RaidNotice_AddMessage", keep.rn); rawset(_G, "RaidWarningFrame", keep.rwf); rawset(_G, "RaidWarningUtil", keep.rwu)
+    char.professions, PB.db.cooldownAlerted = keep.profs, keep.alerted
+    for k, v in pairs(keepS) do s[k] = v end
+    CDP.popupLines, CDP.popupWaiting = nil, nil
+end)()
+print("  PASS " .. TAG .. "48 2.2.7 G on TBC Anniversary: a cooldown-ready alert as a chat line, the ready check sound, the screen message through RaidNotice_AddMessage on RaidWarningFrame, the pop-up with Open Cooldowns opening the tab; the Settings rows")
+
+print("ALL TBC WINDOW TESTS PASS (" .. LOOK .. ", 48)")

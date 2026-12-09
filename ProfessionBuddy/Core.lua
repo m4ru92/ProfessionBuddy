@@ -712,6 +712,14 @@ addon:RegisterEvent("ADDON_LOADED", function(_, loadedName)
         priceListShows      = "none", -- the recipe list's column: "none" | "profit" | "cost" (2.2.6)
         priceHideLoss       = false, -- hide recipes that lose money
         cooldownStaleDays   = 3,    -- friends' and guildmates' cooldowns synced longer ago show gray (2.2.6)
+        -- 2.2.7: cooldown-ready alerts (UI/CooldownsPanel.lua): for whom
+        -- ("off" | "alts" | "favs" | "all"), how, and the login summary
+        cooldownAlertFor    = "alts",
+        cooldownAlertChat   = true,
+        cooldownAlertSound  = false,
+        cooldownAlertScreen = false,
+        cooldownAlertPopup  = false,
+        cooldownAlertSummary = true,
         showAltInDetail     = true,
         showAltInTooltips   = true,
         showCrossFactionAlts = false,
@@ -869,6 +877,12 @@ addon:RegisterEvent("ADDON_LOADED", function(_, loadedName)
     if ProfBuddyDB.settings.guildKeepRecipes == nil then ProfBuddyDB.settings.guildKeepRecipes = true end
     -- 2.2.6: the Cooldowns tab's old data (UI/CooldownsPanel.lua)
     if ProfBuddyDB.settings.cooldownStaleDays == nil then ProfBuddyDB.settings.cooldownStaleDays = 3 end
+    -- 2.2.7: the Cooldowns tab's ready alerts (UI/CooldownsPanel.lua)
+    local ALERT_DEFAULTS = { cooldownAlertFor = "alts", cooldownAlertChat = true, cooldownAlertSound = false,
+        cooldownAlertScreen = false, cooldownAlertPopup = false, cooldownAlertSummary = true }
+    for k, v in pairs(ALERT_DEFAULTS) do
+        if ProfBuddyDB.settings[k] == nil then ProfBuddyDB.settings[k] = v end
+    end
     -- 2.0.2: before this setting, Replace off always opened both windows.
     -- Players who had it off keep that; everyone else starts with it off.
     if ProfBuddyDB.settings.openBesideBlizzard == nil then

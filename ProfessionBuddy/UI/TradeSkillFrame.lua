@@ -7831,7 +7831,41 @@ function TSF:BuildSettingsPanel(parent)
         "Cooldowns turn gray after: ")
     cdStaleDD:SetPoint("TOPLEFT", content, "TOPLEFT", COL_LEFT + 4, yLeft)
     self.cooldownStaleDD = cdStaleDD
-    yLeft = yLeft - 24   -- the 20 px dropdown and 4 px, matching the top
+    yLeft = yLeft - 30
+    -- 2.2.7: cooldown-ready alerts (UI/CooldownsPanel.lua CheckAlerts):
+    -- for whom, how, and the summary at login
+    local CDPa = addon.CooldownsPanel
+    local alertForLabel = content:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+    alertForLabel:SetPoint("TOPLEFT", COL_LEFT + 4, yLeft)
+    alertForLabel:SetText("Alert when a cooldown is ready for:")
+    alertForLabel:SetTextColor(0.9, 0.9, 0.9)
+    yLeft = yLeft - 18
+    local alertForOpts = {}
+    for i, k in ipairs(CDPa.ALERT_FOR_ORDER) do alertForOpts[i] = CDPa.ALERT_FOR_LABELS[k] end
+    local alertForDD = CreateDropdown(content, 322, alertForOpts,
+        CDPa.ALERT_FOR_LABELS[settings.cooldownAlertFor] or CDPa.ALERT_FOR_LABELS.alts,
+        function(val)
+            for k, label in pairs(CDPa.ALERT_FOR_LABELS) do
+                if label == val then settings.cooldownAlertFor = k end
+            end
+        end)
+    alertForDD:SetPoint("TOPLEFT", content, "TOPLEFT", COL_LEFT + 4, yLeft)
+    self.cooldownAlertForDD = alertForDD
+    yLeft = yLeft - 28
+    local alertWithLabel = content:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+    alertWithLabel:SetPoint("TOPLEFT", COL_LEFT + 4, yLeft)
+    alertWithLabel:SetText("Alert with:")
+    alertWithLabel:SetTextColor(0.9, 0.9, 0.9)
+    yLeft = yLeft - 18
+    -- two on a row, like the order notifications
+    self.cooldownAlertChatCB = MakeCheckbox("Chat line", "cooldownAlertChat", yLeft)
+    self.cooldownAlertSoundCB = MakeCheckbox("Sound", "cooldownAlertSound", yLeft, COL_LEFT + 170)
+    yLeft = yLeft - 26
+    self.cooldownAlertScreenCB = MakeCheckbox("Message on screen", "cooldownAlertScreen", yLeft)
+    self.cooldownAlertPopupCB = MakeCheckbox("Pop-up box", "cooldownAlertPopup", yLeft, COL_LEFT + 170)
+    yLeft = yLeft - 26
+    self.cooldownAlertSummaryCB = MakeCheckbox("Summary of ready cooldowns at login", "cooldownAlertSummary", yLeft)
+    yLeft = yLeft - 28   -- the 24 px check box and 4 px, matching the top
 
     -- ── Prices section (Prices.lua) ───────────────────────────
     yLeft = yLeft - 20
@@ -8369,6 +8403,7 @@ function TSF:BuildSettingsPanel(parent)
         UpdateGatherSub()
         UpdateBesideCB()
         SyncBoardAlertDD()
+        alertForDD:SetValue(CDPa.ALERT_FOR_LABELS[settings.cooldownAlertFor] or CDPa.ALERT_FOR_LABELS.alts)
         SyncMinimapCB()
         SyncColorblindDD()
         SyncListDD()
