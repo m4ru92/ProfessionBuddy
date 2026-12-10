@@ -662,6 +662,15 @@ end)
 ----------------------------------------------------------------------
 -- Lifecycle
 ----------------------------------------------------------------------
+-- 2.2.7 test builds had Message on screen and Pop-up box as two boxes;
+-- they overlapped, so now one On screen choice. Both ticked keeps the pop-up.
+function addon:MigrateAlertOnScreen(st)
+    if st.cooldownAlertOnScreen == nil and (st.cooldownAlertPopup ~= nil or st.cooldownAlertScreen ~= nil) then
+        st.cooldownAlertOnScreen = st.cooldownAlertPopup and "popup" or (st.cooldownAlertScreen and "message") or "none"
+    end
+    st.cooldownAlertScreen, st.cooldownAlertPopup = nil, nil
+end
+
 addon:RegisterEvent("ADDON_LOADED", function(_, loadedName)
     if loadedName ~= "ProfessionBuddy" then return end
 
@@ -717,8 +726,7 @@ addon:RegisterEvent("ADDON_LOADED", function(_, loadedName)
         cooldownAlertFor    = "alts",
         cooldownAlertChat   = true,
         cooldownAlertSound  = false,
-        cooldownAlertScreen = false,
-        cooldownAlertPopup  = false,
+        cooldownAlertOnScreen = "none", -- "none" | "message" | "popup": one only, both sit top center
         cooldownAlertSummary = true,
         showAltInDetail     = true,
         showAltInTooltips   = true,
@@ -878,8 +886,9 @@ addon:RegisterEvent("ADDON_LOADED", function(_, loadedName)
     -- 2.2.6: the Cooldowns tab's old data (UI/CooldownsPanel.lua)
     if ProfBuddyDB.settings.cooldownStaleDays == nil then ProfBuddyDB.settings.cooldownStaleDays = 3 end
     -- 2.2.7: the Cooldowns tab's ready alerts (UI/CooldownsPanel.lua)
+    addon:MigrateAlertOnScreen(ProfBuddyDB.settings)
     local ALERT_DEFAULTS = { cooldownAlertFor = "alts", cooldownAlertChat = true, cooldownAlertSound = false,
-        cooldownAlertScreen = false, cooldownAlertPopup = false, cooldownAlertSummary = true }
+        cooldownAlertOnScreen = "none", cooldownAlertSummary = true }
     for k, v in pairs(ALERT_DEFAULTS) do
         if ProfBuddyDB.settings[k] == nil then ProfBuddyDB.settings[k] = v end
     end

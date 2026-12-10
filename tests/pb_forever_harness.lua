@@ -48,12 +48,12 @@ EXPECT(PRINTED("loaded. Type /pb or /profbuddy."), "no loaded line")
 -- unticked, so PB's windows sit on the normal layer
 EXPECT(ProfBuddyDB.settings.keepOnTop == false, "a fresh install has Keep ProfessionBuddy on top " .. tostring(ProfBuddyDB.settings.keepOnTop))
 -- 2.2.7 (F137): the cooldown-ready alerts' defaults: You and alts, a chat
--- line, the login summary; sound, screen and pop-up off
+-- line, the login summary; sound off, nothing on screen
 do
     local st = ProfBuddyDB.settings
     EXPECT(st.cooldownAlertFor == "alts" and st.cooldownAlertChat == true and st.cooldownAlertSound == false
-        and st.cooldownAlertScreen == false and st.cooldownAlertPopup == false and st.cooldownAlertSummary == true,
-        "a fresh install's alert settings")
+        and st.cooldownAlertOnScreen == "none" and st.cooldownAlertScreen == nil and st.cooldownAlertPopup == nil
+        and st.cooldownAlertSummary == true, "a fresh install's alert settings")
 end
 do
     local function count()
@@ -8867,11 +8867,11 @@ F118()
 print("  PASS F118 2.2.2 TEST-e: Sort: Rarity is in the Sort menu and keeps the category headers; best first, then worst first when picked again; same rarity known first, then by name; a recipe with no rarity last both ways; the saved window state keeps Rarity")
 
 -- F119 2.2.3 (m4ru 11-23; decided 11-13, Hircus checked 11-21/23): a writ
--- this character turned in today greys out in Crates and writs, with Done
--- today in its tooltip. The game flags the writ's quest done until the
--- daily reset; asked on every draw, so a turn-in with the list open and
--- the reset both show; crates never grey; rows reused for another entry
--- come back
+-- this character turned in greys out in Crates and writs, with Already
+-- turned in on this character in its tooltip (2.2.7 wording: one-time
+-- since Forever's 12-08 hotfix). The game flags the writ's quest done;
+-- asked on every draw, so a turn-in with the list open and a cleared flag
+-- both show; crates never grey; rows reused for another entry come back
 local function F119()
     local PB = ProfBuddy
     local SP, CV, UI, S = PB.ShufflePanel, PB.CratesView, PB.UI, PB.db.settings
@@ -8917,13 +8917,13 @@ local function F119()
     end
     local function grey(row) return row:GetAlpha() < 1 and rawget(row.icon, "_desat") == true end
     local function plain(row) return row:GetAlpha() == 1 and rawget(row.icon, "_desat") ~= true end
-    local DONE = "Done today on this character."
+    local DONE = "Already turned in on this character."
     local w2, w5, c1 = rowOf(900002), rowOf(900005), rowOf(900001)
     EXPECT(w2 and w5 and c1, "rows missing")
 
-    -- nothing turned in: every row plain, no Done today
+    -- nothing turned in: every row plain, no Already turned in
     EXPECT(plain(w2) and plain(w5) and plain(c1), "a row is grey with nothing turned in")
-    EXPECT(not tip(w2):find(DONE, 1, true), "Done today with nothing turned in: " .. tip(w2))
+    EXPECT(not tip(w2):find(DONE, 1, true), "Already turned in with nothing turned in: " .. tip(w2))
 
     -- turned in with the list open: the event greys it at once
     done[94000] = true
@@ -8933,9 +8933,9 @@ local function F119()
     EXPECT(plain(w5), "the other writ greyed")
     -- a crate is never a done writ, even sharing the quest field
     EXPECT(plain(c1), "a crate greyed")
-    EXPECT(tip(w2):find(DONE, 1, true), "no Done today on the turned-in writ: " .. tip(w2))
-    EXPECT(not tip(w5):find(DONE, 1, true), "Done today on the other writ")
-    EXPECT(not tip(c1):find(DONE, 1, true), "Done today on a crate")
+    EXPECT(tip(w2):find(DONE, 1, true), "no Already turned in on the turned-in writ: " .. tip(w2))
+    EXPECT(not tip(w5):find(DONE, 1, true), "Already turned in on the other writ")
+    EXPECT(not tip(c1):find(DONE, 1, true), "Already turned in on a crate")
 
     -- sorted the other way, the rows are reused: each follows its own entry
     CV.sortAsc = false
@@ -8943,11 +8943,11 @@ local function F119()
     w2, w5, c1 = rowOf(900002), rowOf(900005), rowOf(900001)
     EXPECT(grey(w2) and plain(w5) and plain(c1), "reused rows kept the wrong look")
 
-    -- the daily reset clears the flag: plain again on the next draw
+    -- the flag cleared: plain again on the next draw
     done[94000] = nil
     CV:Refresh()
     w2 = rowOf(900002)
-    EXPECT(plain(w2) and not tip(w2):find(DONE, 1, true), "still grey after the reset")
+    EXPECT(plain(w2) and not tip(w2):find(DONE, 1, true), "still grey after the flag cleared")
 
     -- no quest API: nothing greys, no error
     C_QuestLog = {}   -- no IsQuestFlaggedCompleted (a missing global reads as a stub here)
@@ -8966,7 +8966,7 @@ local function F119()
     if UI.frame:IsShown() then UI:Hide(); FLUSH() end
 end
 F119()
-print("  PASS F119 2.2.3: a writ this character turned in today greys out in Crates and writs with Done today in its tooltip; a turn-in with the list open shows at once; other writs and crates stay plain; reused rows follow their entry; plain again after the daily reset; no quest API, no grey")
+print("  PASS F119 2.2.3: a writ this character turned in greys out in Crates and writs with Already turned in on this character in its tooltip; a turn-in with the list open shows at once; other writs and crates stay plain; reused rows follow their entry; plain again when the flag clears; no quest API, no grey")
 
 -- F120 2.2.3 (Lucido): Skip vendor items. The checkbox left of the
 -- search box leaves vendor-sold materials (Data/Forever/VendorPrices.lua)
@@ -11230,8 +11230,8 @@ print("  PASS F136 2.2.7 D: the Show menu (All, Ready, On cooldown, Unknown, All
     local keepChars = {}
     for k, v in pairs(chars) do keepChars[k] = v end
     local keepS = {}
-    for _, k in ipairs({ "cooldownAlertFor", "cooldownAlertChat", "cooldownAlertSound", "cooldownAlertScreen",
-                         "cooldownAlertPopup", "cooldownAlertSummary" }) do keepS[k] = s[k] end
+    for _, k in ipairs({ "cooldownAlertFor", "cooldownAlertChat", "cooldownAlertSound", "cooldownAlertOnScreen",
+                         "cooldownAlertSummary" }) do keepS[k] = s[k] end
     local keep = { contacts = PB.db.contacts, alerted = PB.db.cooldownAlerted, time = time,
                    profs = chars[me].professions, inv = chars[me].inventory, shaker = chars[me].saltShakerReadyAt,
                    sound = PlaySound, show = StaticPopup_Show, hide = StaticPopup_Hide, dialogs = StaticPopupDialogs,
@@ -11239,7 +11239,21 @@ print("  PASS F136 2.2.7 D: the Show menu (All, Ready, On cooldown, Unknown, All
     -- set as a fresh install has them (F137's check at login); COMBAT_SWEEP
     -- (F93) clicked every box since
     s.cooldownAlertFor, s.cooldownAlertChat, s.cooldownAlertSound = "alts", true, false
-    s.cooldownAlertScreen, s.cooldownAlertPopup, s.cooldownAlertSummary = false, false, true
+    s.cooldownAlertOnScreen, s.cooldownAlertSummary = "none", true
+    -- a button click as the game makes it (Blizzard_StaticPopup's
+    -- StaticPopup_OnClick, the same on both clients): OnButton2 only with
+    -- selectCallbackByIndex, else button 2 calls OnCancel alone; true when
+    -- the pop-up closes
+    local function CLICK(D, index)
+        if D.selectCallbackByIndex then
+            local f = index == 1 and (D.OnAccept or D.OnButton1) or (D.OnCancel or D.OnButton2)
+            if not f then return false end
+            return not f(nil, nil, "clicked")
+        end
+        local f = index == 1 and (D.OnAccept or D.OnButton1) or D.OnCancel
+        if f then return not f(nil, nil, "clicked") end
+        return true
+    end
     local now = 1700000000
     time = function() return now end
     local sounds, popups, screen, hid = {}, {}, {}, 0
@@ -11304,24 +11318,19 @@ print("  PASS F136 2.2.7 D: the Show menu (All, Ready, On cooldown, Unknown, All
     chars[FR].professions.Tailoring.recipes["Mooncloth"].cooldownReadyAt = now + 30
     chars[GM].professions.Tailoring.recipes["Mooncloth"].cooldownReadyAt = now + 30
     now = now + 31
-    s.cooldownAlertSound, s.cooldownAlertScreen, s.cooldownAlertPopup = true, true, true
+    s.cooldownAlertSound, s.cooldownAlertOnScreen = true, "message"
     CDP:CheckAlerts()
     l = said()
     EXPECT(#l == 1 and l[1]:find("Mooncloth is ready (Fren).", 1, true), "the favorite's new time: " .. table.concat(l, " | "))
     EXPECT(#sounds == 1 and sounds[1] == SOUNDKIT.READY_CHECK, "the ready check sound once")
     EXPECT(#screen == 1 and screen[1] == "Mooncloth is ready (Fren).", "the screen message: " .. tostring(screen[1]))
-    EXPECT(#popups == 1 and popups[1].which == "PROFBUDDY_COOLDOWNS_READY"
-        and popups[1].text:find("Mooncloth (Fren)", 1, true), "the pop-up")
-    local D = StaticPopupDialogs.PROFBUDDY_COOLDOWNS_READY
-    EXPECT(D and D.button2 == "Open Cooldowns" and D.OnButton2 and not D.OnCancel, "the pop-up's Open Cooldowns button")
-    D.OnHide()
-    -- Everyone, two at once, in combat: a chat line each, one sound, one
-    -- screen line naming both; the pop-up waits for combat to end
+    EXPECT(#popups == 0, "a pop-up with On screen: Message")
+    -- Everyone, two at once, On screen: Message: a chat line each, one
+    -- sound, one screen line naming both, no pop-up
     s.cooldownAlertFor = "all"
     chars[ALT].professions.Tailoring.recipes["Mooncloth"].cooldownReadyAt = now + 10
     chars[GM].professions.Tailoring.recipes["Mooncloth"].cooldownReadyAt = now + 20
     now = now + 21
-    combat = true
     sounds, screen, popups = {}, {}, {}
     CDP:CheckAlerts()
     l = said()
@@ -11329,21 +11338,36 @@ print("  PASS F136 2.2.7 D: the Show menu (All, Ready, On cooldown, Unknown, All
         "two at once: " .. table.concat(l, " | "))
     EXPECT(#sounds == 1 and #screen == 1 and screen[1] == "Ready: Mooncloth (Galt), Mooncloth (Plain).",
         "one sound, one screen line: " .. tostring(screen[1]))
+    EXPECT(#popups == 0, "a pop-up with On screen: Message")
+    -- On screen: Pop-up box, in combat: no screen line; the pop-up waits
+    -- for combat to end and lists both
+    s.cooldownAlertOnScreen = "popup"
+    chars[ALT].professions.Tailoring.recipes["Mooncloth"].cooldownReadyAt = now + 10
+    chars[GM].professions.Tailoring.recipes["Mooncloth"].cooldownReadyAt = now + 20
+    now = now + 21
+    combat = true
+    sounds, screen, popups = {}, {}, {}
+    CDP:CheckAlerts()
+    said()
+    EXPECT(#sounds == 1 and #screen == 0, "a screen line with On screen: Pop-up box")
     EXPECT(#popups == 0, "the pop-up showed in combat")
     combat = false
     FIRE("PLAYER_REGEN_ENABLED")
-    EXPECT(#popups == 1 and popups[1].text:find("Mooncloth (Galt)\nMooncloth (Plain)", 1, true), "the pop-up after combat: "
+    EXPECT(#popups == 1 and popups[1].which == "PROFBUDDY_COOLDOWNS_READY"
+        and popups[1].text:find("Mooncloth (Galt)\nMooncloth (Plain)", 1, true), "the pop-up after combat: "
         .. tostring(popups[1] and popups[1].text))
+    local D = StaticPopupDialogs.PROFBUDDY_COOLDOWNS_READY
+    EXPECT(D and D.button1 and D.button2 == "Open Cooldowns", "the pop-up's buttons")
+    -- clicked as the game clicks: Okay closes it and opens nothing; Open
+    -- Cooldowns closes it and opens the tab (TEST-E: it did nothing)
+    for i, tab in ipairs(PB.UI.frame.tabs) do if tab.name == "shuffle" then PB.UI:SelectTab(i) end end
+    EXPECT(CLICK(D, 1) and PB.UI.frame.tabs[PB.UI.activeTab].name == "shuffle", "Okay did not just close the pop-up")
     D.OnHide()
-    -- Open Cooldowns opens the tab
-    D.OnButton2()
-    if PB.UI.frame:IsShown() and PB.UI.frame.tabs[PB.UI.activeTab].name == "cooldowns" then
-        for i, tab in ipairs(PB.UI.frame.tabs) do if tab.name == "shuffle" then PB.UI:SelectTab(i) end end
-        D.OnButton2()
-    end
+    EXPECT(CLICK(D, 2), "Open Cooldowns did not close the pop-up")
     EXPECT(PB.UI.frame:IsShown() and PB.UI.frame.tabs[PB.UI.activeTab].name == "cooldowns", "Open Cooldowns did not open the tab")
+    D.OnHide()
     -- the login summary: one line for what came ready while away
-    s.cooldownAlertSound, s.cooldownAlertScreen, s.cooldownAlertPopup = false, false, false
+    s.cooldownAlertSound, s.cooldownAlertOnScreen = false, "none"
     chars[me].professions.Alchemy.recipes["Transmute: Arcanite"].cooldownReadyAt = now + 100
     chars[ALT].professions.Tailoring.recipes["Mooncloth"].cooldownReadyAt = now + 200
     now = now + 3600
@@ -11375,14 +11399,35 @@ print("  PASS F136 2.2.7 D: the Show menu (All, Ready, On cooldown, Unknown, All
     EXPECT(table.concat(o, ",") == "Off,You and alts,You, alts and favorites,Everyone", "the Alert for choices: " .. table.concat(o, ","))
     for _, b in ipairs(dd.optionBtns) do if b.value == "Everyone" then b:GetScript("OnClick")(b) end end
     EXPECT(s.cooldownAlertFor == "all", "picking Everyone: " .. tostring(s.cooldownAlertFor))
-    EXPECT(TSF.cooldownAlertChatCB and TSF.cooldownAlertSoundCB and TSF.cooldownAlertScreenCB and TSF.cooldownAlertPopupCB
-        and TSF.cooldownAlertSummaryCB, "an Alert with check box missing")
+    EXPECT(TSF.cooldownAlertChatCB and TSF.cooldownAlertSoundCB and TSF.cooldownAlertSummaryCB
+        and not TSF.cooldownAlertScreenCB and not TSF.cooldownAlertPopupCB, "the Alert with check boxes")
     -- the mock check box reads unticked: say ticked, then click
-    local cb = TSF.cooldownAlertPopupCB
+    local cb = TSF.cooldownAlertSoundCB
     rawset(cb, "GetChecked", function() return true end)
     cb:GetScript("OnClick")(cb)
     rawset(cb, "GetChecked", nil)
-    EXPECT(s.cooldownAlertPopup == true and cb.settingKey == "cooldownAlertPopup", "Pop-up box did not tick")
+    EXPECT(s.cooldownAlertSound == true and cb.settingKey == "cooldownAlertSound", "Sound did not tick")
+    -- On screen: one of Nothing, Message, Pop-up box
+    local od = TSF.cooldownAlertOnScreenDD
+    o = {}
+    for _, b in ipairs(od.optionBtns) do if b:IsShown() then o[#o + 1] = b.value end end
+    EXPECT(table.concat(o, ",") == "Nothing,Message,Pop-up box", "the On screen choices: " .. table.concat(o, ","))
+    for _, b in ipairs(od.optionBtns) do if b.value == "Pop-up box" then b:GetScript("OnClick")(b) end end
+    EXPECT(s.cooldownAlertOnScreen == "popup", "picking Pop-up box: " .. tostring(s.cooldownAlertOnScreen))
+    for _, b in ipairs(od.optionBtns) do if b.value == "Message" then b:GetScript("OnClick")(b) end end
+    EXPECT(s.cooldownAlertOnScreen == "message", "picking Message: " .. tostring(s.cooldownAlertOnScreen))
+    -- a 2.2.7 test build's two boxes become the one choice; both ticked
+    -- keeps the pop-up; a set choice stays
+    local function mig(t) PB:MigrateAlertOnScreen(t); return t end
+    local m1 = mig({ cooldownAlertScreen = true, cooldownAlertPopup = true })
+    local m2 = mig({ cooldownAlertScreen = true, cooldownAlertPopup = false })
+    local m3 = mig({ cooldownAlertScreen = false, cooldownAlertPopup = false })
+    local m4 = mig({ cooldownAlertOnScreen = "message", cooldownAlertPopup = true })
+    local m5 = mig({})
+    EXPECT(m1.cooldownAlertOnScreen == "popup" and m2.cooldownAlertOnScreen == "message"
+        and m3.cooldownAlertOnScreen == "none" and m4.cooldownAlertOnScreen == "message" and m5.cooldownAlertOnScreen == nil
+        and m1.cooldownAlertPopup == nil and m1.cooldownAlertScreen == nil and m4.cooldownAlertPopup == nil,
+        "the old boxes' move to On screen")
 
     time, PlaySound, StaticPopup_Show, StaticPopup_Hide, StaticPopupDialogs, InCombatLockdown =
         keep.time, keep.sound, keep.show, keep.hide, keep.dialogs, keep.icl
@@ -11394,6 +11439,145 @@ print("  PASS F136 2.2.7 D: the Show menu (All, Ready, On cooldown, Unknown, All
     for k, v in pairs(keepS) do s[k] = v end
     CDP.popupLines, CDP.popupWaiting = nil, nil
 end)()
-print("  PASS F137 2.2.7 G: cooldown-ready alerts: the first check after updating marks and says nothing; a row alerts once per ready time, a reload or second check repeating nothing; You and alts leaves friends out, You, alts and favorites adds a starred friend's new time only, Everyone adds a guildmate; a chat line each, one ready check sound, one screen line, one pop-up with Open Cooldowns that waits for combat to end; the login summary in one line, none with it off; Off says nothing and turning it on alerts no old time; the Settings dropdown and check boxes")
+print("  PASS F137 2.2.7 G: cooldown-ready alerts: the first check after updating marks and says nothing; a row alerts once per ready time, a reload or second check repeating nothing; You and alts leaves friends out, You, alts and favorites adds a starred friend's new time only, Everyone adds a guildmate; a chat line each, one ready check sound, and On screen's one choice: a screen line, or a pop-up that waits for combat to end, whose Okay closes it and whose Open Cooldowns opens the tab, clicked as the game clicks; the login summary in one line, none with it off; Off says nothing and turning it on alerts no old time; the Settings dropdowns and check boxes; a test build's two boxes move to On screen")
 
-print("ALL FOREVER TESTS PASS (137)")
+-- F138 2.2.7 H2 (m4ru 12-09/10): writs are one-time per character since
+-- Forever's 12-08 hotfix, so each character saves the writs it turned in
+-- (writsDone) at login and on a turn-in, and a writ's tooltip names your
+-- other characters that have not turned it in, and those not seen since
+-- the update. Friends and guildmates are never listed; an opposite-faction
+-- alt follows Show opposite faction alts; writsDone is never sent
+local function F138()
+    local PB = ProfBuddy
+    local SP, CV, UI, S = PB.ShufflePanel, PB.CratesView, PB.UI, PB.db.settings
+    local keepW, keepWr, keepWB, keepWU = PB.Waylaid, PB.Writs, PB.WaylaidBundles, PB.WaylaidUnopened
+    local keepQL, keepX = rawget(_G, "C_QuestLog"), S.showCrossFactionAlts
+    local keepAuc, keepAucOn, keepShow = Auctionator, S.priceAuctionator, S.showPrices
+    local chars, me = PB.db.characters, PB:PlayerKey()
+    local keepChars = {}
+    for k, v in pairs(chars) do keepChars[k] = v end
+    local keepMine = chars[me].writsDone
+    for k in pairs(chars) do if k ~= me then chars[k] = nil end end
+    PB.WaylaidBundles, PB.WaylaidUnopened = nil, nil
+    PB.Waylaid = { [900001] = { 2318, 14, 94000, "Light Leather" } }
+    PB.Writs = { [900002] = { 2304, 1, 94000, "Light Armor Kit" }, [900005] = { 765, 1, 94001, "Silverleaf" } }
+    S.priceAuctionator, S.showPrices = true, true
+    Auctionator = { API = { v1 = {
+        GetAuctionPriceByItemID = function(_, id) return ({ [2318] = 50, [2304] = 200, [765] = 10 })[id] end,
+        GetAuctionAgeByItemID = function() return 0 end } } }
+    PB.Prices:ResetListCache()
+    local done = {}
+    C_QuestLog = { IsQuestFlaggedCompleted = function(q) return done[q] == true end }
+    local mine = UnitFactionGroup("player")
+    local other = mine == "Horde" and "Alliance" or "Horde"
+    local A, B, C, X, FR = "Bee Alt-Realm", "Aay Alt-Realm", "Cee Alt-Realm", "Ex Alt-Realm", "Fren Pal-Realm"
+    chars[A] = { class = "MAGE", faction = mine, writsDone = {} }
+    chars[B] = { class = "MAGE", faction = mine, writsDone = { [900002] = true } }
+    chars[C] = { class = "MAGE", faction = mine }                          -- not seen since 2.2.7
+    chars[X] = { class = "MAGE", faction = other, writsDone = {} }
+    chars[FR] = { isRemote = true, class = "MAGE", faction = mine, writsDone = {} }
+    S.showCrossFactionAlts = false
+
+    -- login saves this character's own: the flagged writ only, never a crate
+    chars[me].writsDone = nil
+    done[94000] = true
+    FIRE("PLAYER_ENTERING_WORLD", false, false)
+    local wd = chars[me].writsDone
+    EXPECT(type(wd) == "table" and wd[900002] == true and not wd[900005] and not wd[900001], "login save wrong")
+    -- a turn-in saves at once from the event's quest ID, flag set or not
+    FIRE("QUEST_TURNED_IN", 94001, 0, 0)
+    EXPECT(chars[me].writsDone[900005] == true and chars[me].writsDone[900002] == true, "turn-in save wrong")
+    -- nothing flagged: an empty list, not nil (known, none done)
+    done = {}
+    FIRE("PLAYER_ENTERING_WORLD", false, false)
+    EXPECT(type(chars[me].writsDone) == "table" and next(chars[me].writsDone) == nil, "empty save wrong")
+
+    -- the lists: you, friends and the other faction left out, sorted
+    local function names(t) return table.concat(t, ",") end
+    local notYet, unknown, any = CV:WritAlts(900002)
+    EXPECT(names(notYet) == "Bee Alt" and names(unknown) == "Cee Alt" and any, "lists 1: " .. names(notYet) .. " / " .. names(unknown))
+    notYet = CV:WritAlts(900005)
+    EXPECT(names(notYet) == "Aay Alt,Bee Alt", "lists 2: " .. names(notYet))
+    S.showCrossFactionAlts = true
+    notYet = CV:WritAlts(900005)
+    EXPECT(names(notYet) == "Aay Alt,Bee Alt,Ex Alt", "opposite faction shown: " .. names(notYet))
+    S.showCrossFactionAlts = false
+
+    -- the tooltip
+    UI:Show()
+    local idx
+    for i, tab in ipairs(UI.frame.tabs) do if tab.name == "shuffle" then idx = i end end
+    UI:SelectTab(idx); FLUSH()
+    SP.viewBtns.crates:GetScript("OnClick")(SP.viewBtns.crates); FLUSH()
+    CV.typeFilter, CV.profFilter, CV.bagsOnly, CV.readyOnly, CV.sortKey, CV.sortAsc = "All", nil, false, false, "cost", true
+    CV:Refresh()
+    local function rowOf(id)
+        for _, row in ipairs(CV.rows) do
+            if row._entry and row._entry.id == id and row:IsShown() then return row end
+        end
+    end
+    EXPECT(rowOf(900001) and rowOf(900002) and rowOf(900005), "F138 rows missing")
+    local function tip(row)
+        local lines = {}
+        local keepADL, keepAL, keepSID = GameTooltip.AddDoubleLine, GameTooltip.AddLine, GameTooltip.SetItemByID
+        rawset(GameTooltip, "AddDoubleLine", function(_, l, r) lines[#lines + 1] = tostring(l) .. " " .. tostring(r) end)
+        rawset(GameTooltip, "AddLine", function(_, l) lines[#lines + 1] = tostring(l) end)
+        rawset(GameTooltip, "SetItemByID", function() end)
+        row:GetScript("OnEnter")(row)
+        rawset(GameTooltip, "AddDoubleLine", keepADL); rawset(GameTooltip, "AddLine", keepAL); rawset(GameTooltip, "SetItemByID", keepSID)
+        return table.concat(lines, " | ")
+    end
+    local function has(t, s) return t:find(s, 1, true) ~= nil end
+    done[94000] = true
+    local t2 = tip(rowOf(900002))
+    EXPECT(has(t2, "Already turned in on this character.") and has(t2, "Not turned in yet: Bee Alt")
+        and has(t2, "Not known yet: Cee Alt (log in once)") and not has(t2, "Fren") and not has(t2, "Ex Alt")
+        and not has(t2, "all your alts"), "tooltip 1: " .. t2)
+    local t5 = tip(rowOf(900005))
+    EXPECT(not has(t5, "Already turned in") and has(t5, "Not turned in yet: Aay Alt, Bee Alt"), "tooltip 2: " .. t5)
+    -- a crate gets none of it
+    local t1 = tip(rowOf(900001))
+    EXPECT(not has(t1, "turned in") and not has(t1, "Not known"), "crate tooltip: " .. t1)
+    -- every alt done: one line
+    chars[A].writsDone[900002], chars[C].writsDone = true, { [900002] = true }
+    t2 = tip(rowOf(900002))
+    EXPECT(has(t2, "Turned in on all your alts.") and not has(t2, "Not turned in yet") and not has(t2, "Not known"), "all done: " .. t2)
+    -- no other characters: no alt line at all
+    chars[A], chars[B], chars[C], chars[X] = nil, nil, nil, nil
+    t2 = tip(rowOf(900002))
+    EXPECT(not has(t2, "all your alts") and not has(t2, "Not turned in yet") and not has(t2, "Not known"), "no alts: " .. t2)
+    -- the row greys for this character only, as before
+    done = {}
+    CV:Refresh()
+    EXPECT(rowOf(900002):GetAlpha() == 1, "grey without this character's turn-in")
+
+    -- never sent: no writsDone anywhere in what friends get
+    chars[me].writsDone = { [900002] = true }
+    local ok, payload = pcall(function() return PB.Comm:BuildFullPayload() end)
+    EXPECT(ok and type(payload) == "table", "payload: " .. tostring(payload))
+    local seen = {}
+    local function walk(t)
+        if seen[t] then return false end
+        seen[t] = true
+        for k, v in pairs(t) do
+            if k == "writsDone" then return true end
+            if type(v) == "table" and walk(v) then return true end
+        end
+        return false
+    end
+    EXPECT(not walk(payload), "writsDone is in the sync payload")
+
+    for k in pairs(chars) do chars[k] = nil end
+    for k, v in pairs(keepChars) do chars[k] = v end
+    chars[me].writsDone = keepMine
+    C_QuestLog, S.showCrossFactionAlts = keepQL, keepX
+    Auctionator, S.priceAuctionator, S.showPrices = keepAuc, keepAucOn, keepShow
+    PB.Prices:ResetListCache()
+    PB.Waylaid, PB.Writs, PB.WaylaidBundles, PB.WaylaidUnopened = keepW, keepWr, keepWB, keepWU
+    SP:SetView("shuffle")
+    if UI.frame:IsShown() then UI:Hide(); FLUSH() end
+end
+F138()
+print("  PASS F138 2.2.7 H2: each character saves the writs it turned in at login and on a turn-in; a writ's tooltip says Already turned in on this character, then Not turned in yet with your other characters and Not known yet (log in once) for those not seen since, sorted; friends and the other faction (unless shown) left out; Turned in on all your alts when all have; nothing on a crate or with no alts; the row greys for this character only; writsDone is never sent")
+
+print("ALL FOREVER TESTS PASS (138)")

@@ -971,7 +971,7 @@ end
 ----------------------------------------------------------------------
 -- Ready alerts (2.2.7): when a cooldown the "Alert when a cooldown is
 -- ready for" setting covers comes ready, PB says so the ways "Alert with"
--- ticks (chat line, sound, message on screen, pop-up box). Each row alerts
+-- ticks (chat line, sound) and "On screen" picks (message or pop-up box). Each row alerts
 -- once for each ready time: ProfBuddyDB.cooldownAlerted keeps the last
 -- one seen per row, account-wide, so another character does not repeat
 -- it. The first check after login sends what came ready while you were
@@ -992,6 +992,13 @@ CDP.ALERT_FOR_LABELS = {
     alts = "You and alts",
     favs = "You, alts and favorites",
     all  = "Everyone",
+}
+-- One of the two only: the game shows both at the top center, overlapping
+CDP.ON_SCREEN_ORDER = { "none", "message", "popup" }
+CDP.ON_SCREEN_LABELS = {
+    none    = "Nothing",
+    message = "Message",
+    popup   = "Pop-up box",
 }
 local ALERT_POPUP = "PROFBUDDY_COOLDOWNS_READY"
 local ALERT_COLOR = { r = 1, g = 0.82, b = 0 }
@@ -1071,8 +1078,9 @@ function CDP:SendAlerts(rows, summary)
     if s.cooldownAlertSound and PlaySound and SOUNDKIT and SOUNDKIT.READY_CHECK then
         PlaySound(SOUNDKIT.READY_CHECK)
     end
-    if s.cooldownAlertScreen then self:ScreenMessage(one) end
-    if s.cooldownAlertPopup then
+    local onScreen = s.cooldownAlertOnScreen
+    if onScreen == "message" then self:ScreenMessage(one) end
+    if onScreen == "popup" then
         local lines = self.popupLines or {}
         self.popupLines = lines
         if summary then lines[#lines + 1] = "Ready while you were away:" end
@@ -1094,7 +1102,10 @@ function CDP:ScreenMessage(text)
 end
 
 -- The pop-up: OK, or Open Cooldowns. In combat it waits for combat to
--- end (PLAYER_REGEN_ENABLED); what comes meanwhile joins its list.
+-- end (PLAYER_REGEN_ENABLED); what comes meanwhile joins its list. Both
+-- clients' StaticPopup_OnClick call OnButton2 only with
+-- selectCallbackByIndex (else button 2 calls OnCancel alone), and then a
+-- button without its own OnButton does not close the pop-up.
 function CDP:ShowAlertPopup()
     if not (self.popupLines and #self.popupLines > 0) then return end
     if InCombatLockdown and InCombatLockdown() then
@@ -1107,6 +1118,8 @@ function CDP:ShowAlertPopup()
             text = "%s",
             button1 = OKAY or "OK",
             button2 = "Open Cooldowns",
+            selectCallbackByIndex = true,
+            OnButton1 = function() end,
             OnButton2 = function() CDP:Toggle() end,
             OnHide = function() CDP.popupLines = nil end,
             timeout = 0,

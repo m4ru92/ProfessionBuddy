@@ -7861,236 +7861,23 @@ function TSF:BuildSettingsPanel(parent)
     self.cooldownAlertChatCB = MakeCheckbox("Chat line", "cooldownAlertChat", yLeft)
     self.cooldownAlertSoundCB = MakeCheckbox("Sound", "cooldownAlertSound", yLeft, COL_LEFT + 170)
     yLeft = yLeft - 26
-    self.cooldownAlertScreenCB = MakeCheckbox("Message on screen", "cooldownAlertScreen", yLeft)
-    self.cooldownAlertPopupCB = MakeCheckbox("Pop-up box", "cooldownAlertPopup", yLeft, COL_LEFT + 170)
-    yLeft = yLeft - 26
+    -- One or the other: the game puts both at the top center, overlapping
+    local onScreenOpts = {}
+    for i, k in ipairs(CDPa.ON_SCREEN_ORDER) do onScreenOpts[i] = CDPa.ON_SCREEN_LABELS[k] end
+    local onScreenDD = CreateDropdown(content, 322, onScreenOpts,
+        CDPa.ON_SCREEN_LABELS[settings.cooldownAlertOnScreen] or CDPa.ON_SCREEN_LABELS.none,
+        function(val)
+            for k, label in pairs(CDPa.ON_SCREEN_LABELS) do
+                if label == val then settings.cooldownAlertOnScreen = k end
+            end
+        end,
+        "On screen: ")
+    onScreenDD:SetPoint("TOPLEFT", content, "TOPLEFT", COL_LEFT + 4, yLeft)
+    self.cooldownAlertOnScreenDD = onScreenDD
+    yLeft = yLeft - 30
     self.cooldownAlertSummaryCB = MakeCheckbox("Summary of ready cooldowns at login", "cooldownAlertSummary", yLeft)
     yLeft = yLeft - 28   -- the 24 px check box and 4 px, matching the top
 
-    -- ── Prices section (Prices.lua) ───────────────────────────
-    yLeft = yLeft - 20
-
-    local priceHeader = content:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-    priceHeader:SetPoint("TOPLEFT", COL_LEFT, yLeft)
-    priceHeader:SetText("Prices")
-    priceHeader:SetTextColor(1, 0.82, 0)
-    yLeft = yLeft - 20
-
-    yLeft = yLeft - 6
-
-    local P = addon.Prices
-    local function PricesChanged() if P then P:Changed() end end
-    local showPricesCB = MakeCheckbox("Show prices", "showPrices", yLeft)
-    yLeft = yLeft - 26
-    -- Auctionator and TSM are read only when installed; otherwise the box
-    -- is gray and says so
-    local aucCB = MakeCheckbox(P and P:HasAuctionator() and "Auctionator prices"
-        or "Auctionator prices (not installed)", "priceAuctionator", yLeft, COL_LEFT + 20)
-    yLeft = yLeft - 26
-    local tsmCB = MakeCheckbox(P and P:HasTSM() and "TSM prices" or "TSM prices (not installed)",
-        "priceTSM", yLeft, COL_LEFT + 20)
-    yLeft = yLeft - 26
-    -- The price source on its own line: "TSM prices (not installed)" ran
-    -- under a box placed beside it (TEST-a)
-    local tsmLabel = content:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-    tsmLabel:SetPoint("TOPLEFT", COL_LEFT + 48, yLeft - 4)
-    tsmLabel:SetText("TSM price source:")
-    tsmLabel:SetTextColor(0.9, 0.9, 0.9)
-    local tsmBox = CreateFrame("EditBox", nil, content, "InputBoxTemplate")
-    tsmBox:SetSize(120, 20)
-    tsmBox:SetPoint("LEFT", tsmLabel, "RIGHT", 10, 0)
-    tsmBox:SetAutoFocus(false)
-    tsmBox:SetText(settings.priceTSMSource or "DBMarket")
-    tsmBox:SetCursorPosition(0)
-    local function SaveTSMSource(box)
-        local typed = strtrim(box:GetText() or "")
-        if typed == "" then typed = "DBMarket" end
-        box:SetText(typed)
-        box:SetCursorPosition(0)
-        -- red when TSM does not accept the source
-        if P and P:TSMSourceValid(typed) == false then
-            box:SetTextColor(1, 0.27, 0.27)
-        else
-            box:SetTextColor(1, 1, 1)
-        end
-        if settings.priceTSMSource ~= typed then
-            settings.priceTSMSource = typed
-            PricesChanged()
-        end
-    end
-    tsmBox:SetScript("OnEnterPressed", function(box) SaveTSMSource(box); box:ClearFocus() end)
-    tsmBox:SetScript("OnEscapePressed", function(box)
-        box:SetText(settings.priceTSMSource or "DBMarket")
-        box:ClearFocus()
-    end)
-    tsmBox:SetScript("OnEditFocusLost", SaveTSMSource)
-    tsmBox:SetScript("OnEnter", function(box)
-        GameTooltip:SetOwner(box, "ANCHOR_RIGHT")
-        GameTooltip:SetText("TSM price source", 1, 1, 1)
-        GameTooltip:AddLine("Any TSM price source, such as DBMarket or DBMinBuyout. Red when TSM does not accept it.",
-            nil, nil, nil, true)
-        GameTooltip:Show()
-    end)
-    tsmBox:SetScript("OnLeave", function() GameTooltip:Hide() end)
-    self.priceTSMBox = tsmBox
-    yLeft = yLeft - 30
-
-    local STALE_ORDER = { 3, 7, 14, 30 }
-    local staleOpts = {}
-    for i, d in ipairs(STALE_ORDER) do staleOpts[i] = d .. " days" end
-    local staleDD = CreateDropdown(content, 322, staleOpts, (settings.priceStaleDays or 7) .. " days",
-        function(val)
-            settings.priceStaleDays = tonumber(val:match("^(%d+)")) or 7
-            PricesChanged()
-        end,
-        "Prices turn gray after: ")
-    staleDD:SetPoint("TOPLEFT", content, "TOPLEFT", COL_LEFT + 4, yLeft)
-    self.priceStaleDD = staleDD
-    yLeft = yLeft - 30
-
-    local INTER_LABELS = { both = "Buy and craft prices", cheaper = "Cheaper price only" }
-    local interDD = CreateDropdown(content, 322, { INTER_LABELS.both, INTER_LABELS.cheaper },
-        INTER_LABELS[settings.priceIntermediates] or INTER_LABELS.both,
-        function(val)
-            settings.priceIntermediates = (val == INTER_LABELS.cheaper) and "cheaper" or "both"
-            PricesChanged()
-        end,
-        "Crafted materials: ")
-    interDD:SetPoint("TOPLEFT", content, "TOPLEFT", COL_LEFT + 4, yLeft)
-    self.priceInterDD = interDD
-    yLeft = yLeft - 30
-
-    -- What the crafted item sells for: the vendor's price beside the
-    -- auction price, or only the better of the two (auction less 5%)
-    local vendorSellCB = MakeCheckbox("Show vendor sale price", "priceVendorSell", yLeft)
-    yLeft = yLeft - 26
-    local betterCB = MakeCheckbox("Only show the better sale price", "priceBetterSale", yLeft, COL_LEFT + 20)
-    yLeft = yLeft - 26
-    -- The recipe list: a Profit or Cost column (both Sort choices too) and
-    -- a filter. One column at a time: both leave the name a third of the
-    -- row (2.2.6, rokartm; the old Profit box carries over, Core.lua).
-    local LIST_SHOWS = { none = "Nothing", profit = "Profit", cost = "Cost" }
-    local listDD = CreateDropdown(content, 322, { LIST_SHOWS.none, LIST_SHOWS.profit, LIST_SHOWS.cost },
-        LIST_SHOWS[settings.priceListShows] or LIST_SHOWS.none,
-        function(val)
-            for k, label in pairs(LIST_SHOWS) do
-                if label == val then settings.priceListShows = k end
-            end
-            PricesChanged()
-            if TSF.scrollBar then TSF:RefreshRecipeList() end
-        end,
-        "Recipe list shows: ")
-    listDD:SetPoint("TOPLEFT", content, "TOPLEFT", COL_LEFT + 4, yLeft)
-    local function SyncListDD()
-        local label = LIST_SHOWS[settings.priceListShows] or LIST_SHOWS.none
-        listDD:SetValue(label)
-    end
-    self.priceListDD = listDD
-    yLeft = yLeft - 30
-    local hideLossCB = MakeCheckbox("Hide crafts at a loss", "priceHideLoss", yLeft)
-    yLeft = yLeft - 30
-    local function ListChanged()
-        PricesChanged()
-        if TSF.scrollBar then TSF:RefreshRecipeList() end
-    end
-    -- Vendor shuffle (2.2.0): the minimum profit a craft needs to be listed
-    -- in the Shuffle tab and the Vendor shuffle view (also set in the tab)
-    local shuffleOpts = {}
-    for i, c in ipairs(P and P.SHUFFLE_MINS or {}) do shuffleOpts[i] = P:ShuffleMinLabel(c) end
-    local shuffleDD = CreateDropdown(content, 322, shuffleOpts,
-        P and P:ShuffleMinLabel(P:ShuffleMin()) or "",
-        function(val)
-            for _, c in ipairs(P.SHUFFLE_MINS) do
-                if P:ShuffleMinLabel(c) == val then settings.shuffleMinProfit = c end
-            end
-            ListChanged()
-            if addon.ShufflePanel and addon.ShufflePanel.parent then addon.ShufflePanel:Repaint() end
-        end,
-        "Vendor shuffle minimum: ")
-    shuffleDD:SetPoint("TOPLEFT", content, "TOPLEFT", COL_LEFT + 4, yLeft)
-    self.shuffleMinDD = shuffleDD
-    yLeft = yLeft - 30
-
-    local clearBtn = CreateFrame("Button", nil, content, "UIPanelButtonTemplate")
-    clearBtn:SetSize(160, 22)
-    clearBtn:SetPoint("TOPLEFT", COL_LEFT + 4, yLeft)
-    clearBtn:SetText("Clear recorded prices")
-    clearBtn:SetScript("OnClick", function()
-        if not StaticPopupDialogs["PROFBUDDY_CLEAR_PRICES"] then
-            StaticPopupDialogs["PROFBUDDY_CLEAR_PRICES"] = {
-                text = "Clear every auction and vendor price ProfessionBuddy recorded? Auctionator, TSM and the built-in vendor prices stay.",
-                button1 = "Clear",
-                button2 = "Cancel",
-                OnAccept = function() if P then P:ClearRecorded() end end,
-                timeout = 0,
-                whileDead = true,
-                hideOnEscape = true,
-                preferredIndex = 3,
-            }
-        end
-        StaticPopup_Show("PROFBUDDY_CLEAR_PRICES")
-    end)
-    self.priceClearBtn = clearBtn
-    yLeft = yLeft - 26
-
-    local priceNote = content:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
-    priceNote:SetPoint("TOPLEFT", COL_LEFT + 4, yLeft)
-    priceNote:SetWidth(322)
-    priceNote:SetJustifyH("LEFT")
-    priceNote:SetText("|cff888888Order: Auctionator, TSM, prices ProfessionBuddy recorded, then the vendor. A material a vendor sells is never priced above the vendor's price.|r")
-    yLeft = yLeft - 30
-
-    -- The sources and the boxes below Show prices are gray while it is off;
-    -- Auctionator and TSM stay gray while not installed
-    local function UpdatePriceSub()
-        local on = settings.showPrices ~= false
-        local function Set(widget, enabled)
-            if enabled then widget:Enable(); widget:SetAlpha(1) else widget:Disable(); widget:SetAlpha(0.4) end
-        end
-        Set(aucCB, on and P and P:HasAuctionator())
-        Set(tsmCB, on and P and P:HasTSM())
-        Set(tsmBox, on and P and P:HasTSM() and settings.priceTSM ~= false)
-        tsmLabel:SetAlpha((on and P and P:HasTSM() and settings.priceTSM ~= false) and 1 or 0.4)
-        Set(clearBtn, on)
-        Set(vendorSellCB, on)
-        Set(betterCB, on and settings.priceVendorSell ~= false)
-        Set(hideLossCB, on)
-        listDD:SetAlpha(on and 1 or 0.4)
-        staleDD:SetAlpha(on and 1 or 0.4)
-        interDD:SetAlpha(on and 1 or 0.4)
-        shuffleDD:SetAlpha(on and 1 or 0.4)
-    end
-    showPricesCB:SetScript("OnClick", function(cb)
-        settings.showPrices = cb:GetChecked() and true or false
-        UpdatePriceSub()
-        ListChanged()
-    end)
-    aucCB:SetScript("OnClick", function(cb)
-        settings.priceAuctionator = cb:GetChecked() and true or false
-        PricesChanged()
-    end)
-    tsmCB:SetScript("OnClick", function(cb)
-        settings.priceTSM = cb:GetChecked() and true or false
-        UpdatePriceSub()
-        PricesChanged()
-    end)
-    vendorSellCB:SetScript("OnClick", function(cb)
-        settings.priceVendorSell = cb:GetChecked() and true or false
-        UpdatePriceSub()
-        ListChanged()
-    end)
-    betterCB:SetScript("OnClick", function(cb)
-        settings.priceBetterSale = cb:GetChecked() and true or false
-        ListChanged()
-    end)
-    hideLossCB:SetScript("OnClick", function(cb)
-        settings.priceHideLoss = cb:GetChecked() and true or false
-        ListChanged()
-    end)
-    UpdatePriceSub()
-    self.showPricesCB, self.priceAucCB, self.priceTSMCB = showPricesCB, aucCB, tsmCB
-    self.priceVendorSellCB, self.priceBetterCB = vendorSellCB, betterCB
-    self.priceHideLossCB, self.priceTSMLabel = hideLossCB, tsmLabel
 
 
     -- ════════════════════════════════════════════════════════════
@@ -8379,6 +8166,232 @@ function TSF:BuildSettingsPanel(parent)
     notifNote:SetText("|cff888888The Orders tab count badge is always shown.|r")
     yRight = yRight - 16
 
+    -- ── Prices section (Prices.lua) ───────────────────────────
+    -- In the right column since 2.2.7: the left one ran far longer
+    yRight = yRight - 22
+
+    local priceHeader = content:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+    priceHeader:SetPoint("TOPLEFT", COL_RIGHT, yRight)
+    priceHeader:SetText("Prices")
+    priceHeader:SetTextColor(1, 0.82, 0)
+    yRight = yRight - 20
+
+    yRight = yRight - 6
+
+    local P = addon.Prices
+    local function PricesChanged() if P then P:Changed() end end
+    local showPricesCB = MakeCheckbox("Show prices", "showPrices", yRight, COL_RIGHT)
+    yRight = yRight - 26
+    -- Auctionator and TSM are read only when installed; otherwise the box
+    -- is gray and says so
+    local aucCB = MakeCheckbox(P and P:HasAuctionator() and "Auctionator prices"
+        or "Auctionator prices (not installed)", "priceAuctionator", yRight, COL_RIGHT + 20)
+    yRight = yRight - 26
+    local tsmCB = MakeCheckbox(P and P:HasTSM() and "TSM prices" or "TSM prices (not installed)",
+        "priceTSM", yRight, COL_RIGHT + 20)
+    yRight = yRight - 26
+    -- The price source on its own line: "TSM prices (not installed)" ran
+    -- under a box placed beside it (TEST-a)
+    local tsmLabel = content:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+    tsmLabel:SetPoint("TOPLEFT", COL_RIGHT + 48, yRight - 4)
+    tsmLabel:SetText("TSM price source:")
+    tsmLabel:SetTextColor(0.9, 0.9, 0.9)
+    local tsmBox = CreateFrame("EditBox", nil, content, "InputBoxTemplate")
+    tsmBox:SetSize(120, 20)
+    tsmBox:SetPoint("LEFT", tsmLabel, "RIGHT", 10, 0)
+    tsmBox:SetAutoFocus(false)
+    tsmBox:SetText(settings.priceTSMSource or "DBMarket")
+    tsmBox:SetCursorPosition(0)
+    local function SaveTSMSource(box)
+        local typed = strtrim(box:GetText() or "")
+        if typed == "" then typed = "DBMarket" end
+        box:SetText(typed)
+        box:SetCursorPosition(0)
+        -- red when TSM does not accept the source
+        if P and P:TSMSourceValid(typed) == false then
+            box:SetTextColor(1, 0.27, 0.27)
+        else
+            box:SetTextColor(1, 1, 1)
+        end
+        if settings.priceTSMSource ~= typed then
+            settings.priceTSMSource = typed
+            PricesChanged()
+        end
+    end
+    tsmBox:SetScript("OnEnterPressed", function(box) SaveTSMSource(box); box:ClearFocus() end)
+    tsmBox:SetScript("OnEscapePressed", function(box)
+        box:SetText(settings.priceTSMSource or "DBMarket")
+        box:ClearFocus()
+    end)
+    tsmBox:SetScript("OnEditFocusLost", SaveTSMSource)
+    tsmBox:SetScript("OnEnter", function(box)
+        GameTooltip:SetOwner(box, "ANCHOR_RIGHT")
+        GameTooltip:SetText("TSM price source", 1, 1, 1)
+        GameTooltip:AddLine("Any TSM price source, such as DBMarket or DBMinBuyout. Red when TSM does not accept it.",
+            nil, nil, nil, true)
+        GameTooltip:Show()
+    end)
+    tsmBox:SetScript("OnLeave", function() GameTooltip:Hide() end)
+    self.priceTSMBox = tsmBox
+    yRight = yRight - 30
+
+    local STALE_ORDER = { 3, 7, 14, 30 }
+    local staleOpts = {}
+    for i, d in ipairs(STALE_ORDER) do staleOpts[i] = d .. " days" end
+    local staleDD = CreateDropdown(content, 322, staleOpts, (settings.priceStaleDays or 7) .. " days",
+        function(val)
+            settings.priceStaleDays = tonumber(val:match("^(%d+)")) or 7
+            PricesChanged()
+        end,
+        "Prices turn gray after: ")
+    staleDD:SetPoint("TOPLEFT", content, "TOPLEFT", COL_RIGHT + 4, yRight)
+    self.priceStaleDD = staleDD
+    yRight = yRight - 30
+
+    local INTER_LABELS = { both = "Buy and craft prices", cheaper = "Cheaper price only" }
+    local interDD = CreateDropdown(content, 322, { INTER_LABELS.both, INTER_LABELS.cheaper },
+        INTER_LABELS[settings.priceIntermediates] or INTER_LABELS.both,
+        function(val)
+            settings.priceIntermediates = (val == INTER_LABELS.cheaper) and "cheaper" or "both"
+            PricesChanged()
+        end,
+        "Crafted materials: ")
+    interDD:SetPoint("TOPLEFT", content, "TOPLEFT", COL_RIGHT + 4, yRight)
+    self.priceInterDD = interDD
+    yRight = yRight - 30
+
+    -- What the crafted item sells for: the vendor's price beside the
+    -- auction price, or only the better of the two (auction less 5%)
+    local vendorSellCB = MakeCheckbox("Show vendor sale price", "priceVendorSell", yRight, COL_RIGHT)
+    yRight = yRight - 26
+    local betterCB = MakeCheckbox("Only show the better sale price", "priceBetterSale", yRight, COL_RIGHT + 20)
+    yRight = yRight - 26
+    -- The recipe list: a Profit or Cost column (both Sort choices too) and
+    -- a filter. One column at a time: both leave the name a third of the
+    -- row (2.2.6, rokartm; the old Profit box carries over, Core.lua).
+    local LIST_SHOWS = { none = "Nothing", profit = "Profit", cost = "Cost" }
+    local listDD = CreateDropdown(content, 322, { LIST_SHOWS.none, LIST_SHOWS.profit, LIST_SHOWS.cost },
+        LIST_SHOWS[settings.priceListShows] or LIST_SHOWS.none,
+        function(val)
+            for k, label in pairs(LIST_SHOWS) do
+                if label == val then settings.priceListShows = k end
+            end
+            PricesChanged()
+            if TSF.scrollBar then TSF:RefreshRecipeList() end
+        end,
+        "Recipe list shows: ")
+    listDD:SetPoint("TOPLEFT", content, "TOPLEFT", COL_RIGHT + 4, yRight)
+    local function SyncListDD()
+        local label = LIST_SHOWS[settings.priceListShows] or LIST_SHOWS.none
+        listDD:SetValue(label)
+    end
+    self.priceListDD = listDD
+    yRight = yRight - 30
+    local hideLossCB = MakeCheckbox("Hide crafts at a loss", "priceHideLoss", yRight, COL_RIGHT)
+    yRight = yRight - 30
+    local function ListChanged()
+        PricesChanged()
+        if TSF.scrollBar then TSF:RefreshRecipeList() end
+    end
+    -- Vendor shuffle (2.2.0): the minimum profit a craft needs to be listed
+    -- in the Shuffle tab and the Vendor shuffle view (also set in the tab)
+    local shuffleOpts = {}
+    for i, c in ipairs(P and P.SHUFFLE_MINS or {}) do shuffleOpts[i] = P:ShuffleMinLabel(c) end
+    local shuffleDD = CreateDropdown(content, 322, shuffleOpts,
+        P and P:ShuffleMinLabel(P:ShuffleMin()) or "",
+        function(val)
+            for _, c in ipairs(P.SHUFFLE_MINS) do
+                if P:ShuffleMinLabel(c) == val then settings.shuffleMinProfit = c end
+            end
+            ListChanged()
+            if addon.ShufflePanel and addon.ShufflePanel.parent then addon.ShufflePanel:Repaint() end
+        end,
+        "Vendor shuffle minimum: ")
+    shuffleDD:SetPoint("TOPLEFT", content, "TOPLEFT", COL_RIGHT + 4, yRight)
+    self.shuffleMinDD = shuffleDD
+    yRight = yRight - 30
+
+    local clearBtn = CreateFrame("Button", nil, content, "UIPanelButtonTemplate")
+    clearBtn:SetSize(160, 22)
+    clearBtn:SetPoint("TOPLEFT", COL_RIGHT + 4, yRight)
+    clearBtn:SetText("Clear recorded prices")
+    clearBtn:SetScript("OnClick", function()
+        if not StaticPopupDialogs["PROFBUDDY_CLEAR_PRICES"] then
+            StaticPopupDialogs["PROFBUDDY_CLEAR_PRICES"] = {
+                text = "Clear every auction and vendor price ProfessionBuddy recorded? Auctionator, TSM and the built-in vendor prices stay.",
+                button1 = "Clear",
+                button2 = "Cancel",
+                OnAccept = function() if P then P:ClearRecorded() end end,
+                timeout = 0,
+                whileDead = true,
+                hideOnEscape = true,
+                preferredIndex = 3,
+            }
+        end
+        StaticPopup_Show("PROFBUDDY_CLEAR_PRICES")
+    end)
+    self.priceClearBtn = clearBtn
+    yRight = yRight - 26
+
+    local priceNote = content:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+    priceNote:SetPoint("TOPLEFT", COL_RIGHT + 4, yRight)
+    priceNote:SetWidth(322)
+    priceNote:SetJustifyH("LEFT")
+    priceNote:SetText("|cff888888Order: Auctionator, TSM, prices ProfessionBuddy recorded, then the vendor. A material a vendor sells is never priced above the vendor's price.|r")
+    yRight = yRight - 30
+
+    -- The sources and the boxes below Show prices are gray while it is off;
+    -- Auctionator and TSM stay gray while not installed
+    local function UpdatePriceSub()
+        local on = settings.showPrices ~= false
+        local function Set(widget, enabled)
+            if enabled then widget:Enable(); widget:SetAlpha(1) else widget:Disable(); widget:SetAlpha(0.4) end
+        end
+        Set(aucCB, on and P and P:HasAuctionator())
+        Set(tsmCB, on and P and P:HasTSM())
+        Set(tsmBox, on and P and P:HasTSM() and settings.priceTSM ~= false)
+        tsmLabel:SetAlpha((on and P and P:HasTSM() and settings.priceTSM ~= false) and 1 or 0.4)
+        Set(clearBtn, on)
+        Set(vendorSellCB, on)
+        Set(betterCB, on and settings.priceVendorSell ~= false)
+        Set(hideLossCB, on)
+        listDD:SetAlpha(on and 1 or 0.4)
+        staleDD:SetAlpha(on and 1 or 0.4)
+        interDD:SetAlpha(on and 1 or 0.4)
+        shuffleDD:SetAlpha(on and 1 or 0.4)
+    end
+    showPricesCB:SetScript("OnClick", function(cb)
+        settings.showPrices = cb:GetChecked() and true or false
+        UpdatePriceSub()
+        ListChanged()
+    end)
+    aucCB:SetScript("OnClick", function(cb)
+        settings.priceAuctionator = cb:GetChecked() and true or false
+        PricesChanged()
+    end)
+    tsmCB:SetScript("OnClick", function(cb)
+        settings.priceTSM = cb:GetChecked() and true or false
+        UpdatePriceSub()
+        PricesChanged()
+    end)
+    vendorSellCB:SetScript("OnClick", function(cb)
+        settings.priceVendorSell = cb:GetChecked() and true or false
+        UpdatePriceSub()
+        ListChanged()
+    end)
+    betterCB:SetScript("OnClick", function(cb)
+        settings.priceBetterSale = cb:GetChecked() and true or false
+        ListChanged()
+    end)
+    hideLossCB:SetScript("OnClick", function(cb)
+        settings.priceHideLoss = cb:GetChecked() and true or false
+        ListChanged()
+    end)
+    UpdatePriceSub()
+    self.showPricesCB, self.priceAucCB, self.priceTSMCB = showPricesCB, aucCB, tsmCB
+    self.priceVendorSellCB, self.priceBetterCB = vendorSellCB, betterCB
+    self.priceHideLossCB, self.priceTSMLabel = hideLossCB, tsmLabel
+
 
     content:SetHeight(math.max(-yLeft, -yRight) + 20)
 
@@ -8404,6 +8417,7 @@ function TSF:BuildSettingsPanel(parent)
         UpdateBesideCB()
         SyncBoardAlertDD()
         alertForDD:SetValue(CDPa.ALERT_FOR_LABELS[settings.cooldownAlertFor] or CDPa.ALERT_FOR_LABELS.alts)
+        onScreenDD:SetValue(CDPa.ON_SCREEN_LABELS[settings.cooldownAlertOnScreen] or CDPa.ON_SCREEN_LABELS.none)
         SyncMinimapCB()
         SyncColorblindDD()
         SyncListDD()

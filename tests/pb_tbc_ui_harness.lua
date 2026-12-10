@@ -2395,7 +2395,7 @@ print("  PASS " .. TAG .. "47 2.2.7 D on TBC Anniversary: the Show menu (All, Re
 -- U48/C48 2.2.7 G on TBC Anniversary, in both looks: a cooldown-ready
 -- alert as a chat line, the ready check sound, the message on screen
 -- through RaidNotice_AddMessage on RaidWarningFrame, and the pop-up with
--- Open Cooldowns; the Settings rows
+-- Open Cooldowns clicked as the game clicks; the Settings rows
 ;(function()
     local CDP, TSF = PB.CooldownsPanel, PB.TradeSkillFrame
     local me = PB:PlayerKey()
@@ -2405,8 +2405,20 @@ print("  PASS " .. TAG .. "47 2.2.7 D on TBC Anniversary: the Show menu (All, Re
                    rn = rawget(_G, "RaidNotice_AddMessage"), rwf = rawget(_G, "RaidWarningFrame"),
                    rwu = rawget(_G, "RaidWarningUtil") }
     local keepS = {}
-    for _, k in ipairs({ "cooldownAlertFor", "cooldownAlertChat", "cooldownAlertSound", "cooldownAlertScreen",
-                         "cooldownAlertPopup", "cooldownAlertSummary" }) do keepS[k] = s[k] end
+    for _, k in ipairs({ "cooldownAlertFor", "cooldownAlertChat", "cooldownAlertSound", "cooldownAlertOnScreen",
+                         "cooldownAlertSummary" }) do keepS[k] = s[k] end
+    -- a click as Blizzard_StaticPopup's StaticPopup_OnClick makes it (TBC
+    -- Anniversary the same as Forever): true when the pop-up closes
+    local function CLICK(D, index)
+        if D.selectCallbackByIndex then
+            local f = index == 1 and (D.OnAccept or D.OnButton1) or (D.OnCancel or D.OnButton2)
+            if not f then return false end
+            return not f(nil, nil, "clicked")
+        end
+        local f = index == 1 and (D.OnAccept or D.OnButton1) or D.OnCancel
+        if f then return not f(nil, nil, "clicked") end
+        return true
+    end
     local now = 1700000000
     time = function() return now end
     local sounds, popups, screen = {}, {}, {}
@@ -2421,7 +2433,7 @@ print("  PASS " .. TAG .. "47 2.2.7 D on TBC Anniversary: the Show menu (All, Re
         screen[#screen + 1] = (f == RWF and "RWF:" or "?:") .. text .. (c and c.r == 1 and "" or " (color)")
     end)
     s.cooldownAlertFor, s.cooldownAlertChat, s.cooldownAlertSound = "alts", true, true
-    s.cooldownAlertScreen, s.cooldownAlertPopup, s.cooldownAlertSummary = true, true, true
+    s.cooldownAlertOnScreen, s.cooldownAlertSummary = "message", true
     char.professions = { Enchanting = { recipes = { ["Prismatic Sphere"] = { spellID = 28027, cooldownReadyAt = now + 60 } } } }
     PB.db.cooldownAlerted, CDP.alertsChecked = nil, nil
     CDP:CheckAlerts()
@@ -2431,16 +2443,26 @@ print("  PASS " .. TAG .. "47 2.2.7 D on TBC Anniversary: the Show menu (All, Re
     EXPECT(PRINTED("Spheres (1) is ready (" .. PB:ShortName(me) .. ")."), "the chat line")
     EXPECT(#sounds == 1 and sounds[1] == SOUNDKIT.READY_CHECK, "the ready check sound")
     EXPECT(#screen == 1 and screen[1] == "RWF:Spheres (1) is ready (" .. PB:ShortName(me) .. ").", "the screen: " .. tostring(screen[1]))
+    EXPECT(#popups == 0, "a pop-up with On screen: Message")
+    -- On screen: Pop-up box: the pop-up and no screen line
+    s.cooldownAlertOnScreen = "popup"
+    char.professions.Enchanting.recipes["Prismatic Sphere"].cooldownReadyAt = now + 60
+    now = now + 61
+    screen = {}
+    CDP:CheckAlerts()
     local D = StaticPopupDialogs.PROFBUDDY_COOLDOWNS_READY
-    EXPECT(#popups == 1 and popups[1]:find("Spheres (1) (", 1, true) and D and D.button2 == "Open Cooldowns", "the pop-up")
+    EXPECT(#screen == 0 and #popups == 1 and popups[1]:find("Spheres (1) (", 1, true) and D and D.button2 == "Open Cooldowns", "the pop-up")
+    EXPECT(CLICK(D, 1) and not PB.UI.frame:IsShown(), "Okay did not just close the pop-up")
     D.OnHide()
-    D.OnButton2(); FLUSH()
+    EXPECT(CLICK(D, 2), "Open Cooldowns did not close the pop-up"); FLUSH()
     EXPECT(PB.UI.frame:IsShown() and PB.UI.frame.tabs[PB.UI.activeTab].name == "cooldowns", "Open Cooldowns")
+    D.OnHide()
     PB.UI:Hide(); FLUSH()
     SlashCmdList.PROFBUDDY("config"); FLUSH()
     EXPECT(TSF.cooldownAlertForDD and TSF.cooldownAlertForDD.btnText:GetText() == "You and alts"
-        and TSF.cooldownAlertChatCB and TSF.cooldownAlertSoundCB and TSF.cooldownAlertScreenCB
-        and TSF.cooldownAlertPopupCB and TSF.cooldownAlertSummaryCB, "the Settings rows")
+        and TSF.cooldownAlertChatCB and TSF.cooldownAlertSoundCB and TSF.cooldownAlertSummaryCB
+        and TSF.cooldownAlertOnScreenDD and TSF.cooldownAlertOnScreenDD.btnText:GetText():find("Pop-up box", 1, true)
+        and not TSF.cooldownAlertScreenCB and not TSF.cooldownAlertPopupCB, "the Settings rows")
     TSF:Hide(); FLUSH()
     time, PlaySound, StaticPopup_Show, StaticPopup_Hide, StaticPopupDialogs = keep.time, keep.sound, keep.show, keep.hide, keep.dialogs
     rawset(_G, "RaidNotice_AddMessage", keep.rn); rawset(_G, "RaidWarningFrame", keep.rwf); rawset(_G, "RaidWarningUtil", keep.rwu)
@@ -2448,6 +2470,6 @@ print("  PASS " .. TAG .. "47 2.2.7 D on TBC Anniversary: the Show menu (All, Re
     for k, v in pairs(keepS) do s[k] = v end
     CDP.popupLines, CDP.popupWaiting = nil, nil
 end)()
-print("  PASS " .. TAG .. "48 2.2.7 G on TBC Anniversary: a cooldown-ready alert as a chat line, the ready check sound, the screen message through RaidNotice_AddMessage on RaidWarningFrame, the pop-up with Open Cooldowns opening the tab; the Settings rows")
+print("  PASS " .. TAG .. "48 2.2.7 G on TBC Anniversary: a cooldown-ready alert as a chat line, the ready check sound, On screen: Message through RaidNotice_AddMessage on RaidWarningFrame, or Pop-up box, its Okay closing it and Open Cooldowns opening the tab, clicked as the game clicks; the Settings rows")
 
 print("ALL TBC WINDOW TESTS PASS (" .. LOOK .. ", 48)")
