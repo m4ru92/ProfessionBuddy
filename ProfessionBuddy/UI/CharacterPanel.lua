@@ -671,7 +671,7 @@ function CP:CreateProfessionRow(charKey, profName, profData, yOffset, isExpanded
 
     -- Skill level with color coding
     local skill = profData.skillLevel or 0
-    local maxSkill = profData.maxSkill or 375
+    local maxSkill = profData.maxSkill or addon:SkillCap()
     row.skillText:SetText(self:SkillColor(skill, maxSkill) .. skill .. "/" .. maxSkill .. "|r")
 
     -- Recipe count
@@ -718,7 +718,7 @@ function CP:ShowProfessionTooltip(anchor, charKey, profName, profData)
     GameTooltip:SetText(profName, COLORS.header.r, COLORS.header.g, COLORS.header.b)
 
     local skill = profData.skillLevel or 0
-    local maxSkill = profData.maxSkill or 375
+    local maxSkill = profData.maxSkill or addon:SkillCap()
     GameTooltip:AddLine("Skill: " .. skill .. " / " .. maxSkill, 1, 1, 1)
 
     -- Recipe breakdown by difficulty

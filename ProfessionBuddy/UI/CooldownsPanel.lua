@@ -6,7 +6,10 @@
 -- Data/Forever/Cooldowns.lua); the ready times are the ones the scan and a
 -- cast save (Scanner.lua), and a friend's or guildmate's come with their
 -- recipes in a sync (Comm.lua). Built like the Shuffle tab
--- (UI/ShufflePanel.lua).
+-- (UI/ShufflePanel.lua). You and your alts also get a row for a Salt Shaker
+-- in the bags or bank (2.2.7), its time read by Scanner:ReadSaltShaker.
+-- The Show filter picks which rows list, and Export to calendar copies the
+-- running ones as an .ics file (2.2.7).
 
 local addon = ProfBuddy
 local CDP = addon:NewModule("CooldownsPanel")
@@ -51,6 +54,10 @@ local WHO_ALLOWS = {
     ["Friends"]                 = { friend = true },
     ["Guild"]                   = { guild = true },
 }
+-- Show: every row, or only the ready ones, the running ones, or a Salt
+-- Shaker PB never read. Not saved: it starts on All each session.
+local SHOW_FILTERS = { "All", "Ready", "On cooldown", "Unknown" }
+local SHOW_DEFAULT = "All"
 -- Friends and guildmates: their times are as of their last sync
 local REMOTE = { friend = true, guild = true }
 
@@ -65,8 +72,10 @@ local function Fmt(secs)
     return TSF and TSF.FormatCooldown and TSF.FormatCooldown(secs) or tostring(math.floor(secs))
 end
 
--- "Ready" in green, or the time left; gray when the sync is old
+-- "Ready" in green, or the time left; gray when the sync is old. A Salt
+-- Shaker PB never read: "Unknown".
 local function LeftText(e, old)
+    if e.unknown then return GREY .. "Unknown|r" end
     if e.left <= 0 then return (old and GREY or GREEN) .. "Ready|r" end
     return old and (GREY .. Fmt(e.left) .. "|r") or Fmt(e.left)
 end
@@ -117,8 +126,18 @@ function CDP:Allows(g)
     return allow[g.rel] or (allow.fav and REMOTE[g.rel] and addon:IsFavorite(g.key)) or false
 end
 
+-- Does the Show filter list this row? Each choice but All is its own
+-- rows: an unknown Salt Shaker is neither ready nor on cooldown.
+function CDP:Shows(e)
+    local f = self.showFilter
+    if f == "Ready" then return not e.unknown and e.left <= 0 end
+    if f == "On cooldown" then return not e.unknown and e.left > 0 end
+    if f == "Unknown" then return e.unknown and true or false end
+    return true
+end
+
 -- The filter bar's Collapse all / Expand all: every character the list
--- shows now (the Who filter and Show ready), the rest left as they are.
+-- shows now (the Who and Show filters), the rest left as they are.
 -- Collapse while any of them is open.
 function CDP:AnyExpanded()
     for _, g in ipairs(self.visibleGroups or {}) do
@@ -135,7 +154,7 @@ end
 
 function CDP:Init()
     self.whoFilter = WHO_DEFAULT
-    self.showReady = true
+    self.showFilter = SHOW_DEFAULT
     self.sortKey = "cooldown"
     self.sortAsc = true
     if addon.UI and addon.UI.AddTab then
@@ -172,9 +191,15 @@ end
 -- or one row per shared timer naming how many recipes it covers
 ----------------------------------------------------------------------
 function CDP:Build()
+    self.groups = self:BuildGroups()
+end
+
+-- Every character's group, built fresh: the tab's list and the ready
+-- alerts (2.2.7) both read it. Touches none of the tab's state.
+function CDP:BuildGroups()
     local C, DS, SP = addon.Cooldowns, addon.DataStore, addon.ShufflePanel
-    self.groups = {}
-    if not (C and DS and SP) then return end
+    local groups = {}
+    if not (C and DS and SP) then return groups end
     local now = time()
     for key, charData in pairs(DS:GetAllCharacters() or {}) do
         local rel = type(charData) == "table" and SP:Relation(key, charData)
@@ -216,6 +241,8 @@ function CDP:Build()
                     end
                 end
             end
+            local shaker = self:ShakerRow(key, rel, charData, age)
+            if shaker then rows[#rows + 1] = shaker end
             if #rows > 0 then
                 local g = { key = key, rel = rel, class = charData.class, rows = rows,
                             ready = 0, soonest = nil, nextLeft = nil, age = age }
@@ -228,18 +255,36 @@ function CDP:Build()
                     else
                         e.label = e.open
                     end
-                    e.left = math.max(0, e.readyAt - now)
-                    if e.left <= 0 then
+                    -- a Shaker never read sorts last and counts as neither
+                    e.left = e.unknown and math.huge or math.max(0, e.readyAt - now)
+                    if e.unknown then
+                        -- no time to show
+                    elseif e.left <= 0 then
                         g.ready = g.ready + 1
                     elseif not g.nextLeft or e.left < g.nextLeft then
                         g.nextLeft = e.left
                     end
-                    if not g.soonest or e.left < g.soonest then g.soonest = e.left end
+                    if not e.unknown and (not g.soonest or e.left < g.soonest) then g.soonest = e.left end
                 end
-                self.groups[#self.groups + 1] = g
+                groups[#groups + 1] = g
             end
         end
     end
+    return groups
+end
+
+-- The Salt Shaker's row (2.2.7): you or an alt with one in the bags or the
+-- bank, as PB last saw them. Its time is the one Scanner:ReadSaltShaker or
+-- a use saved; never read, it is unknown. Not a recipe, so no click.
+function CDP:ShakerRow(key, rel, charData, age)
+    if rel ~= "you" and rel ~= "alt" then return nil end
+    local S = addon.Scanner
+    local id = S and S.SHAKER_ITEM
+    local inv = id and charData.inventory
+    if not (inv and (((inv.bags and inv.bags[id]) or 0) + ((inv.bank and inv.bank[id]) or 0)) > 0) then return nil end
+    local at = tonumber(charData.saltShakerReadyAt)
+    return { key = key, rel = rel, prof = "Leatherworking", recipes = { "Salt Shaker" },
+             readyAt = at or 0, unknown = at == nil, itemID = id, shaker = true, age = age }
 end
 
 ----------------------------------------------------------------------
@@ -277,8 +322,8 @@ function CDP:Summary(g)
     return table.concat(parts, ", ")
 end
 
--- The groups the Who filter allows, sorted, each with the rows Show ready
--- lets through, flattened into the lines the list shows
+-- The groups the Who filter allows, sorted, each with the rows the Show
+-- filter lets through, flattened into the lines the list shows
 function CDP:Filter()
     local cmp = addon.ShufflePanel.CompareCells
     local key, asc = self.sortKey, self.sortAsc
@@ -287,7 +332,7 @@ function CDP:Filter()
         if self:Allows(g) then
             local shown = {}
             for _, e in ipairs(g.rows) do
-                if self.showReady or e.left > 0 then shown[#shown + 1] = e end
+                if self:Shows(e) then shown[#shown + 1] = e end
             end
             if #shown > 0 then
                 for _, e in ipairs(shown) do e._sortVal = self:SortValue(e, key) end
@@ -298,8 +343,8 @@ function CDP:Filter()
                     return a.label < b.label
                 end)
                 g.shown = shown
-                -- the soonest of the rows shown, so with Show ready unticked
-                -- a character's hidden ready rows don't put them first
+                -- the soonest of the rows shown, so a character's hidden
+                -- ready rows don't put them first
                 g.order = shown[1].left
                 for _, e in ipairs(shown) do if e.left < g.order then g.order = e.left end end
                 g.name = addon:ShortName(g.key)
@@ -415,6 +460,8 @@ function CDP:CreateRow(parent)
             return
         end
         local e = line.entry
+        -- the Salt Shaker is an item, not a recipe to open
+        if e.shaker then return end
         local TSF = addon.TradeSkillFrame
         if TSF and TSF.OpenRecipeFor then
             -- the View as it is: a cooldown need not be a vendor shuffle
@@ -462,13 +509,17 @@ function CDP:ShowRowTip(row)
             GameTooltip:AddLine("One shared timer for:", 1, 0.82, 0)
             for _, name in ipairs(e.recipes) do GameTooltip:AddLine("  " .. name, 0.9, 0.9, 0.9) end
         end
-        if e.left <= 0 then
+        if e.unknown then
+            GameTooltip:AddLine(e.rel == "you" and "Put the Salt Shaker in your bags so ProfessionBuddy can read its cooldown."
+                or "Log in on this character with the Salt Shaker in its bags so ProfessionBuddy can read its cooldown.",
+                1, 1, 1, true)
+        elseif e.left <= 0 then
             GameTooltip:AddLine("Ready", 0, 1, 0)
         else
             GameTooltip:AddDoubleLine("Ready in " .. Fmt(e.left), ReadyAtText(e), 1, 0.82, 0, 1, 1, 1)
         end
         self:AddSyncLines(e)
-        GameTooltip:AddLine("Click to open " .. e.open .. ".", 0.5, 0.5, 0.5)
+        if not e.shaker then GameTooltip:AddLine("Click to open " .. e.open .. ".", 0.5, 0.5, 0.5) end
         if REMOTE[e.rel] then GameTooltip:AddLine("Right-click to whisper or invite.", 0.5, 0.5, 0.5) end
     end
     GameTooltip:Show()
@@ -546,25 +597,15 @@ function CDP:CreateContent(parent)
         self.whoDD = whoDD
     end
 
-    local readyCheck = CreateFrame("CheckButton", nil, filterBar, "UICheckButtonTemplate")
-    readyCheck:SetSize(20, 20)
-    readyCheck:SetPoint("LEFT", self.whoDD or filterBar, self.whoDD and "RIGHT" or "LEFT", 8, 0)
-    readyCheck:SetChecked(self.showReady)
-    readyCheck:SetScript("OnClick", function(cb)
-        self.showReady = cb:GetChecked() and true or false
-        self:Repaint()
-    end)
-    readyCheck:SetScript("OnEnter", function(cb)
-        GameTooltip:SetOwner(cb, "ANCHOR_TOP")
-        GameTooltip:SetText("Show ready")
-        GameTooltip:AddLine("List the cooldowns that are ready as well as the ones still running.", 1, 1, 1, true)
-        GameTooltip:Show()
-    end)
-    readyCheck:SetScript("OnLeave", function() GameTooltip:Hide() end)
-    local readyLabel = filterBar:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
-    readyLabel:SetPoint("LEFT", readyCheck, "RIGHT", 2, 0)
-    readyLabel:SetText("Show ready")
-    self.readyCheck = readyCheck
+    if CreateDropdown then
+        -- 130 px: room for "Show: On cooldown"
+        local showDD = CreateDropdown(filterBar, 130, SHOW_FILTERS, self.showFilter, function(val)
+            self.showFilter = val
+            self:Repaint()
+        end, "Show: ")
+        showDD:SetPoint("LEFT", self.whoDD or filterBar, self.whoDD and "RIGHT" or "LEFT", 8, 0)
+        self.showDD = showDD
+    end
 
     local allBtn = CreateFrame("Button", nil, filterBar, "UIPanelButtonTemplate")
     allBtn:SetSize(96, 20)
@@ -579,6 +620,23 @@ function CDP:CreateContent(parent)
     end)
     allBtn:SetScript("OnLeave", function() GameTooltip:Hide() end)
     self.allBtn = allBtn
+
+    -- Export to calendar: greyed with nothing running listed, and its
+    -- tooltip still says why (motion scripts while disabled)
+    local calBtn = CreateFrame("Button", nil, filterBar, "UIPanelButtonTemplate")
+    calBtn:SetSize(130, 20)
+    calBtn:SetPoint("RIGHT", allBtn, "LEFT", -8, 0)
+    calBtn:SetText("Export to calendar")
+    if calBtn.SetMotionScriptsWhileDisabled then calBtn:SetMotionScriptsWhileDisabled(true) end
+    calBtn:SetScript("OnClick", function() self:ExportCalendar() end)
+    calBtn:SetScript("OnEnter", function(b)
+        GameTooltip:SetOwner(b, "ANCHOR_TOP")
+        GameTooltip:SetText("Export to calendar")
+        GameTooltip:AddLine(self:CalendarBlock() or "Copy the cooldowns listed now as a calendar file (.ics): a 15 minute event when each one is ready. Ready and unknown ones are left out.", 1, 1, 1, true)
+        GameTooltip:Show()
+    end)
+    calBtn:SetScript("OnLeave", function() GameTooltip:Hide() end)
+    self.calBtn = calBtn
 
     -- Column headers: each one sorts (CDP:SetSort)
     local headerBar = CreateFrame("Frame", nil, parent)
@@ -692,7 +750,13 @@ function CDP:Repaint()
     for key, btn in pairs(self.headerBtns or {}) do
         btn.label:SetText(btn.colLabel .. addon.ShufflePanel.SortMark(key == self.sortKey, self.sortAsc))
     end
-    if self.readyCheck then self.readyCheck:SetChecked(self.showReady) end
+    if self.showDD and self.showDD.selectedValue ~= self.showFilter then self.showDD:SetValue(self.showFilter) end
+    if self.calBtn then
+        if self:CalendarBlock() then self.calBtn:Disable() else self.calBtn:Enable() end
+        if GameTooltip:IsOwned(self.calBtn) then
+            self.calBtn:GetScript("OnEnter")(self.calBtn)
+        end
+    end
     if self.allBtn then
         self.allBtn:SetText(self:AnyExpanded() and "Collapse all" or "Expand all")
         self.allBtn:SetEnabled(#(self.visibleGroups or {}) > 0)
@@ -706,17 +770,137 @@ function CDP:Repaint()
     if (self.scrollOffset or 0) > maxScroll then self.scrollOffset = maxScroll end
     self.scrollBar:SetValue(self.scrollOffset or 0)
     if #self.list == 0 then
-        local any = false
-        for _, g in ipairs(self.groups or {}) do
-            if self:Allows(g) then any = true; break end
-        end
-        self.empty:SetText(any and "Every cooldown here is ready. Tick Show ready to list them."
-            or "No one here knows a recipe with a cooldown.")
+        self.empty:SetText(self:EmptyText())
         self.empty:Show()
     else
         self.empty:Hide()
     end
     self:UpdateRows()
+end
+
+-- The empty list's line: no one with a cooldown, or what the Show filter
+-- hides and how to list it
+function CDP:EmptyText()
+    local any, ready, running, unknown = false, 0, 0, 0
+    for _, g in ipairs(self.groups or {}) do
+        if self:Allows(g) then
+            any = true
+            for _, e in ipairs(g.rows) do
+                if e.unknown then unknown = unknown + 1
+                elseif e.left <= 0 then ready = ready + 1
+                else running = running + 1 end
+            end
+        end
+    end
+    if not any then return "No one here knows a recipe with a cooldown." end
+    local f = self.showFilter
+    if f == "Ready" then return "Nothing here is ready yet. Pick On cooldown or All under Show to list them." end
+    if f == "Unknown" then return "Nothing here is unknown. Pick All under Show to list the rest." end
+    if ready > 0 then return "Every cooldown here is ready. Pick Ready or All under Show to list them." end
+    return "Nothing here is on cooldown. Pick Unknown or All under Show to list them."
+end
+
+----------------------------------------------------------------------
+-- Export to calendar (2.2.7): the rows listed now, collapsed characters
+-- included, that have a time left, as .ics text in the copy box
+-- (addon:ShowCopyBox). Each is a 15 minute event when it is ready, its UID
+-- fixed by the character, the cooldown and the ready time, so the same
+-- export imported twice is the same events.
+----------------------------------------------------------------------
+local EVENT_SECONDS = 15 * 60
+
+-- Why the button is greyed, or nil when it works
+function CDP:CalendarBlock()
+    if self.showFilter == "Ready" then
+        return "Ready cooldowns have no time left to put in a calendar. Pick All or On cooldown under Show."
+    end
+    if self.showFilter == "Unknown" then
+        return "An unknown cooldown has no time to put in a calendar. Pick All or On cooldown under Show."
+    end
+    if #self:CalendarRows() == 0 then
+        return "Nothing listed now is on cooldown, so there is nothing to put in a calendar."
+    end
+    return nil
+end
+
+function CDP:CalendarRows()
+    local out = {}
+    for _, g in ipairs(self.visibleGroups or {}) do
+        for _, e in ipairs(g.shown or {}) do
+            if not e.unknown and e.left > 0 then out[#out + 1] = e end
+        end
+    end
+    return out
+end
+
+-- iCalendar text: \ ; , and line breaks escaped
+local function IcsText(s)
+    return (tostring(s):gsub("\\", "\\\\"):gsub(";", "\\;"):gsub(",", "\\,"):gsub("\n", "\\n"))
+end
+
+-- A line past 75 bytes folds onto lines that start with a space, never
+-- inside a multi-byte letter
+local function IcsFold(line)
+    if #line <= 75 then return line end
+    local parts, start, limit = {}, 1, 75
+    while #line - start + 1 > limit do
+        local cut = start + limit
+        -- back off a UTF-8 continuation byte (128-191)
+        while cut > start + 1 do
+            local b = line:byte(cut)
+            if b < 128 or b > 191 then break end
+            cut = cut - 1
+        end
+        parts[#parts + 1] = line:sub(start, cut - 1)
+        start, limit = cut, 74
+    end
+    parts[#parts + 1] = line:sub(start)
+    return table.concat(parts, "\n ")
+end
+
+CDP.IcsFold = IcsFold   -- for the harness
+
+local function IcsTime(t)
+    return date("!%Y%m%dT%H%M%SZ", t)
+end
+
+-- The UID's own part: letters, digits and dashes
+local function UidPart(s)
+    return (tostring(s):gsub("[^%w%-]", ""))
+end
+
+function CDP:CalendarText()
+    local now = time()
+    local lines = {
+        "BEGIN:VCALENDAR",
+        "VERSION:2.0",
+        "PRODID:-//ProfessionBuddy//Cooldowns " .. (addon.version or "") .. "//EN",
+        "CALSCALE:GREGORIAN",
+    }
+    for _, e in ipairs(self:CalendarRows()) do
+        local who = addon:ShortName(e.key)
+        local what = e.timer and ("t" .. e.timer) or (e.prof .. e.open)
+        local desc = e.prof
+        if e.timer then desc = desc .. ". One shared timer for: " .. table.concat(e.recipes, ", ") end
+        lines[#lines + 1] = "BEGIN:VEVENT"
+        lines[#lines + 1] = "UID:" .. UidPart(addon:NormKey(e.key) or e.key) .. "-" .. UidPart(what) .. "-"
+            .. math.floor(e.readyAt) .. "@professionbuddy"
+        lines[#lines + 1] = "DTSTAMP:" .. IcsTime(now)
+        lines[#lines + 1] = "DTSTART:" .. IcsTime(e.readyAt)
+        lines[#lines + 1] = "DTEND:" .. IcsTime(e.readyAt + EVENT_SECONDS)
+        lines[#lines + 1] = IcsFold("SUMMARY:" .. IcsText(e.label .. " ready (" .. who .. ")"))
+        lines[#lines + 1] = IcsFold("DESCRIPTION:" .. IcsText(desc))
+        lines[#lines + 1] = "END:VEVENT"
+    end
+    lines[#lines + 1] = "END:VCALENDAR"
+    return table.concat(lines, "\n") .. "\n"
+end
+
+function CDP:ExportCalendar()
+    if self:CalendarBlock() then return end
+    addon:ShowCopyBox("ProfessionBuddy Cooldowns Calendar",
+        "Press |cffffd100Ctrl+C|r to copy, paste it into a new text file saved as |cffffd100cooldowns.ics|r, then open that file with your calendar. Each cooldown is a 15 minute event when it is ready.",
+        self:CalendarText())
 end
 
 function CDP:UpdateRows()
@@ -783,3 +967,201 @@ function CDP:UpdateRows()
         end
     end
 end
+
+----------------------------------------------------------------------
+-- Ready alerts (2.2.7): when a cooldown the "Alert when a cooldown is
+-- ready for" setting covers comes ready, PB says so the ways "Alert with"
+-- ticks (chat line, sound) and "On screen" picks (message or pop-up box). Each row alerts
+-- once for each ready time: ProfBuddyDB.cooldownAlerted keeps the last
+-- one seen per row, account-wide, so another character does not repeat
+-- it. The first check after login sends what came ready while you were
+-- away as one summary instead. A ticker that only reads, every
+-- ALERT_SECONDS; the pop-up waits for combat to end.
+----------------------------------------------------------------------
+local ALERT_SECONDS = 15
+-- after login: the login scan (Core.lua, 2 s) has saved your times
+local ALERT_FIRST_DELAY = 10
+local ALERT_FOR = {
+    alts = { you = true, alt = true },
+    favs = { you = true, alt = true, fav = true },
+    all  = { you = true, alt = true, friend = true, guild = true },
+}
+CDP.ALERT_FOR_ORDER = { "off", "alts", "favs", "all" }
+CDP.ALERT_FOR_LABELS = {
+    off  = "Off",
+    alts = "You and alts",
+    favs = "You, alts and favorites",
+    all  = "Everyone",
+}
+-- One of the two only: the game shows both at the top center, overlapping
+CDP.ON_SCREEN_ORDER = { "none", "message", "popup" }
+CDP.ON_SCREEN_LABELS = {
+    none    = "Nothing",
+    message = "Message",
+    popup   = "Pop-up box",
+}
+local ALERT_POPUP = "PROFBUDDY_COOLDOWNS_READY"
+local ALERT_COLOR = { r = 1, g = 0.82, b = 0 }
+local PREFIX = "|cff00ccffProfessionBuddy:|r "
+
+-- One row's own id: the character and its timer, recipe or Shaker
+local function AlertId(e)
+    local what = e.shaker and "shaker" or (e.timer and ("t" .. e.timer)) or (e.prof .. "|" .. e.open)
+    return (addon:NormKey(e.key) or e.key) .. "|" .. what
+end
+
+local function AlertText(e)
+    return e.label .. " (" .. addon:ShortName(e.key) .. ")"
+end
+
+function CDP:AlertAllows(g, mode)
+    local allow = ALERT_FOR[mode]
+    if not allow then return false end
+    return allow[g.rel] or (allow.fav and REMOTE[g.rel] and addon:IsFavorite(g.key)) or false
+end
+
+-- The rows that came ready since the last check and that the setting
+-- covers. Every ready row is marked seen, covered or not, so turning the
+-- setting on later does not alert for old times. A row with no time
+-- (readyAt 0: PB never saw it used) or a Shaker never read never alerts.
+-- The first check ever only marks (seed): nothing alerts for what was
+-- already ready when you updated.
+function CDP:NewlyReady(now)
+    local db = addon.db
+    if not db then return {} end
+    local seed = db.cooldownAlerted == nil
+    db.cooldownAlerted = db.cooldownAlerted or {}
+    local seen = db.cooldownAlerted
+    local s = db.settings or {}
+    local mode = s.cooldownAlertFor or "alts"
+    local out = {}
+    for _, g in ipairs(self:BuildGroups()) do
+        local covered = self:AlertAllows(g, mode)
+        for _, e in ipairs(g.rows) do
+            local at = math.floor(e.readyAt or 0)
+            if not e.unknown and at > 0 and at <= now then
+                local id = AlertId(e)
+                if seen[id] ~= at then
+                    seen[id] = at
+                    if covered and not seed then out[#out + 1] = e end
+                end
+            end
+        end
+    end
+    table.sort(out, function(a, b)
+        if a.readyAt ~= b.readyAt then return a.readyAt < b.readyAt end
+        return AlertText(a) < AlertText(b)
+    end)
+    return out
+end
+
+-- Say it: chat lines (one per row, or the one summary line), one sound,
+-- one message on screen, one pop-up listing them all
+function CDP:SendAlerts(rows, summary)
+    if #rows == 0 then return end
+    local s = addon.db and addon.db.settings or {}
+    local names = {}
+    for i, e in ipairs(rows) do names[i] = AlertText(e) end
+    local head = summary and "Ready while you were away: " or (#rows == 1 and "" or "Ready: ")
+    local one = summary and (head .. table.concat(names, ", ") .. ".")
+        or (#rows == 1 and (rows[1].label .. " is ready (" .. addon:ShortName(rows[1].key) .. ")."))
+        or (head .. table.concat(names, ", ") .. ".")
+    if s.cooldownAlertChat then
+        if summary or #rows == 1 then
+            print(PREFIX .. one)
+        else
+            for _, e in ipairs(rows) do
+                print(PREFIX .. e.label .. " is ready (" .. addon:ShortName(e.key) .. ").")
+            end
+        end
+    end
+    if s.cooldownAlertSound and PlaySound and SOUNDKIT and SOUNDKIT.READY_CHECK then
+        PlaySound(SOUNDKIT.READY_CHECK)
+    end
+    local onScreen = s.cooldownAlertOnScreen
+    if onScreen == "message" then self:ScreenMessage(one) end
+    if onScreen == "popup" then
+        local lines = self.popupLines or {}
+        self.popupLines = lines
+        if summary then lines[#lines + 1] = "Ready while you were away:" end
+        for _, n in ipairs(names) do lines[#lines + 1] = n end
+        self:ShowAlertPopup()
+    end
+end
+
+-- The big text mid-screen, where raid warnings show. TBC Anniversary:
+-- RaidNotice_AddMessage on RaidWarningFrame; WoW: Forever:
+-- RaidWarningUtil.AddMessage (its RaidNotice_AddMessage only comes with
+-- the deprecation fallbacks)
+function CDP:ScreenMessage(text)
+    if RaidWarningUtil and RaidWarningUtil.AddMessage then
+        RaidWarningUtil.AddMessage(text, ALERT_COLOR)
+    elseif RaidNotice_AddMessage and RaidWarningFrame then
+        RaidNotice_AddMessage(RaidWarningFrame, text, ALERT_COLOR)
+    end
+end
+
+-- The pop-up: OK, or Open Cooldowns. In combat it waits for combat to
+-- end (PLAYER_REGEN_ENABLED); what comes meanwhile joins its list. Both
+-- clients' StaticPopup_OnClick call OnButton2 only with
+-- selectCallbackByIndex (else button 2 calls OnCancel alone), and then a
+-- button without its own OnButton does not close the pop-up.
+function CDP:ShowAlertPopup()
+    if not (self.popupLines and #self.popupLines > 0) then return end
+    if InCombatLockdown and InCombatLockdown() then
+        self.popupWaiting = true
+        return
+    end
+    self.popupWaiting = false
+    if not StaticPopupDialogs[ALERT_POPUP] then
+        StaticPopupDialogs[ALERT_POPUP] = {
+            text = "%s",
+            button1 = OKAY or "OK",
+            button2 = "Open Cooldowns",
+            selectCallbackByIndex = true,
+            OnButton1 = function() end,
+            OnButton2 = function() CDP:Toggle() end,
+            OnHide = function() CDP.popupLines = nil end,
+            timeout = 0,
+            whileDead = true,
+            hideOnEscape = true,
+        }
+    end
+    local text = "ProfessionBuddy: cooldowns ready\n\n" .. table.concat(self.popupLines, "\n")
+    -- already open: the new list replaces it (OnHide would clear the lines)
+    local lines = self.popupLines
+    if StaticPopup_Hide then StaticPopup_Hide(ALERT_POPUP) end
+    self.popupLines = lines
+    StaticPopup_Show(ALERT_POPUP, text)
+end
+
+-- One check: the first after login is the summary
+function CDP:CheckAlerts()
+    local s = addon.db and addon.db.settings or {}
+    local rows = self:NewlyReady(time())
+    local summary = not self.alertsChecked
+    self.alertsChecked = true
+    if (s.cooldownAlertFor or "alts") == "off" then return end
+    if summary and not s.cooldownAlertSummary then return end
+    self:SendAlerts(rows, summary)
+end
+
+function CDP:StartAlerts()
+    if self.alertTicker then return end
+    self:CheckAlerts()
+    if C_Timer and C_Timer.NewTicker then
+        self.alertTicker = C_Timer.NewTicker(ALERT_SECONDS, function() CDP:CheckAlerts() end)
+    end
+end
+
+addon:RegisterEvent("PLAYER_ENTERING_WORLD", function()
+    if CDP.alertsStarting or CDP.alertTicker then return end
+    CDP.alertsStarting = true
+    if C_Timer and C_Timer.After then
+        C_Timer.After(ALERT_FIRST_DELAY, function() CDP:StartAlerts() end)
+    end
+end)
+
+addon:RegisterEvent("PLAYER_REGEN_ENABLED", function()
+    if CDP.popupWaiting then CDP:ShowAlertPopup() end
+end)

@@ -196,10 +196,15 @@ function Scanner:Init()
     -- Level-up
     addon:RegisterEvent("PLAYER_LEVEL_UP",   function() DS:EnsureCharacter() end)
 
-    -- A cooldown craft cast from any window, PB's or the game's.
+    -- A cooldown craft cast from any window, PB's or the game's, or the
+    -- Salt Shaker used (2.2.7).
     addon:RegisterEvent("UNIT_SPELLCAST_SUCCEEDED", function(_, unit, _, spellID)
-        if unit == "player" then self:OnCooldownCast(spellID) end
+        if unit ~= "player" then return end
+        if spellID == self.SHAKER_SPELL then self:OnShakerUsed() else self:OnCooldownCast(spellID) end
     end)
+    -- The game raises this when an item's cooldown in the bags changes
+    -- (2.2.7: the Salt Shaker's)
+    addon:RegisterEvent("BAG_UPDATE_COOLDOWN", function() self:ReadSaltShaker() end)
 end
 
 ----------------------------------------------------------------------
@@ -244,6 +249,80 @@ function Scanner:OnCooldownCast(spellID)
     local CDP = addon.CooldownsPanel
     if set > 0 and CDP and CDP.parent and CDP.parent:IsVisible() then CDP:Refresh() end
     return set
+end
+
+----------------------------------------------------------------------
+-- The Salt Shaker (2.2.7)
+----------------------------------------------------------------------
+
+-- An item cooldown, not a recipe: the Salt Shaker (item 15846, Leatherworking
+-- 250) refines Deeprock Salt with its use spell 19566, on a 71 hour timer of
+-- its own (cooldown category 791). The same on both games: ItemEffect,
+-- SpellCooldowns and SpellCategories at builds 2.5.6.71321 and 1.60.1.71309.
+-- PB saves when it is ready as char.saltShakerReadyAt (0 = ready; nil = never
+-- read) for the Cooldowns tab (UI/CooldownsPanel.lua); an alt's is from its
+-- last login. Friends and guildmates get none: sending it needs a COMM_REV.
+Scanner.SHAKER_ITEM    = 15846
+Scanner.SHAKER_SPELL   = 19566
+Scanner.SHAKER_SECONDS = 255600
+-- the game's millisecond clock wraps at 2^32
+local CLOCK_WRAP = 2 ^ 32 / 1000
+
+-- start, duration of an item's cooldown, as the game gives it: C_Container
+-- on both games (Blizzard's API docs at 2.5.6.71321 and 1.60.1.71309), else
+-- C_Item or the old global. Looked up at the call, not at load. Nothing for
+-- a secret value (WoW: Forever), which can't be counted with.
+local function ItemCooldown(itemID)
+    local get = (C_Container and C_Container.GetItemCooldown)
+        or (C_Item and C_Item.GetItemCooldown) or _G.GetItemCooldown
+    if type(get) ~= "function" then return nil end
+    local ok, start, duration = pcall(get, itemID)
+    if not ok then return nil end
+    if type(issecretvalue) == "function" and (issecretvalue(start) or issecretvalue(duration)) then return nil end
+    return tonumber(start), tonumber(duration)
+end
+
+-- Read the Shaker's time left while it is in your bags (out of them the
+-- game's answer is not known to hold, so the time saved last stands).
+-- Returns true when the saved time changed.
+function Scanner:ReadSaltShaker()
+    local char = DS and DS:GetCharacter()
+    local bags = char and char.inventory and char.inventory.bags
+    if not (bags and (bags[self.SHAKER_ITEM] or 0) > 0) then return false end
+    local start, duration = ItemCooldown(self.SHAKER_ITEM)
+    if not (start and duration) then return false end
+    local readyAt = 0
+    -- start 0: no cooldown. The 1.5 s global cooldown after a cast is not
+    -- the Shaker's own.
+    if start ~= 0 and duration > 1.5 then
+        local now = GetTime()
+        -- a use from before the computer restarted can read 2^32 ms in the
+        -- future, the game's clock having wrapped (WoWUIBugs issue 47)
+        if start > now then start = start - CLOCK_WRAP end
+        local left = math.min(duration, start + duration - now)
+        if left > 0 then readyAt = time() + math.floor(left + 0.5) end
+    end
+    local was = char.saltShakerReadyAt
+    -- the same end, give or take the rounding of a second
+    if was == readyAt or (was and was > 0 and readyAt > 0 and math.abs(was - readyAt) <= 2) then return false end
+    char.saltShakerReadyAt = readyAt
+    self:ShakerChanged()
+    return true
+end
+
+-- The Shaker was just used: its 71 hours start now, before the game's
+-- own cooldown read (BAG_UPDATE_COOLDOWN) replaces this
+function Scanner:OnShakerUsed()
+    local char = DS and DS:GetCharacter()
+    if not char then return end
+    char.saltShakerReadyAt = time() + self.SHAKER_SECONDS
+    self:ShakerChanged()
+end
+
+-- The Cooldowns tab, if it shows
+function Scanner:ShakerChanged()
+    local CDP = addon.CooldownsPanel
+    if CDP and CDP.parent and CDP.parent:IsVisible() then CDP:Refresh() end
 end
 
 ----------------------------------------------------------------------
@@ -619,6 +698,8 @@ function Scanner:ScanInventory()
     end
 
     DS:SetInventory("bags", items)
+    -- a Salt Shaker just put in the bags, or there at login (2.2.7)
+    self:ReadSaltShaker()
 
     -- While the bank is open, a bag change may be a bank bag's: those fire
     -- BAG_UPDATE, not PLAYERBANKSLOTS_CHANGED (TBC Anniversary bank bags 5-11,

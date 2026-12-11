@@ -11,8 +11,12 @@
 -- for nothing until used: their row shows only what they sell for.
 -- Rewards (money, experience, reputation) have no Forever source yet, so
 -- they come in a later update (WAYLAID-WRITS-PLANNING-scope.md).
--- A writ this character turned in today shows greyed out, with Done
--- today in its tooltip (2.2.3): writs reset daily (Hircus, 11-21/23). Data:
+-- A writ this character turned in shows greyed out, with Already turned
+-- in in its tooltip (2.2.3). Writs were daily (Hircus, 11-21/23); since
+-- Forever's 2026-12-08 hotfix each is a one-time quest, per character
+-- (C_QuestLog.IsAccountQuest is false for all 150, m4ru 12-10). So the
+-- tooltip also names your alts that have not turned it in (2.2.7): each
+-- character saves its own at login and on a turn-in (writsDone). Data:
 -- Data/Forever/Waylaid.lua and Writs.lua, Forever tocs only.
 
 local addon = ProfBuddy
@@ -124,15 +128,51 @@ function CV:CraftedBy(itemID)
     return best, refs[1] and refs[1].profName or nil
 end
 
--- This character turned this writ in today: the game flags its quest
--- done until the daily reset. Asked on every draw, not kept in the list
--- (/pbt writs done fakes it here)
+-- This character turned this writ in: the game flags its quest done (a
+-- one-time quest since the 12-08 hotfix). Asked on every draw, not kept
+-- in the list (/pbt writs done fakes it here)
 function CV:WritDone(id)
     local w = addon.Writs and addon.Writs[id]
     local q = w and w[3]
     if not q or not (C_QuestLog and C_QuestLog.IsQuestFlaggedCompleted) then return false end
     return C_QuestLog.IsQuestFlaggedCompleted(q) and true or false
 end
+
+-- The writs this character turned in, saved in its own record so the
+-- tooltip can name the alts that still can: at login, and on a turn-in
+-- (its quest ID, in case the flag is not set yet). Never sent to friends:
+-- Comm copies named fields only.
+function CV:SaveWritsDone(turnedIn)
+    local c = addon.db and addon.db.characters and addon.db.characters[addon:PlayerKey()]
+    if not (c and addon.Writs) then return end
+    local done = {}
+    for id, w in pairs(addon.Writs) do
+        if self:WritDone(id) or (turnedIn and w[3] == turnedIn) then done[id] = true end
+    end
+    c.writsDone = done
+end
+
+-- Your other characters that have not turned this writ in, and those PB
+-- has not seen since 2.2.7 (no writsDone yet); the same faction rule as
+-- the Held by counts. any = you have another character at all.
+function CV:WritAlts(id)
+    local notYet, unknown, any = {}, {}, false
+    for key, c in pairs(addon.db and addon.db.characters or {}) do
+        if not c.isRemote and not addon:SameKey(key, addon:PlayerKey()) and addon:ShowsFaction(c, key) then
+            any = true
+            if type(c.writsDone) ~= "table" then
+                unknown[#unknown + 1] = addon:ShortName(key)
+            elseif not c.writsDone[id] then
+                notYet[#notYet + 1] = addon:ShortName(key)
+            end
+        end
+    end
+    table.sort(notYet); table.sort(unknown)
+    return notYet, unknown, any
+end
+
+addon:RegisterEvent("PLAYER_ENTERING_WORLD", function() CV:SaveWritsDone() end)
+addon:RegisterEvent("QUEST_TURNED_IN", function(_, questID) CV:SaveWritsDone(questID) end)
 
 -- One row per crate and writ
 function CV:Build()
@@ -320,8 +360,20 @@ function CV:CreateRow(parent)
         GameTooltip:SetOwner(r, "ANCHOR_RIGHT")
         GameTooltip:SetItemByID(e.id)   -- the crate's or writ's own tooltip, with its fill cost
         GameTooltip:AddLine(" ")
-        if e.kind == "writ" and not e.unopened and self:WritDone(e.id) then
-            GameTooltip:AddLine("Done today on this character.", 1, 0.5, 0.25)
+        if e.kind == "writ" and not e.unopened then
+            if self:WritDone(e.id) then
+                GameTooltip:AddLine("Already turned in on this character.", 1, 0.5, 0.25)
+            end
+            local notYet, unknown, any = self:WritAlts(e.id)
+            if #notYet > 0 then
+                GameTooltip:AddLine("Not turned in yet: " .. table.concat(notYet, ", "), 0.8, 0.8, 0.8, true)
+            end
+            if #unknown > 0 then
+                GameTooltip:AddLine("Not known yet: " .. table.concat(unknown, ", ") .. " (log in once)", 0.5, 0.5, 0.5, true)
+            end
+            if any and #notYet == 0 and #unknown == 0 then
+                GameTooltip:AddLine("Turned in on all your alts.", 0.8, 0.8, 0.8)
+            end
         end
         if e.unopened then
             GameTooltip:AddLine("You and your alts hold " .. self:HeldByYou(e.id) .. ".", 0.8, 0.8, 0.8, true)
@@ -481,7 +533,8 @@ function CV:Create(parent)
     rewards:SetText("Reward details (money, experience, reputation) come in a later update.")
     self.rewardsLine = rewards
 
-    -- a writ turned in with the list open greys out at once
+    -- a writ turned in with the list open greys out at once (the alt lists
+    -- are read on hover, so the order against SaveWritsDone does not matter)
     f:RegisterEvent("QUEST_TURNED_IN")
     f:SetScript("OnEvent", function()
         if f:IsVisible() then CV:UpdateRows() end

@@ -2178,7 +2178,7 @@ do
     EXPECT(TSF.navTabs[6]:GetText() == "Cooldowns", "the profession window's 6th tab is " .. tostring(TSF.navTabs[6]:GetText()))
     SlashCmdList.PROFBUDDY("cooldowns"); FLUSH()
     EXPECT(UI.frame:IsShown() and UI.frame.tabs[UI.activeTab].name == "cooldowns", "/pb cooldowns did not open the tab")
-    CDP.whoFilter, CDP.showReady, CDP.sortKey, CDP.sortAsc = "Everyone", true, "cooldown", true
+    CDP.whoFilter, CDP.showFilter, CDP.sortKey, CDP.sortAsc = "Everyone", "All", "cooldown", true
     CDP:Refresh()
     local out = {}
     for _, l in ipairs(CDP.list) do
@@ -2237,7 +2237,7 @@ do
     Comm.IsGuildMember = function(_, k) return PB:SameKey(k, GUILD) end
     Comm.GuildOnline = function(_, k) return true end
     SlashCmdList.PROFBUDDY("cooldowns"); FLUSH()
-    CDP.whoFilter, CDP.showReady, CDP.sortKey, CDP.sortAsc = "Everyone", true, "cooldown", true
+    CDP.whoFilter, CDP.showFilter, CDP.sortKey, CDP.sortAsc = "Everyone", "All", "cooldown", true
     CDP:Refresh()
     -- 2.2.6 B2: friends and guildmates start collapsed; Expand all opens them
     EXPECT(CDP.allBtn and CDP.allBtn:GetText() == "Expand all", "the button: " .. tostring(CDP.allBtn and CDP.allBtn:GetText()))
@@ -2277,4 +2277,199 @@ do
 end
 print("  PASS " .. TAG .. "45 2.2.6 Cooldowns tab B on TBC Anniversary: a friend's Spheres row and Synced, an old guildmate gray, the old-data setting in Settings, right-click Whisper to Name-Realm for another realm and the short name for ours; B2: friends and guildmates start collapsed and Expand all opens them")
 
-print("ALL TBC WINDOW TESTS PASS (" .. LOOK .. ", 45)")
+-- U46/C46 2.2.7 C: the Salt Shaker on TBC Anniversary, in both looks: read
+-- with C_Container.GetItemCooldown on BAG_UPDATE_COOLDOWN, a row under
+-- Leatherworking with its time, its use starting 71 hours, no click
+;(function()
+    local CDP, UI, TSF, SC = PB.CooldownsPanel, PB.UI, PB.TradeSkillFrame, PB.Scanner
+    local me = PB:PlayerKey()
+    local char = PB.db.characters[me]
+    local keepProfs, keepInv, keepTime, keepGetTime = char.professions, char.inventory, time, GetTime
+    local now, clock = 3000000, 8000
+    time = function() return now end
+    GetTime = function() return clock end
+    char.professions = { Leatherworking = { recipes = { ["Light Armor Kit"] = { spellID = 2152 } } } }
+    char.inventory = { bags = { [15846] = 1 }, bank = {}, bankScanned = true }
+    char.saltShakerReadyAt = nil
+    PB.db.cooldownsCollapsed = nil
+    -- used an hour ago: 70 hours left
+    ITEM_COOLDOWN = { [15846] = { clock - 3600, 255600 } }
+    FIRE("BAG_UPDATE_COOLDOWN")
+    EXPECT(char.saltShakerReadyAt == now + 70 * 3600, "the read: " .. tostring(char.saltShakerReadyAt))
+    SlashCmdList.PROFBUDDY("cooldowns"); FLUSH()
+    CDP.whoFilter, CDP.showFilter, CDP.sortKey, CDP.sortAsc = "Everyone", "All", "cooldown", true
+    CDP:Refresh()
+    local row
+    for _, r in ipairs(CDP.rows) do
+        -- (a hidden row keeps the line it showed last)
+        if r:IsShown() and r._line and r._line.entry and r._line.entry.shaker then row = r end
+    end
+    EXPECT(row and row:IsShown() and row.cdText:GetText() == "2d 22h" and row.profText:GetText() == "Leatherworking",
+           "the Shaker row: " .. tostring(row and row.cdText:GetText()))
+    local keepOpen, opened = TSF.OpenRecipeFor, nil
+    TSF.OpenRecipeFor = function() opened = true end
+    row:GetScript("OnClick")(row)
+    EXPECT(not opened, "a Shaker row click opened a recipe")
+    TSF.OpenRecipeFor = keepOpen
+    -- its use: 71 hours from now, the row repainted
+    ITEM_COOLDOWN = {}
+    FIRE("UNIT_SPELLCAST_SUCCEEDED", "player", "Cast-guid", 19566)
+    EXPECT(char.saltShakerReadyAt == now + 255600 and row.cdText:GetText() == "2d 23h",
+           "after its use: " .. tostring(row.cdText:GetText()))
+    UI:Hide(); FLUSH()
+    time, GetTime = keepTime, keepGetTime
+    char.professions, char.inventory, char.saltShakerReadyAt = keepProfs, keepInv, nil
+    PB.db.cooldownsCollapsed = nil
+end)()
+print("  PASS " .. TAG .. "46 2.2.7 Salt Shaker on TBC Anniversary: read with C_Container.GetItemCooldown on BAG_UPDATE_COOLDOWN, 70 hours left as 2d 22h under Leatherworking, its use starting 71 hours, no click")
+
+-- U47/C47 2.2.7 D on TBC Anniversary, in both looks: the Show menu, Export
+-- to calendar greyed with Ready and working with All, and F: 375, TBC's top
+-- skill, where a profession's max is missing
+;(function()
+    local CDP, UI, TSF, CP, Comm = PB.CooldownsPanel, PB.UI, PB.TradeSkillFrame, PB.CharacterPanel, PB.Comm
+    local me = PB:PlayerKey()
+    local char = PB.db.characters[me]
+    local keepProfs, keepInv, keepShaker, keepTime = char.professions, char.inventory, char.saltShakerReadyAt, time
+    local now = 1700000000
+    time = function() return now end
+    char.professions = {
+        Alchemy = { recipes = { ["Transmute: Iron to Gold"] = { spellID = 11479 } } },
+        Enchanting = { recipes = { ["Prismatic Sphere"] = { spellID = 28027, cooldownReadyAt = now + 3600 } } },
+        Leatherworking = { recipes = { ["Light Armor Kit"] = { spellID = 2152 } } } }
+    char.inventory = { bags = { [15846] = 1 }, bank = {}, bankScanned = true }
+    char.saltShakerReadyAt = nil
+    PB.db.cooldownsCollapsed = nil
+    SlashCmdList.PROFBUDDY("cooldowns"); FLUSH()
+    CDP.whoFilter, CDP.sortKey, CDP.sortAsc = "Everyone", "cooldown", true
+    CDP:Refresh()
+    local opts = {}
+    for _, b in ipairs(CDP.showDD.optionBtns) do if b:IsShown() then opts[#opts + 1] = b.value end end
+    EXPECT(table.concat(opts, ",") == "All,Ready,On cooldown,Unknown" and CDP.showDD.btnText:GetText() == "Show: All",
+           "the Show menu: " .. table.concat(opts, ","))
+    local function pick(v)
+        for _, b in ipairs(CDP.showDD.optionBtns) do if b.value == v then b:GetScript("OnClick")(b) end end
+        CDP:Refresh()
+    end
+    local function labels()
+        local t = {}
+        for _, l in ipairs(CDP.list) do if l.entry then t[#t + 1] = l.entry.label end end
+        return table.concat(t, ",")
+    end
+    pick("Ready")
+    EXPECT(labels() == "Transmutes (1)" and not CDP.calBtn:IsEnabled(), "Ready: " .. labels())
+    pick("On cooldown")
+    EXPECT(labels() == "Spheres (1)" and CDP.calBtn:IsEnabled(), "On cooldown: " .. labels())
+    pick("Unknown")
+    EXPECT(labels() == "Salt Shaker" and not CDP.calBtn:IsEnabled(), "Unknown: " .. labels())
+    pick("All")
+    EXPECT(#CDP.list == 4 and labels():find("Transmutes (1)", 1, true) and labels():find("Spheres (1)", 1, true) and labels():find("Salt Shaker", 1, true) and CDP.calBtn:IsEnabled(), "All: " .. labels())
+    local keepBox, box = PB.ShowCopyBox, nil
+    PB.ShowCopyBox = function(_, title, _, text) box = { title = title, text = text } end
+    CDP.calBtn:GetScript("OnClick")(CDP.calBtn)
+    PB.ShowCopyBox = keepBox
+    local _, n = (box and box.text or ""):gsub("BEGIN:VEVENT", "")
+    EXPECT(box and n == 1 and box.text:find("DTSTART:" .. date("!%Y%m%dT%H%M%SZ", now + 3600), 1, true),
+           "the calendar: " .. tostring(box and box.text))
+    UI:Hide(); FLUSH()
+    -- F: 375 where the max is missing
+    EXPECT(PB:SkillCap() == 375, "TBC's skill cap: " .. tostring(PB:SkillCap()))
+    local tip = {}
+    rawset(GameTooltip, "_lines", tip)
+    CP:ShowProfessionTooltip(UIParent, me, "Leatherworking", { skillLevel = 12, recipes = {} })
+    rawset(GameTooltip, "_lines", nil)
+    EXPECT(table.concat(tip, "\n"):find("Skill: 12 / 375", 1, true), "the Character tab tooltip: " .. table.concat(tip, "\n"))
+    char.professions = { Leatherworking = { skillLevel = 12, recipes = {} } }
+    TSF:OpenWithCharacter(me, "Leatherworking"); FLUSH()
+    EXPECT(TSF.skillBarText:GetText():find("Leatherworking 12/375$"), "the skill bar: " .. tostring(TSF.skillBarText:GetText()))
+    TSF:Hide(); FLUSH()
+    local hello = Comm:BuildHelloPayload()
+    EXPECT(hello.professions.Leatherworking and hello.professions.Leatherworking.maxSkill == 375, "our HELLO's max")
+    time = keepTime
+    char.professions, char.inventory, char.saltShakerReadyAt = keepProfs, keepInv, keepShaker
+    PB.db.cooldownsCollapsed = nil
+    CDP.showFilter = "All"
+end)()
+print("  PASS " .. TAG .. "47 2.2.7 D on TBC Anniversary: the Show menu (All, Ready, On cooldown, Unknown), Export to calendar greyed with Ready and Unknown and one event with All; F: 375 where a max is missing on the Character tab tooltip, the skill bar and our HELLO")
+
+-- U48/C48 2.2.7 G on TBC Anniversary, in both looks: a cooldown-ready
+-- alert as a chat line, the ready check sound, the message on screen
+-- through RaidNotice_AddMessage on RaidWarningFrame, and the pop-up with
+-- Open Cooldowns clicked as the game clicks; the Settings rows
+;(function()
+    local CDP, TSF = PB.CooldownsPanel, PB.TradeSkillFrame
+    local me = PB:PlayerKey()
+    local char, s = PB.db.characters[me], PB.db.settings
+    local keep = { profs = char.professions, time = time, alerted = PB.db.cooldownAlerted, sound = PlaySound,
+                   show = StaticPopup_Show, hide = StaticPopup_Hide, dialogs = StaticPopupDialogs,
+                   rn = rawget(_G, "RaidNotice_AddMessage"), rwf = rawget(_G, "RaidWarningFrame"),
+                   rwu = rawget(_G, "RaidWarningUtil") }
+    local keepS = {}
+    for _, k in ipairs({ "cooldownAlertFor", "cooldownAlertChat", "cooldownAlertSound", "cooldownAlertOnScreen",
+                         "cooldownAlertSummary" }) do keepS[k] = s[k] end
+    -- a click as Blizzard_StaticPopup's StaticPopup_OnClick makes it (TBC
+    -- Anniversary the same as Forever): true when the pop-up closes
+    local function CLICK(D, index)
+        if D.selectCallbackByIndex then
+            local f = index == 1 and (D.OnAccept or D.OnButton1) or (D.OnCancel or D.OnButton2)
+            if not f then return false end
+            return not f(nil, nil, "clicked")
+        end
+        local f = index == 1 and (D.OnAccept or D.OnButton1) or D.OnCancel
+        if f then return not f(nil, nil, "clicked") end
+        return true
+    end
+    local now = 1700000000
+    time = function() return now end
+    local sounds, popups, screen = {}, {}, {}
+    PlaySound = function(id) sounds[#sounds + 1] = id end
+    StaticPopupDialogs = {}
+    StaticPopup_Show = function(which, text) popups[#popups + 1] = text end
+    StaticPopup_Hide = function() end
+    local RWF = {}
+    rawset(_G, "RaidWarningFrame", RWF)
+    rawset(_G, "RaidWarningUtil", {})   -- no AddMessage: TBC Anniversary's way
+    rawset(_G, "RaidNotice_AddMessage", function(f, text, c)
+        screen[#screen + 1] = (f == RWF and "RWF:" or "?:") .. text .. (c and c.r == 1 and "" or " (color)")
+    end)
+    s.cooldownAlertFor, s.cooldownAlertChat, s.cooldownAlertSound = "alts", true, true
+    s.cooldownAlertOnScreen, s.cooldownAlertSummary = "message", true
+    char.professions = { Enchanting = { recipes = { ["Prismatic Sphere"] = { spellID = 28027, cooldownReadyAt = now + 60 } } } }
+    PB.db.cooldownAlerted, CDP.alertsChecked = nil, nil
+    CDP:CheckAlerts()
+    now = now + 61
+    for i = #PRINTS, 1, -1 do PRINTS[i] = nil end
+    CDP:CheckAlerts()
+    EXPECT(PRINTED("Spheres (1) is ready (" .. PB:ShortName(me) .. ")."), "the chat line")
+    EXPECT(#sounds == 1 and sounds[1] == SOUNDKIT.READY_CHECK, "the ready check sound")
+    EXPECT(#screen == 1 and screen[1] == "RWF:Spheres (1) is ready (" .. PB:ShortName(me) .. ").", "the screen: " .. tostring(screen[1]))
+    EXPECT(#popups == 0, "a pop-up with On screen: Message")
+    -- On screen: Pop-up box: the pop-up and no screen line
+    s.cooldownAlertOnScreen = "popup"
+    char.professions.Enchanting.recipes["Prismatic Sphere"].cooldownReadyAt = now + 60
+    now = now + 61
+    screen = {}
+    CDP:CheckAlerts()
+    local D = StaticPopupDialogs.PROFBUDDY_COOLDOWNS_READY
+    EXPECT(#screen == 0 and #popups == 1 and popups[1]:find("Spheres (1) (", 1, true) and D and D.button2 == "Open Cooldowns", "the pop-up")
+    EXPECT(CLICK(D, 1) and not PB.UI.frame:IsShown(), "Okay did not just close the pop-up")
+    D.OnHide()
+    EXPECT(CLICK(D, 2), "Open Cooldowns did not close the pop-up"); FLUSH()
+    EXPECT(PB.UI.frame:IsShown() and PB.UI.frame.tabs[PB.UI.activeTab].name == "cooldowns", "Open Cooldowns")
+    D.OnHide()
+    PB.UI:Hide(); FLUSH()
+    SlashCmdList.PROFBUDDY("config"); FLUSH()
+    EXPECT(TSF.cooldownAlertForDD and TSF.cooldownAlertForDD.btnText:GetText() == "You and alts"
+        and TSF.cooldownAlertChatCB and TSF.cooldownAlertSoundCB and TSF.cooldownAlertSummaryCB
+        and TSF.cooldownAlertOnScreenDD and TSF.cooldownAlertOnScreenDD.btnText:GetText():find("Pop-up box", 1, true)
+        and not TSF.cooldownAlertScreenCB and not TSF.cooldownAlertPopupCB, "the Settings rows")
+    TSF:Hide(); FLUSH()
+    time, PlaySound, StaticPopup_Show, StaticPopup_Hide, StaticPopupDialogs = keep.time, keep.sound, keep.show, keep.hide, keep.dialogs
+    rawset(_G, "RaidNotice_AddMessage", keep.rn); rawset(_G, "RaidWarningFrame", keep.rwf); rawset(_G, "RaidWarningUtil", keep.rwu)
+    char.professions, PB.db.cooldownAlerted = keep.profs, keep.alerted
+    for k, v in pairs(keepS) do s[k] = v end
+    CDP.popupLines, CDP.popupWaiting = nil, nil
+end)()
+print("  PASS " .. TAG .. "48 2.2.7 G on TBC Anniversary: a cooldown-ready alert as a chat line, the ready check sound, On screen: Message through RaidNotice_AddMessage on RaidWarningFrame, or Pop-up box, its Okay closing it and Open Cooldowns opening the tab, clicked as the game clicks; the Settings rows")
+
+print("ALL TBC WINDOW TESTS PASS (" .. LOOK .. ", 48)")

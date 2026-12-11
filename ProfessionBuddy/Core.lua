@@ -6,7 +6,7 @@
 ProfBuddy = ProfBuddy or {}
 
 local addon = ProfBuddy
-addon.version = "2.2.6"
+addon.version = "2.2.7"
 addon.modules = {}
 
 -- Professions with a browsable recipe list in the static DB. The gathering
@@ -27,6 +27,14 @@ addon.CRAFTABLE_PROFS = {
 addon.CLASS_PROFS = {
     ["Poisons"] = "ROGUE",
 }
+
+-- The highest skill a profession reaches on this client: 375 on TBC
+-- Anniversary, 300 on WoW: Forever (Source.SKILL_CAP). The fallback for a
+-- profession whose max is missing.
+function addon:SkillCap()
+    local S = self.Source
+    return S and S.SKILL_CAP or 375
+end
 
 -- WoW: Forever's Comprehension is a spellbook skill with no profession
 -- window, so PB no longer lists it. 2.0.0 saved it for mages: drop it from
@@ -654,6 +662,15 @@ end)
 ----------------------------------------------------------------------
 -- Lifecycle
 ----------------------------------------------------------------------
+-- 2.2.7 test builds had Message on screen and Pop-up box as two boxes;
+-- they overlapped, so now one On screen choice. Both ticked keeps the pop-up.
+function addon:MigrateAlertOnScreen(st)
+    if st.cooldownAlertOnScreen == nil and (st.cooldownAlertPopup ~= nil or st.cooldownAlertScreen ~= nil) then
+        st.cooldownAlertOnScreen = st.cooldownAlertPopup and "popup" or (st.cooldownAlertScreen and "message") or "none"
+    end
+    st.cooldownAlertScreen, st.cooldownAlertPopup = nil, nil
+end
+
 addon:RegisterEvent("ADDON_LOADED", function(_, loadedName)
     if loadedName ~= "ProfessionBuddy" then return end
 
@@ -704,6 +721,13 @@ addon:RegisterEvent("ADDON_LOADED", function(_, loadedName)
         priceListShows      = "none", -- the recipe list's column: "none" | "profit" | "cost" (2.2.6)
         priceHideLoss       = false, -- hide recipes that lose money
         cooldownStaleDays   = 3,    -- friends' and guildmates' cooldowns synced longer ago show gray (2.2.6)
+        -- 2.2.7: cooldown-ready alerts (UI/CooldownsPanel.lua): for whom
+        -- ("off" | "alts" | "favs" | "all"), how, and the login summary
+        cooldownAlertFor    = "alts",
+        cooldownAlertChat   = true,
+        cooldownAlertSound  = false,
+        cooldownAlertOnScreen = "none", -- "none" | "message" | "popup": one only, both sit top center
+        cooldownAlertSummary = true,
         showAltInDetail     = true,
         showAltInTooltips   = true,
         showCrossFactionAlts = false,
@@ -861,6 +885,13 @@ addon:RegisterEvent("ADDON_LOADED", function(_, loadedName)
     if ProfBuddyDB.settings.guildKeepRecipes == nil then ProfBuddyDB.settings.guildKeepRecipes = true end
     -- 2.2.6: the Cooldowns tab's old data (UI/CooldownsPanel.lua)
     if ProfBuddyDB.settings.cooldownStaleDays == nil then ProfBuddyDB.settings.cooldownStaleDays = 3 end
+    -- 2.2.7: the Cooldowns tab's ready alerts (UI/CooldownsPanel.lua)
+    addon:MigrateAlertOnScreen(ProfBuddyDB.settings)
+    local ALERT_DEFAULTS = { cooldownAlertFor = "alts", cooldownAlertChat = true, cooldownAlertSound = false,
+        cooldownAlertOnScreen = "none", cooldownAlertSummary = true }
+    for k, v in pairs(ALERT_DEFAULTS) do
+        if ProfBuddyDB.settings[k] == nil then ProfBuddyDB.settings[k] = v end
+    end
     -- 2.0.2: before this setting, Replace off always opened both windows.
     -- Players who had it off keep that; everyone else starts with it off.
     if ProfBuddyDB.settings.openBesideBlizzard == nil then
