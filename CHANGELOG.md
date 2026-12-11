@@ -2,7 +2,7 @@
 
 Every ProfessionBuddy release, newest first. Each entry lists what is new, what changed and what was fixed, and whether it works with older versions.
 
-## 2.2.7 - 2026-12-07
+## 2.2.7 - 2026-12-10
 
 ProfessionBuddy tells you when a cooldown is ready, and the Cooldowns tab shows your Salt Shaker, has a Show menu, and exports your cooldowns to a calendar.
 
@@ -16,6 +16,7 @@ ProfessionBuddy tells you when a cooldown is ready, and the Cooldowns tab shows 
 - ProfessionBuddy tells you when a cooldown comes ready. In Settings, under Cooldowns turn gray after, pick whose cooldowns: Off, You and alts, You, alts and favorites, or Everyone. Under Alert with, tick Chat line or Sound, and pick On screen: Nothing, Message or Pop-up box. The message shows in large letters mid-screen, where raid warnings show. The pop-up waits until combat ends, and its Open Cooldowns button opens the Cooldowns tab. Each cooldown alerts once for each time it comes ready. Summary of ready cooldowns at login sends what came ready while you were away as one alert. You start with You and alts, a chat line and the login summary. Cooldowns already ready when you update do not alert.
 - WoW: Forever: in Crates and writs, a writ's tooltip names your other characters that have not turned it in yet, now that each writ can be turned in once per character. A character ProfessionBuddy has not seen since this update shows as Not known yet until you log in on it once. When all of them have, it says Turned in on all your alts. Friends and guildmates are not listed, and this is not sent to them. The row still turns gray only for the character you are on.
 - Settings: the Prices section is in the right column, so the two columns are closer in length.
+- WoW: Forever recipe data is from game build 1.60.1.71346, with no recipe changes. Gathering, vendor and disenchant data come from VMaNGOS a01f5fd, with nothing else changed.
 
 **Fixes**
 
