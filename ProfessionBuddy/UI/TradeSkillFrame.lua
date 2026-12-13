@@ -676,6 +676,8 @@ function TSF:Init()
         if self.frame and self.frame:IsShown() then self:SaveWindowState() end
         self:KeepStates()
         if addon.UI and addon.UI.SaveAllPositions then addon.UI:SaveAllPositions() end
+        -- 2.2.8: the tabs' filters too
+        if addon.UI and addon.UI.SaveTabFilters then addon.UI:SaveTabFilters() end
     end)
     -- combat starts: the last moment the Enchant button's mouse can change
     addon:RegisterEvent("PLAYER_REGEN_DISABLED", function()
@@ -7632,6 +7634,22 @@ function TSF:BuildSettingsPanel(parent)
     UpdateKeepCB()
     self.rememberCB, self.keepCB = rememberCB, keepCB
     yLeft = yLeft - 30
+    -- 2.2.8 (m4ru 12-08): this character's window positions and saved
+    -- filters back to the start, after a Yes/No (UI:ResetWindowLayout)
+    local layoutBtn = CreateFrame("Button", nil, content, "UIPanelButtonTemplate")
+    layoutBtn:SetSize(150, 22)
+    layoutBtn:SetPoint("TOPLEFT", COL_LEFT + 24, yLeft)
+    layoutBtn:SetText("Reset window layout")
+    layoutBtn:SetScript("OnClick", function() addon.UI:ConfirmLayoutReset() end)
+    layoutBtn:SetScript("OnEnter", function(b)
+        GameTooltip:SetOwner(b, "ANCHOR_RIGHT")
+        GameTooltip:SetText("Reset window layout")
+        GameTooltip:AddLine("Moves this character's ProfessionBuddy windows back to the middle of the screen and clears the filters, sorts and searches it saved on every tab. Your other characters and settings stay as they are.", 1, 1, 1, true)
+        GameTooltip:Show()
+    end)
+    layoutBtn:SetScript("OnLeave", function() GameTooltip:Hide() end)
+    self.layoutResetBtn = layoutBtn
+    yLeft = yLeft - 30
     -- 2.2.5 (Kluga): off, PB's windows sit on the normal layer and the one
     -- you click comes to the front; on, they stay above most other windows
     -- (UI:ApplyWindowLayers in Main.lua)
@@ -9317,6 +9335,42 @@ function TSF:SaveWindowState()
     }
 end
 
+-- The recipe list's start filters, sort and search
+function TSF:DefaultFilters()
+    state.filterCat    = "All"
+    state.filterDiff   = "All"
+    state.filterSource = "All"
+    state.sortBy       = "Category"
+    state.sortAsc      = true
+    state.searchText   = ""
+end
+
+-- The search box and the menus show the filters
+function TSF:SyncFilterWidgets()
+    if self.searchBox then self.searchBox:SetText(state.searchText or "") end
+    if self.catDropdown then self.catDropdown:SetValue(state.filterCat or "All") end
+    if self.diffDropdown then self.diffDropdown:SetValue(state.filterDiff or "All") end
+    if self.sourceDropdown then self.sourceDropdown:SetValue(state.filterSource or "All") end
+    if self.sortDropdown then
+        local arrow = state.sortAsc and " ^" or " v"
+        self.sortDropdown:SetValue("Sort: " .. (state.sortBy or "Category") .. arrow, state.sortBy or "Category")
+    end
+end
+
+-- 2.2.8, Reset window layout (UI:ResetWindowLayout): every kept state of
+-- this session goes, and an open profession goes back to its start
+-- filters at once; else closing it would save them again. Its selected
+-- recipe, open headings and view stay.
+function TSF:ResetKeptStates()
+    self._savedStates = {}
+    self._keptLoaded = true
+    if not (self.frame and state.profName) then return end
+    self:DefaultFilters()
+    state.scrollOffset = 0
+    self:SyncFilterWidgets()
+    self:RefreshRecipeList()
+end
+
 -- Call AFTER state._viewCharKey / state._isStaticView are set for the view
 -- being opened, so the key matches the one SaveWindowState wrote.
 function TSF:RestoreWindowState(profName)
@@ -9467,12 +9521,7 @@ function TSF:OpenWith(profName, rank, maxRank, isCraft)
         state.selected     = nil
         state.scrollOffset = 0
         state.showTab      = "known"
-        state.filterCat    = "All"
-        state.filterDiff   = "All"
-        state.filterSource = "All"
-        state.sortBy       = "Category"
-        state.sortAsc      = true
-        state.searchText   = ""
+        self:DefaultFilters()
         state.collapsed    = {}
     end
 
@@ -9481,15 +9530,7 @@ function TSF:OpenWith(profName, rank, maxRank, isCraft)
 
     self:UpdateSkillBar()
 
-    -- Restore UI widgets to match state
-    if self.searchBox then self.searchBox:SetText(state.searchText or "") end
-    if self.catDropdown then self.catDropdown:SetValue(state.filterCat or "All") end
-    if self.diffDropdown then self.diffDropdown:SetValue(state.filterDiff or "All") end
-    if self.sourceDropdown then self.sourceDropdown:SetValue(state.filterSource or "All") end
-    if self.sortDropdown then
-        local arrow = state.sortAsc and " ^" or " v"
-        self.sortDropdown:SetValue("Sort: " .. (state.sortBy or "Category") .. arrow, state.sortBy or "Category")
-    end
+    self:SyncFilterWidgets()
     self:RefreshRecipeList()
 
     if restored and state.selected then

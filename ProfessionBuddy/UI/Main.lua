@@ -757,6 +757,119 @@ function UI:SaveAllPositions()
     end
 end
 
+----------------------------------------------------------------------
+-- 2.2.8 (m4ru 12-08, 12-11): each tab's filters, sort and search are
+-- kept the same way, per character in ProfBuddyDB.windows[key].tabs.
+-- A tab lists the fields it keeps with their defaults; they load the
+-- first time the tab is built, as the recipe window's states do
+-- (TSF:LoadKeptStates), and save at logout and /reload.
+----------------------------------------------------------------------
+
+-- name: the saved table's key; mod: the tab, which holds the fields;
+-- keys: the fields; defaults: each field's start value (nil for none);
+-- valid(mod, key, value): false for a saved value the tab no longer has
+function UI:KeepTabFilters(name, mod, keys, defaults, valid)
+    local t = { name = name, mod = mod, keys = keys, defaults = defaults, valid = valid }
+    self._tabFilters = self._tabFilters or {}
+    self._tabFilters[#self._tabFilters + 1] = t
+    for _, k in ipairs(keys) do mod[k] = defaults[k] end
+end
+
+local function TabEntry(mod)
+    for _, t in ipairs(UI._tabFilters or {}) do
+        if t.mod == mod then return t end
+    end
+end
+
+-- The kept values into the tab, once a session
+function UI:LoadTabFilters(mod)
+    local t = TabEntry(mod)
+    if not t or t.loaded then return end
+    t.loaded = true
+    if not self:KeepOn() then return end
+    local w = addon.db.windows and addon.db.windows[addon:PlayerKey() or ""]
+    local saved = type(w) == "table" and type(w.tabs) == "table" and w.tabs[t.name]
+    if type(saved) ~= "table" then return end
+    for _, k in ipairs(t.keys) do
+        local v = saved[k]
+        local kind = type(v)
+        if (kind == "string" or kind == "boolean") and (not t.valid or t.valid(mod, k, v)) then
+            mod[k] = v
+        end
+    end
+end
+
+-- At logout and /reload: every tab's fields into this character's saved
+-- settings, a tab not opened this session keeping what it had; removed
+-- while keeping is off
+function UI:SaveTabFilters()
+    if not self:KeepOn() then
+        local w = addon.db.windows and addon.db.windows[addon:PlayerKey() or ""]
+        if type(w) == "table" then w.tabs = nil end
+        return
+    end
+    local w = self:CharWindows()
+    if not w then return end
+    local tabs = {}
+    for _, t in ipairs(self._tabFilters or {}) do
+        self:LoadTabFilters(t.mod)
+        local s = {}
+        for _, k in ipairs(t.keys) do s[k] = t.mod[k] end
+        tabs[t.name] = s
+    end
+    w.tabs = tabs
+end
+
+-- Reset window layout (Settings): this character's window positions and
+-- kept filters go, the windows move back to the middle of the screen,
+-- and each tab and the open profession go back to their start filters
+-- at once, with no /reload. Nothing else in ProfBuddyDB changes. Not in
+-- combat: a window holding secure buttons cannot move then.
+function UI:ResetWindowLayout()
+    if InCombatLockdown() then
+        print("|cff00ccffProfessionBuddy:|r Reset window layout can't run in combat. Try again when combat ends.")
+        return
+    end
+    local key = addon:PlayerKey()
+    if key and addon.db.windows then addon.db.windows[key] = nil end
+    -- else the next show puts a window back where it was this session
+    self._livePos = nil
+    for _, f in ipairs(self._tracked or {}) do
+        f._pbPosRestored = false
+        f:SetUserPlaced(false)
+        f:ClearAllPoints()
+        f:SetPoint("CENTER")
+    end
+    for _, t in ipairs(self._tabFilters or {}) do
+        for _, k in ipairs(t.keys) do t.mod[k] = t.defaults[k] end
+        t.loaded = true
+        if t.mod.SyncFilterWidgets then t.mod:SyncFilterWidgets() end
+    end
+    local TSF = addon.TradeSkillFrame
+    if TSF and TSF.ResetKeptStates then TSF:ResetKeptStates() end
+    -- the tabs built so far show their start filters
+    for _, t in ipairs(self._tabFilters or {}) do
+        if t.mod.Repaint then t.mod:Repaint() end
+    end
+    print("|cff00ccffProfessionBuddy:|r Window layout reset for this character.")
+end
+
+function UI:ConfirmLayoutReset()
+    if not StaticPopupDialogs["PROFBUDDY_CONFIRM_LAYOUT_RESET"] then
+        StaticPopupDialogs["PROFBUDDY_CONFIRM_LAYOUT_RESET"] = {
+            text = "Move this character's ProfessionBuddy windows back to the middle of the screen and clear its saved filters?",
+            button1 = YES,
+            button2 = NO,
+            OnAccept = function() UI:ResetWindowLayout() end,
+            timeout = 0,
+            whileDead = true,
+            hideOnEscape = true,
+            preferredIndex = 3,
+        }
+    end
+    StaticPopup_Show("PROFBUDDY_CONFIRM_LAYOUT_RESET")
+end
+
 -- Scale frame (and its followers) to s, its top-left corner staying put
 -- unless an open side panel needs the room.
 function UI:ApplyScale(frame, s, followers)

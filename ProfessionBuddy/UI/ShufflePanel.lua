@@ -58,12 +58,22 @@ local function MinLabel(copper)
     return P and P:ShuffleMinLabel(copper) or tostring(copper)
 end
 
+-- Who, profession, Vendor materials and the sort, kept with the window
+-- state (UI:KeepTabFilters). profFilter nil = every profession.
+local KEPT = { "whoFilter", "profFilter", "vendorOnly", "sortKey", "sortAsc" }
+local KEPT_DEFAULTS = { whoFilter = "Everyone", vendorOnly = false, sortKey = "profit", sortAsc = false }
+local function KeptValid(_, key, v)
+    if key == "whoFilter" then return WHO_ALLOWS[v] ~= nil end
+    if key == "sortKey" then return COL[v] ~= nil end
+    if key == "profFilter" then return type(v) == "string" end
+    return type(v) == "boolean"
+end
+
 function SP:Init()
-    self.whoFilter = "Everyone"
-    self.profFilter = nil        -- nil = every profession
-    self.vendorOnly = false
-    self.sortKey = "profit"
-    self.sortAsc = false
+    for _, k in ipairs(KEPT) do self[k] = KEPT_DEFAULTS[k] end
+    if addon.UI and addon.UI.KeepTabFilters then
+        addon.UI:KeepTabFilters("shuffle", self, KEPT, KEPT_DEFAULTS, KeptValid)
+    end
     if addon.UI and addon.UI.AddTab then
         addon.UI:AddTab("shuffle", "Shuffle", function(parent)
             self:CreateContent(parent)
@@ -321,6 +331,7 @@ end
 
 function SP:CreateContent(parent)
     self.parent = parent
+    if addon.UI and addon.UI.LoadTabFilters then addon.UI:LoadTabFilters(self) end
     local CreateDropdown = addon.CreateDropdown
 
     self.header = parent:CreateFontString(nil, "OVERLAY", "GameFontNormal")
@@ -423,6 +434,7 @@ function SP:CreateContent(parent)
     local vendorLabel = filterBar:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
     vendorLabel:SetPoint("LEFT", vendorCheck, "RIGHT", 2, 0)
     vendorLabel:SetText("Vendor materials")
+    vendorCheck:SetChecked(self.vendorOnly)
     self.vendorCheck = vendorCheck
 
     -- Column headers: each one sorts (SP:SetSort)
@@ -585,9 +597,17 @@ function SP:SyncProfDropdown()
         if a == "All" then return true elseif b == "All" then return false end
         return a < b
     end)
-    if self.profFilter and not seen[self.profFilter] then self.profFilter = nil end
+    -- a kept profession waits for a list to check it against
+    if self.profFilter and next(seen) and not seen[self.profFilter] then self.profFilter = nil end
     self.profDD:SetOptions(opts)
     self.profDD:SetValue(self.profFilter or "All")
+end
+
+-- The menus and the box show the filters (a kept or reset value)
+function SP:SyncFilterWidgets()
+    if self.whoDD then self.whoDD:SetValue(self.whoFilter) end
+    if self.profDD then self.profDD:SetValue(self.profFilter or "All") end
+    if self.vendorCheck then self.vendorCheck:SetChecked(self.vendorOnly) end
 end
 
 -- Filters, sort, headers and rows from the list worked out last

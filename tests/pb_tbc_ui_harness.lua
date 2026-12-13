@@ -2472,4 +2472,97 @@ print("  PASS " .. TAG .. "47 2.2.7 D on TBC Anniversary: the Show menu (All, Re
 end)()
 print("  PASS " .. TAG .. "48 2.2.7 G on TBC Anniversary: a cooldown-ready alert as a chat line, the ready check sound, On screen: Message through RaidNotice_AddMessage on RaidWarningFrame, or Pop-up box, its Okay closing it and Open Cooldowns opening the tab, clicked as the game clicks; the Settings rows")
 
-print("ALL TBC WINDOW TESTS PASS (" .. LOOK .. ", 48)")
+-- 49 (2.2.8): on TBC Anniversary, the Cooldowns and Shuffle tabs keep
+-- their filters and sort per character across a reload; Settings has
+-- Reset window layout under the Keep box, with a Yes/No pop-up, and Yes
+-- puts this character's windows in the middle and the tabs on their
+-- start filters at once, another character's kept ones untouched.
+;(function()
+    local UI, S = PB.UI, PB.db.settings
+    local CDP, SP, GP = PB.CooldownsPanel, PB.ShufflePanel, PB.GuildPanel
+    local me = PB:PlayerKey()
+    local keepKeep, keepRemember = S.keepWindowState, S.rememberWindowState
+    S.keepWindowState, S.rememberWindowState = true, true
+    -- the Guild tab built from what it kept, on a spare frame (the tab
+    -- itself was built in 2): its box and checks show them. The panel's
+    -- fields go back after.
+    local snap = {}
+    for k, v in pairs(GP) do snap[k] = v end
+    PB.db.windows = PB.db.windows or {}
+    PB.db.windows[me] = PB.db.windows[me] or {}
+    PB.db.windows[me].tabs = { guild = { searchText = "mar", filterOnlineOnly = true, filterFavOnly = true, sortKey = "name", sortAsc = false } }
+    for _, t in ipairs(UI._tabFilters) do if t.mod == GP then t.loaded = nil end end
+    local checked = {}
+    local keepCreate = CreateFrame
+    CreateFrame = function(kind, ...)
+        local f = keepCreate(kind, ...)
+        if kind == "CheckButton" then rawset(f, "SetChecked", function(b, v) checked[b] = v and true or false end) end
+        return f
+    end
+    local okBuild, errBuild = pcall(GP.CreateContent, GP, keepCreate("Frame", nil, UIParent))
+    CreateFrame = keepCreate
+    EXPECT(okBuild, "the Guild tab build: " .. tostring(errBuild))
+    EXPECT(GP.searchText == "mar" and GP.searchBox:GetText() == "mar" and GP.sortKey == "name" and GP.sortAsc == false,
+           "the Guild tab was not built with its kept search and sort")
+    EXPECT(checked[GP.onlineCheck] == true and checked[GP.favCheck] == true, "the Guild checks do not show what was kept")
+    for k in pairs(GP) do GP[k] = nil end
+    for k, v in pairs(snap) do GP[k] = v end
+    for _, t in ipairs(UI._tabFilters) do if t.mod == GP then for _, k in ipairs(t.keys) do GP[k] = t.defaults[k] end end end
+    GP:SyncFilterWidgets()
+    PB.db.windows[me].tabs = nil
+    UI:Show(); FLUSH()
+    for _, name in ipairs({ "cooldowns", "shuffle" }) do
+        for i, t in ipairs(UI.frame.tabs) do if t.name == name then UI:SelectTab(i); FLUSH() end end
+    end
+    EXPECT(CDP.parent and SP.parent, "a tab was not built")
+    CDP.whoFilter, CDP.showFilter = "Everyone", "On cooldown"
+    CDP:SetSort("recipe")
+    SP.whoFilter, SP.vendorOnly = "You and alts", true
+    SP:SetSort("cost")
+    FIRE("PLAYER_LOGOUT")
+    local T = PB.db.windows[me] and PB.db.windows[me].tabs
+    EXPECT(T and T.cooldowns.whoFilter == "Everyone" and T.cooldowns.showFilter == "On cooldown" and T.cooldowns.sortKey == "recipe"
+           and T.shuffle.whoFilter == "You and alts" and T.shuffle.vendorOnly == true and T.shuffle.sortKey == "cost",
+           "filters not kept at logout")
+    -- a new session
+    for _, t in ipairs(UI._tabFilters) do
+        t.loaded = nil
+        for _, k in ipairs(t.keys) do t.mod[k] = t.defaults[k] end
+    end
+    UI:LoadTabFilters(CDP); CDP:SyncFilterWidgets()
+    UI:LoadTabFilters(SP); SP:SyncFilterWidgets()
+    EXPECT(CDP.whoFilter == "Everyone" and CDP.showFilter == "On cooldown" and CDP.whoDD.selectedValue == "Everyone"
+           and CDP.showDD.selectedValue == "On cooldown" and SP.whoFilter == "You and alts" and SP.vendorOnly == true,
+           "filters not back after a reload")
+    UI:Hide(); FLUSH()
+    -- Reset window layout, in Settings
+    local OTHER = "Otherchar-" .. (me:match("%-(.*)$") or "")
+    PB.db.windows[OTHER] = { tabs = { cooldowns = { whoFilter = "Guild" } } }
+    PB.db.windows[me].pos = { profession = { x = 300, y = 900 } }
+    SlashCmdList.PROFBUDDY("config"); FLUSH()
+    local btn = TSF.layoutResetBtn
+    EXPECT(btn and btn:GetText() == "Reset window layout" and btn:GetParent() == TSF.keepCB:GetParent(), "no Reset window layout button")
+    local bp, kp = rawget(btn, "_lastPoint"), rawget(TSF.keepCB, "_lastPoint")
+    EXPECT(bp and kp and bp[#bp] < kp[#kp], "the button is not under the Keep box")
+    local keepDialogs, keepShow, shown = StaticPopupDialogs, StaticPopup_Show, nil
+    StaticPopupDialogs, StaticPopup_Show = {}, function(n) shown = n end
+    btn:GetScript("OnEnter")(btn); btn:GetScript("OnLeave")(btn)
+    btn:GetScript("OnClick")(btn)
+    local D = StaticPopupDialogs.PROFBUDDY_CONFIRM_LAYOUT_RESET
+    EXPECT(shown == "PROFBUDDY_CONFIRM_LAYOUT_RESET" and D and D.button1 == YES and D.button2 == NO, "no Yes/No pop-up")
+    D.OnAccept()
+    StaticPopupDialogs, StaticPopup_Show = keepDialogs, keepShow
+    EXPECT(PB.db.windows[me] == nil and PB.db.windows[OTHER].tabs.cooldowns.whoFilter == "Guild", "the wrong kept data went")
+    local lp = rawget(TSF.frame, "_lastPoint")
+    EXPECT(lp and lp[1] == "CENTER" and TSF.frame:IsShown(), "the profession window is not in the middle")
+    EXPECT(CDP.whoFilter == "You, alts and favorites" and CDP.whoDD.selectedValue == "You, alts and favorites"
+           and CDP.showFilter == "All" and CDP.sortKey == "cooldown" and SP.whoFilter == "Everyone" and not SP.vendorOnly
+           and SP.whoDD.selectedValue == "Everyone" and GP.searchText == "" and GP.searchBox:GetText() == "",
+           "the tabs are not on their start filters")
+    TSF:Hide(); FLUSH()
+    PB.db.windows[OTHER] = nil
+    S.keepWindowState, S.rememberWindowState = keepKeep, keepRemember
+end)()
+print("  PASS " .. TAG .. "49 2.2.8 on TBC Anniversary: the Guild tab built with its kept search, sort and checks; the Cooldowns and Shuffle filters and sort kept across a reload per character; Reset window layout under the Keep box, a Yes/No pop-up, the window in the middle and the tabs on their start filters, another character's untouched")
+
+print("ALL TBC WINDOW TESTS PASS (" .. LOOK .. ", 49)")
