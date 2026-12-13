@@ -10,7 +10,7 @@ ProfessionBuddy keeps every tab's filters after a reload, and Settings has a Res
 
 **Changes**
 
-- The Cooldowns, Shuffle and Guild tabs keep their filters, sort and search after a /reload or logout, as the profession window already did. On the Cooldowns tab that is the Who and Show menus. On WoW: Forever, Crates and writs keeps them too. Each character keeps its own. They are kept while Remember window state between opens and Keep after a reload or logout are both ticked in Settings.
+- The Cooldowns, Shuffle and Guild tabs keep their filters, sort and search after a /reload or logout, as the profession window already did. On the Cooldowns tab that is the Who and Show menus. The Orders tab keeps the Guild Board filter text; posting an order still clears it. On WoW: Forever, Crates and writs keeps them too. Each character keeps its own. They are kept while Remember window state between opens and Keep after a reload or logout are both ticked in Settings.
 - Settings: a Reset window layout button under Keep after a reload or logout. Click it and pick Yes, and this character's ProfessionBuddy windows move back to the middle of the screen, and every tab goes back to the filters, sort and search it starts with. The profession window forgets what it kept for each profession, such as the recipe you picked; the profession open now keeps its recipe and goes back to its start filters. There is no reload, and your other characters and settings stay as they are.
 
 ## 2.2.7 - 2026-12-10

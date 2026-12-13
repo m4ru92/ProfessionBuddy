@@ -2565,4 +2565,33 @@ print("  PASS " .. TAG .. "48 2.2.7 G on TBC Anniversary: a cooldown-ready alert
 end)()
 print("  PASS " .. TAG .. "49 2.2.8 on TBC Anniversary: the Guild tab built with its kept search, sort and checks; the Cooldowns and Shuffle filters and sort kept across a reload per character; Reset window layout under the Keep box, a Yes/No pop-up, the window in the middle and the tabs on their start filters, another character's untouched")
 
-print("ALL TBC WINDOW TESTS PASS (" .. LOOK .. ", 49)")
+-- 50 (2.2.8 TEST-B): on TBC Anniversary, the Guild Board filter text is
+-- kept per character across a reload, and Reset window layout clears it.
+;(function()
+    local UI, S, OP = PB.UI, PB.db.settings, PB.OrdersPanel
+    local me = PB:PlayerKey()
+    local keepKeep, keepRemember, keepG = S.keepWindowState, S.rememberWindowState, IsInGuild
+    S.keepWindowState, S.rememberWindowState = true, true
+    IsInGuild = function() return true end
+    if not OP.boardFilterBox then OP:Toggle(); FLUSH() end
+    local box = OP.boardFilterBox
+    EXPECT(box and OP.boardCtx, "the Guild Board was not built")
+    box:SetText("silk"); box:GetScript("OnTextChanged")(box)
+    FIRE("PLAYER_LOGOUT")
+    EXPECT(PB.db.windows[me].tabs.orders.boardFilter == "silk", "the board filter not kept at logout")
+    -- a reload: start value, then the kept one in the box
+    for _, t in ipairs(UI._tabFilters) do
+        t.loaded = nil
+        for _, k in ipairs(t.keys) do t.mod[k] = t.defaults[k] end
+    end
+    box:SetText("")
+    UI:LoadTabFilters(OP); OP:SyncFilterWidgets()
+    EXPECT(OP.boardFilter == "silk" and box:GetText() == "silk" and OP.boardCtx.filter == "silk", "the board filter not back after a reload")
+    UI:ResetWindowLayout()
+    EXPECT(OP.boardFilter == "" and box:GetText() == "" and OP.boardCtx.filter == "", "the reset left the board filter")
+    S.keepWindowState, S.rememberWindowState, IsInGuild = keepKeep, keepRemember, keepG
+    if UI.frame:IsShown() then UI:Hide(); FLUSH() end
+end)()
+print("  PASS " .. TAG .. "50 2.2.8 TEST-B on TBC Anniversary: the Guild Board filter text kept across a reload per character, cleared by Reset window layout")
+
+print("ALL TBC WINDOW TESTS PASS (" .. LOOK .. ", 50)")

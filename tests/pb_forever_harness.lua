@@ -11827,4 +11827,106 @@ print("  PASS F138 2.2.7 H2: each character saves the writs it turned in at logi
 end)()
 print("  PASS F139 2.2.8: every tab's filters, sort and search kept per character with the window state, loaded when the tab is built and shown in its menus and boxes, an unopened tab keeping its own, bad values left out, none with keeping off, a kept profession waiting for its list; Reset window layout: a Yes/No pop-up, this character's positions and kept filters gone, windows in the middle, every tab and the open profession on their start filters at once with its recipe kept, others untouched, nothing in combat")
 
-print("ALL FOREVER TESTS PASS (139)")
+-- F140 (2.2.8 TEST-B): the Guild Board filter text is kept with the
+-- other tabs' filters: saved at logout, shown in the box in a new session
+-- and when the board is built, a bad saved value left out, cleared by a
+-- post and by Reset window layout, none with keeping off.
+;(function()
+    local PB = ProfBuddy
+    local UI, S, OP = PB.UI, PB.db.settings, PB.OrdersPanel
+    local me = PB:PlayerKey()
+    local keepKeep, keepRemember, keepG = S.keepWindowState, S.rememberWindowState, IsInGuild
+    S.keepWindowState, S.rememberWindowState = true, true
+    IsInGuild = function() return true end
+    if not OP.boardFilterBox then OP:Toggle(); FLUSH() end
+    EXPECT(OP.boardFilterBox and OP.boardCtx, "the Guild Board was not built")
+    local src = assert(io.open(PB_BASE .. "/UI/OrdersPanel.lua")):read("*a")
+    local body = src:match("function OP:CreateContent%(parent%)(.-)\nend\n")
+    local at = body and body:find("UI:LoadTabFilters(self)", 1, true)
+    local cf = body and body:find("CreateFrame(", 1, true)
+    EXPECT(at and cf and at < cf, "Orders does not load its kept filter before its frames")
+    -- the game runs OnTextChanged on SetText; the mock does not
+    local box = OP.boardFilterBox
+    local function typed(t) box:SetText(t); box:GetScript("OnTextChanged")(box) end
+    typed("  silk ")
+    EXPECT(OP.boardFilter == "silk" and OP.boardCtx.filter == "silk", "typing did not set the kept filter")
+    FIRE("PLAYER_LOGOUT")
+    local T = PB.db.windows[me] and PB.db.windows[me].tabs
+    EXPECT(T and T.orders and T.orders.boardFilter == "silk", "the board filter not kept at logout")
+    EXPECT(PB.db.characters[me].tabs == nil, "the board filter went into the character record")
+
+    -- a new session: the box shows it again
+    local function newSession()
+        for _, t in ipairs(UI._tabFilters) do
+            t.loaded = nil
+            for _, k in ipairs(t.keys) do t.mod[k] = t.defaults[k] end
+        end
+    end
+    newSession()
+    EXPECT(OP.boardFilter == "", "start value")
+    box:SetText("other"); OP.boardCtx.filter = "other"
+    UI:LoadTabFilters(OP); OP:SyncFilterWidgets()
+    EXPECT(OP.boardFilter == "silk" and box:GetText() == "silk" and OP.boardCtx.filter == "silk", "the board filter not back")
+    -- a bad saved value is left out
+    for _, bad in ipairs({ string.rep("a", 61), 5, true }) do
+        PB.db.windows[me].tabs.orders.boardFilter = bad
+        newSession(); UI:LoadTabFilters(OP)
+        EXPECT(OP.boardFilter == "", "a bad board filter was loaded: " .. tostring(bad))
+    end
+
+    -- the board built from what it kept, on a spare frame (it was built
+    -- already); a post there clears the filter. The panel's fields go back.
+    do
+        PB.db.windows[me].tabs = { orders = { boardFilter = "ore" } }
+        local snap = {}
+        for k, v in pairs(OP) do snap[k] = v end
+        newSession()
+        local boxes = {}
+        local keepCreate = CreateFrame
+        CreateFrame = function(kind, ...)
+            local f = keepCreate(kind, ...)
+            if kind == "EditBox" then boxes[#boxes + 1] = f end
+            return f
+        end
+        local ok, err = pcall(OP.CreateContent, OP, keepCreate("Frame", nil, UIParent))
+        CreateFrame = keepCreate
+        EXPECT(ok, "the spare Orders build: " .. tostring(err))
+        EXPECT(OP.boardFilter == "ore" and OP.boardFilterBox:GetText() == "ore" and OP.boardCtx.filter == "ore",
+               "the board was not built with its kept filter")
+        -- the item box is the second box the composer makes (count first)
+        local item = boxes[2]
+        local keepCO = PB.Orders.CreateOpen
+        PB.Orders.CreateOpen = function() return nil end
+        item:SetText("Silk Bag")
+        OP.postComposer.postBtn:GetScript("OnClick")(OP.postComposer.postBtn)
+        PB.Orders.CreateOpen = keepCO
+        EXPECT(OP.boardFilter == "" and OP.boardFilterBox:GetText() == "" and OP.boardCtx.filter == "",
+               "a post did not clear the kept filter")
+        for k in pairs(OP) do OP[k] = nil end
+        for k, v in pairs(snap) do OP[k] = v end
+    end
+
+    -- Reset window layout clears it, box and all
+    for _, t in ipairs(UI._tabFilters) do t.loaded = true end
+    typed("leather")
+    FIRE("PLAYER_LOGOUT")
+    EXPECT(PB.db.windows[me].tabs.orders.boardFilter == "leather", "the board filter not kept before the reset")
+    UI:ResetWindowLayout()
+    EXPECT(OP.boardFilter == "" and box:GetText() == "" and OP.boardCtx.filter == "", "the reset left the board filter")
+    FIRE("PLAYER_LOGOUT")
+    EXPECT(PB.db.windows[me].tabs.orders.boardFilter == "", "the old board filter came back at logout")
+
+    -- keeping off: nothing loads
+    typed("silk"); FIRE("PLAYER_LOGOUT")
+    S.keepWindowState = false
+    newSession(); UI:LoadTabFilters(OP)
+    EXPECT(OP.boardFilter == "", "loaded the board filter with keeping off")
+    FIRE("PLAYER_LOGOUT")
+    EXPECT(PB.db.windows[me].tabs == nil, "kept the board filter with keeping off")
+    typed("")
+    S.keepWindowState, S.rememberWindowState, IsInGuild = keepKeep, keepRemember, keepG
+    if UI.frame:IsShown() then UI:Hide(); FLUSH() end
+end)()
+print("  PASS F140 2.2.8 TEST-B: the Guild Board filter text kept per character with the window state, back in the box in a new session and when the board is built, bad values left out, cleared by a post and by Reset window layout, none with keeping off")
+
+print("ALL FOREVER TESTS PASS (140)")
