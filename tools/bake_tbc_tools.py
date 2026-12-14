@@ -46,6 +46,7 @@ def main():
             with urllib.request.urlopen(req, timeout=120) as r, open(os.path.join(a.csvdir, t + ".csv"), "wb") as fh:
                 fh.write(r.read())
             print("fetched", t)
+    bf.HOTFIX_BUILDS[a.csvdir] = a.build   # the game's hotfixes, which the CSVs leave out
     spells = recipe_spells(DATA)
     rt, cats, inames = bf.tool_tables(a.csvdir, spells)
     st, snames = bf.station_table(a.csvdir, spells)

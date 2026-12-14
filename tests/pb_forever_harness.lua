@@ -470,8 +470,9 @@ end
 -- 2354 at the launch build 1.60.1.70790 (Enchant Boots - Speed, and Gray
 -- Leather Boots as its own recipe); 13 and 2348 without Comprehension (the
 -- mage's spellbook skill, 7 entries), which has no profession window;
--- 2348 from build 1.60.1.71139 (Centaur Hoofwarmers)
-EXPECT(nProf == 13 and nRec == 2348, "expected 13 professions / 2348 recipes, got " .. nProf .. " / " .. nRec)
+-- 2348 from build 1.60.1.71139 (Centaur Hoofwarmers); 2350 with the
+-- hotfixes to 2026-12-14 (Ez-Thro and High-Yield Radiation Bomb)
+EXPECT(nProf == 13 and nRec == 2350, "expected 13 professions / 2350 recipes, got " .. nProf .. " / " .. nRec)
 -- Tanning and Gardening open the Skinning and Herbalism windows; they are
 -- not recipes (the game does not list them)
 EXPECT(RDB.data.Skinning.Tanning == nil and RDB.data.Herbalism.Gardening == nil, "a profession window spell baked as a recipe")
@@ -11580,4 +11581,353 @@ end
 F138()
 print("  PASS F138 2.2.7 H2: each character saves the writs it turned in at login and on a turn-in; a writ's tooltip says Already turned in on this character, then Not turned in yet with your other characters and Not known yet (log in once) for those not seen since, sorted; friends and the other faction (unless shown) left out; Turned in on all your alts when all have; nothing on a crate or with no alts; the row greys for this character only; writsDone is never sent")
 
-print("ALL FOREVER TESTS PASS (138)")
+-- F139 (2.2.8): every tab's filters, sort and search are kept per
+-- character with the window state (UI:KeepTabFilters): saved at logout,
+-- back in a new session, a tab not opened keeping what it had, a bad
+-- saved value left out, nothing kept with keeping off; a saved profession
+-- waits for the list; Reset window layout in Settings, after Yes: this
+-- character's positions and kept filters gone, the windows in the middle,
+-- every tab and the open profession on their start filters at once (its
+-- recipe kept), another character's untouched, nothing in combat.
+;(function()
+    local PB = ProfBuddy
+    local UI, TSF, S = PB.UI, PB.TradeSkillFrame, PB.db.settings
+    local CDP, SP, CV, GP = PB.CooldownsPanel, PB.ShufflePanel, PB.CratesView, PB.GuildPanel
+    local me = PB:PlayerKey()
+    local st = TSF.state
+    local keepKeep, keepRemember = S.keepWindowState, S.rememberWindowState
+    S.keepWindowState, S.rememberWindowState = true, true
+    -- every tab built, as a click on each does
+    UI:Show(); FLUSH()
+    for _, name in ipairs({ "cooldowns", "shuffle", "guild" }) do
+        for i, t in ipairs(UI.frame.tabs) do if t.name == name then UI:SelectTab(i); FLUSH() end end
+    end
+    EXPECT(CDP.parent and SP.parent and CV.frame and GP.rows, "a tab was not built")
+    -- each tab loads its kept filters when it is built, before its menus
+    for file, fn in pairs({ ["UI/CooldownsPanel.lua"] = "CDP:CreateContent", ["UI/ShufflePanel.lua"] = "SP:CreateContent",
+                            ["UI/CratesView.lua"] = "CV:Create", ["UI/GuildPanel.lua"] = "GP:CreateContent" }) do
+        local src = assert(io.open(PB_BASE .. "/" .. file)):read("*a")
+        local body = src:match("function " .. fn:gsub("%p", "%%%0") .. "%(parent%)(.-)\nend\n")
+        local at = body and body:find("UI:LoadTabFilters(self)", 1, true)
+        local dd = body and (body:find("CreateDropdown(", 1, true) or body:find("CreateFrame(", 1, true))
+        EXPECT(at and dd and at < dd, fn .. " does not load its kept filters before its menus")
+    end
+    -- Shuffle and Crates built from what they kept, on a spare frame (both
+    -- were built already): their menus and boxes show them. The panels'
+    -- fields go back after.
+    do
+        local me2 = PB:PlayerKey()
+        PB.db.windows = PB.db.windows or {}
+        PB.db.windows[me2] = PB.db.windows[me2] or {}
+        PB.db.windows[me2].tabs = {
+            shuffle = { whoFilter = "Friends", vendorOnly = true, sortKey = "hour", sortAsc = true },
+            crates = { typeFilter = "Writs", bagsOnly = true, readyOnly = true, sortKey = "hold", sortAsc = true } }
+        local snapSP, snapCV = {}, {}
+        for k, v in pairs(SP) do snapSP[k] = v end
+        for k, v in pairs(CV) do snapCV[k] = v end
+        for _, t in ipairs(UI._tabFilters) do if t.mod == SP or t.mod == CV then t.loaded = nil end end
+        CV.frame = nil
+        local checked = {}
+        local keepCreate = CreateFrame
+        CreateFrame = function(kind, ...)
+            local f = keepCreate(kind, ...)
+            if kind == "CheckButton" then rawset(f, "SetChecked", function(b, v) checked[b] = v and true or false end) end
+            return f
+        end
+        local ok, err = pcall(SP.CreateContent, SP, keepCreate("Frame", nil, UIParent))
+        CreateFrame = keepCreate
+        EXPECT(ok, "the spare Shuffle build: " .. tostring(err))
+        EXPECT(SP.whoFilter == "Friends" and SP.whoDD.selectedValue == "Friends" and checked[SP.vendorCheck] == true
+               and SP.sortKey == "hour", "Shuffle was not built with what it kept")
+        EXPECT(CV.typeFilter == "Writs" and CV.typeDD.selectedValue == "Writs" and checked[CV.bagsCheck] == true
+               and checked[CV.readyCheck] == true and CV.sortKey == "hold", "Crates was not built with what it kept")
+        for k in pairs(SP) do SP[k] = nil end
+        for k, v in pairs(snapSP) do SP[k] = v end
+        for k in pairs(CV) do CV[k] = nil end
+        for k, v in pairs(snapCV) do CV[k] = v end
+        PB.db.windows[me2].tabs = nil
+    end
+    -- the checks' and the search box's shown state
+    local function spy(cb) rawset(cb, "SetChecked", function(b, v) rawset(b, "_chk", v and true or false) end) end
+    for _, cb in ipairs({ SP.vendorCheck, CV.bagsCheck, CV.readyCheck, GP.onlineCheck, GP.favCheck }) do spy(cb) end
+    local function chk(cb) return rawget(cb, "_chk") == true end
+
+    -- not the start values, on every tab
+    CDP.whoFilter, CDP.showFilter = "Everyone", "Ready"
+    CDP:SetSort("recipe")
+    SP.whoFilter, SP.vendorOnly, SP.profFilter = "You and alts", true, "Leatherworking"
+    SP:SetSort("cost")
+    CV.typeFilter, CV.bagsOnly, CV.readyOnly, CV.profFilter = "Writs", true, true, "Tailoring"
+    CV:SetSort("name")
+    GP.searchBox:SetText("mar"); GP.searchBox:GetScript("OnTextChanged")(GP.searchBox)
+    GP:SetSort("name")
+    -- after the sort: its repaint drops a profession the roster lacks
+    GP.filterOnlineOnly, GP.filterFavOnly, GP.filterProf, GP.sortAsc = true, true, "Alchemy", true
+    EXPECT(GP.searchText == "mar", "the Guild search box did not set the search")
+    FIRE("PLAYER_LOGOUT")
+    local w = PB.db.windows[me]
+    local T = w and w.tabs
+    EXPECT(T and T.cooldowns and T.cooldowns.whoFilter == "Everyone" and T.cooldowns.showFilter == "Ready"
+           and T.cooldowns.sortKey == "recipe" and T.cooldowns.sortAsc == true, "Cooldowns not kept at logout")
+    EXPECT(T.shuffle and T.shuffle.whoFilter == "You and alts" and T.shuffle.vendorOnly == true
+           and T.shuffle.profFilter == "Leatherworking" and T.shuffle.sortKey == "cost" and T.shuffle.sortAsc == true,
+           "Shuffle not kept at logout")
+    EXPECT(T.crates and T.crates.typeFilter == "Writs" and T.crates.bagsOnly and T.crates.readyOnly
+           and T.crates.profFilter == "Tailoring" and T.crates.sortKey == "name", "Crates not kept at logout")
+    EXPECT(T.guild and T.guild.searchText == "mar" and T.guild.filterOnlineOnly and T.guild.filterFavOnly
+           and T.guild.filterProf == "Alchemy" and T.guild.sortKey == "name" and T.guild.sortAsc == true,
+           "Guild not kept at logout")
+    EXPECT(PB.db.characters[me].tabs == nil, "kept filters went into the character record friends get")
+
+    -- a new session: each tab on its start values until it is built
+    local function newSession()
+        for _, t in ipairs(UI._tabFilters) do
+            t.loaded = nil
+            for _, k in ipairs(t.keys) do t.mod[k] = t.defaults[k] end
+        end
+    end
+    newSession()
+    EXPECT(CDP.whoFilter == "You, alts and favorites" and CDP.showFilter == "All" and SP.profFilter == nil
+           and GP.searchText == "", "start values")
+    for _, m in ipairs({ CDP, SP, CV, GP }) do UI:LoadTabFilters(m); m:SyncFilterWidgets() end
+    EXPECT(CDP.whoFilter == "Everyone" and CDP.showFilter == "Ready" and CDP.sortKey == "recipe", "Cooldowns not back")
+    EXPECT(CDP.whoDD.selectedValue == "Everyone" and CDP.showDD.selectedValue == "Ready", "Cooldowns menus not back")
+    EXPECT(SP.whoFilter == "You and alts" and SP.vendorOnly and SP.profFilter == "Leatherworking" and SP.sortKey == "cost",
+           "Shuffle not back")
+    EXPECT(SP.whoDD.selectedValue == "You and alts" and SP.profDD.selectedValue == "Leatherworking" and chk(SP.vendorCheck),
+           "Shuffle menus not back")
+    EXPECT(CV.typeFilter == "Writs" and CV.bagsOnly and CV.readyOnly and CV.profFilter == "Tailoring", "Crates not back")
+    EXPECT(CV.typeDD.selectedValue == "Writs" and chk(CV.bagsCheck) and chk(CV.readyCheck), "Crates menus not back")
+    EXPECT(GP.searchText == "mar" and GP.filterOnlineOnly and GP.filterFavOnly and GP.filterProf == "Alchemy"
+           and GP.sortKey == "name", "Guild not back")
+    EXPECT(GP.searchBox:GetText() == "mar" and chk(GP.onlineCheck) and chk(GP.favCheck), "Guild box and checks not back")
+    -- a second load in the session changes nothing
+    CDP.showFilter = "On cooldown"
+    UI:LoadTabFilters(CDP)
+    EXPECT(CDP.showFilter == "On cooldown", "a second load overwrote this session's choice")
+
+    -- a tab not built this session keeps what it had
+    newSession()
+    FIRE("PLAYER_LOGOUT")
+    T = PB.db.windows[me].tabs
+    EXPECT(T.cooldowns.whoFilter == "Everyone" and T.guild.searchText == "mar", "an unopened tab lost its kept filters")
+    -- a saved value the tab no longer has is left out
+    T.cooldowns.whoFilter, T.cooldowns.showFilter, T.cooldowns.sortKey, T.cooldowns.sortAsc = "Nobody", 5, "zzz", "yes"
+    T.shuffle.whoFilter, T.crates.typeFilter, T.guild.sortKey = "Nobody", "Boxes", "zzz"
+    newSession()
+    for _, m in ipairs({ CDP, SP, CV, GP }) do UI:LoadTabFilters(m) end
+    EXPECT(CDP.whoFilter == "You, alts and favorites" and CDP.showFilter == "All" and CDP.sortKey == "cooldown"
+           and CDP.sortAsc == true, "a bad Cooldowns value was loaded")
+    EXPECT(SP.whoFilter == "Everyone" and CV.typeFilter == "All" and GP.sortKey == "status", "a bad saved value was loaded")
+    EXPECT(SP.profFilter == "Leatherworking" and GP.searchText == "mar", "a good value beside a bad one was lost")
+
+    -- a kept profession waits for a list to check it against
+    local keepAll, keepPresent = SP.all, GP.profsPresent
+    SP.profFilter, SP.all = "Leatherworking", {}
+    SP:SyncProfDropdown()
+    EXPECT(SP.profFilter == "Leatherworking", "Shuffle dropped a kept profession before its list")
+    SP.all = { { prof = "Tailoring" } }
+    SP:SyncProfDropdown()
+    EXPECT(SP.profFilter == nil, "Shuffle kept a profession its list does not have")
+    SP.all = keepAll
+    GP.filterProf, GP.profsPresent = "Alchemy", {}
+    GP:Repaint()
+    EXPECT(GP.filterProf == "Alchemy", "Guild dropped a kept profession before the roster loaded")
+    GP.profsPresent = { "Tailoring" }
+    GP:Repaint()
+    EXPECT(GP.filterProf == nil, "Guild kept a profession the roster does not have")
+    GP.profsPresent = keepPresent
+
+    -- keeping off: nothing loads, and logout clears them
+    S.keepWindowState = false
+    newSession()
+    UI:LoadTabFilters(GP)
+    EXPECT(GP.searchText == "", "loaded kept filters with keeping off")
+    FIRE("PLAYER_LOGOUT")
+    EXPECT(PB.db.windows[me].tabs == nil, "kept filters with keeping off")
+    S.keepWindowState = true
+    S.rememberWindowState = false
+    FIRE("PLAYER_LOGOUT")
+    EXPECT(PB.db.windows[me].tabs == nil, "kept filters with Remember off")
+    S.rememberWindowState = true
+
+    -- Reset window layout: an open profession with its filters set, kept
+    -- states and positions, another character's, and every tab changed
+    local function open() C_TradeSkillUI.OpenTradeSkill(165); TS_LIST_READY(); FLUSH() end
+    if TSF.frame:IsShown() then TSF.frame:Hide(); FLUSH() end
+    C_TradeSkillUI.CloseTradeSkill(); FLUSH()
+    open()
+    local pick
+    for _, r in ipairs(st.recipes) do if not r.isHeader then pick = r.name; break end end
+    st.selected, st.filterDiff, st.sortBy, st.sortAsc, st.searchText = pick, "No Gray", "Name", false, "kit"
+    TSF:RefreshRecipeList()
+    FIRE("PLAYER_LOGOUT")
+    w = PB.db.windows[me]
+    w.pos = { profession = { x = 300, y = 900 } }
+    UI._livePos = { profession = { x = 300, y = 900 } }
+    EXPECT(w.states and next(w.states), "no kept states to reset")
+    local OTHER = "Otherchar-" .. (me:match("%-(.*)$") or "")
+    PB.db.windows[OTHER] = { pos = { profession = { x = 1, y = 2 } }, tabs = { guild = { searchText = "x" } } }
+    CDP.whoFilter, SP.vendorOnly, CV.typeFilter, GP.filterOnlineOnly = "Guild", true, "Crates", true
+    GP.searchBox:SetText("zed"); GP.searchBox:GetScript("OnTextChanged")(GP.searchBox)
+    rawset(UI.frame, "_pbPosRestored", true); rawset(TSF.frame, "_pbPosRestored", true)
+    local shown
+    local keepDialogs, keepShow = StaticPopupDialogs, StaticPopup_Show
+    StaticPopupDialogs, StaticPopup_Show = {}, function(n) shown = n end
+    -- the button sits under the Keep box, in the left column
+    local btn = TSF.layoutResetBtn
+    EXPECT(btn and btn:GetText() == "Reset window layout", "no Reset window layout button")
+    local bp, kp = rawget(btn, "_lastPoint"), rawget(TSF.keepCB, "_lastPoint")
+    EXPECT(bp and kp and bp[1] == "TOPLEFT" and bp[#bp] < kp[#kp], "the button is not under the Keep box")
+    btn:GetScript("OnEnter")(btn)
+    btn:GetScript("OnLeave")(btn)
+    btn:GetScript("OnClick")(btn)
+    local D = StaticPopupDialogs.PROFBUDDY_CONFIRM_LAYOUT_RESET
+    EXPECT(shown == "PROFBUDDY_CONFIRM_LAYOUT_RESET" and D and D.button1 == YES and D.button2 == NO
+           and D.hideOnEscape and not D.OnCancel, "no Yes/No pop-up")
+    EXPECT(PB.db.windows[me] and CDP.whoFilter == "Guild", "the click reset before Yes")
+    -- in combat: nothing changes
+    local keepICL = InCombatLockdown
+    InCombatLockdown = function() return true end
+    D.OnAccept()
+    InCombatLockdown = keepICL
+    EXPECT(PB.db.windows[me] and PB.db.windows[me].pos and CDP.whoFilter == "Guild", "reset ran in combat")
+    -- Yes
+    D.OnAccept()
+    StaticPopupDialogs, StaticPopup_Show = keepDialogs, keepShow
+    EXPECT(PB.db.windows[me] == nil and UI._livePos == nil, "this character's positions or kept filters not cleared")
+    EXPECT(PB.db.windows[OTHER] and PB.db.windows[OTHER].tabs.guild.searchText == "x", "another character's were touched")
+    EXPECT(S.keepWindowState == true and S.rememberWindowState == true and PB.db.characters[me], "other saved data changed")
+    for _, f in ipairs({ UI.frame, TSF.frame }) do
+        local lp = rawget(f, "_lastPoint")
+        EXPECT(lp and lp[1] == "CENTER" and rawget(f, "_pbPosRestored") == false and not f:IsUserPlaced(),
+               "a window not back in the middle")
+    end
+    EXPECT(CDP.whoFilter == "You, alts and favorites" and CDP.whoDD.selectedValue == "You, alts and favorites"
+           and CDP.showFilter == "All" and CDP.sortKey == "cooldown", "Cooldowns not on its start filters")
+    EXPECT(not SP.vendorOnly and not chk(SP.vendorCheck) and SP.sortKey == "profit" and SP.whoDD.selectedValue == "Everyone",
+           "Shuffle not on its start filters")
+    EXPECT(CV.typeFilter == "All" and CV.typeDD.selectedValue == "All" and not chk(CV.bagsCheck), "Crates not on its start filters")
+    EXPECT(GP.searchText == "" and GP.searchBox:GetText() == "" and not GP.filterOnlineOnly and not chk(GP.onlineCheck),
+           "Guild not on its start filters")
+    EXPECT(st.filterDiff == "All" and st.sortBy == "Category" and st.sortAsc == true and st.searchText == ""
+           and TSF.searchBox:GetText() == "" and st.selected == pick, "the open profession: " .. tostring(st.filterDiff)
+           .. " " .. tostring(st.sortBy) .. " " .. tostring(st.selected))
+    EXPECT(next(TSF._savedStates) == nil, "the kept states of this session stayed")
+    -- the next logout keeps the start values, not the old ones
+    TSF.frame:Hide(); FLUSH()
+    FIRE("PLAYER_LOGOUT")
+    w = PB.db.windows[me]
+    EXPECT(w and w.tabs.cooldowns.whoFilter == "You, alts and favorites" and w.tabs.guild.searchText == ""
+           and w.states["Leatherworking|self"] and w.states["Leatherworking|self"].filterDiff == "All",
+           "the old filters came back at logout")
+    PB.db.windows[OTHER] = nil
+    S.keepWindowState, S.rememberWindowState = keepKeep, keepRemember
+    C_TradeSkillUI.CloseTradeSkill(); FLUSH()
+    if UI.frame:IsShown() then UI:Hide(); FLUSH() end
+end)()
+print("  PASS F139 2.2.8: every tab's filters, sort and search kept per character with the window state, loaded when the tab is built and shown in its menus and boxes, an unopened tab keeping its own, bad values left out, none with keeping off, a kept profession waiting for its list; Reset window layout: a Yes/No pop-up, this character's positions and kept filters gone, windows in the middle, every tab and the open profession on their start filters at once with its recipe kept, others untouched, nothing in combat")
+
+-- F140 (2.2.8 TEST-B): the Guild Board filter text is kept with the
+-- other tabs' filters: saved at logout, shown in the box in a new session
+-- and when the board is built, a bad saved value left out, cleared by a
+-- post and by Reset window layout, none with keeping off.
+;(function()
+    local PB = ProfBuddy
+    local UI, S, OP = PB.UI, PB.db.settings, PB.OrdersPanel
+    local me = PB:PlayerKey()
+    local keepKeep, keepRemember, keepG = S.keepWindowState, S.rememberWindowState, IsInGuild
+    S.keepWindowState, S.rememberWindowState = true, true
+    IsInGuild = function() return true end
+    if not OP.boardFilterBox then OP:Toggle(); FLUSH() end
+    EXPECT(OP.boardFilterBox and OP.boardCtx, "the Guild Board was not built")
+    local src = assert(io.open(PB_BASE .. "/UI/OrdersPanel.lua")):read("*a")
+    local body = src:match("function OP:CreateContent%(parent%)(.-)\nend\n")
+    local at = body and body:find("UI:LoadTabFilters(self)", 1, true)
+    local cf = body and body:find("CreateFrame(", 1, true)
+    EXPECT(at and cf and at < cf, "Orders does not load its kept filter before its frames")
+    -- the game runs OnTextChanged on SetText; the mock does not
+    local box = OP.boardFilterBox
+    local function typed(t) box:SetText(t); box:GetScript("OnTextChanged")(box) end
+    typed("  silk ")
+    EXPECT(OP.boardFilter == "silk" and OP.boardCtx.filter == "silk", "typing did not set the kept filter")
+    FIRE("PLAYER_LOGOUT")
+    local T = PB.db.windows[me] and PB.db.windows[me].tabs
+    EXPECT(T and T.orders and T.orders.boardFilter == "silk", "the board filter not kept at logout")
+    EXPECT(PB.db.characters[me].tabs == nil, "the board filter went into the character record")
+
+    -- a new session: the box shows it again
+    local function newSession()
+        for _, t in ipairs(UI._tabFilters) do
+            t.loaded = nil
+            for _, k in ipairs(t.keys) do t.mod[k] = t.defaults[k] end
+        end
+    end
+    newSession()
+    EXPECT(OP.boardFilter == "", "start value")
+    box:SetText("other"); OP.boardCtx.filter = "other"
+    UI:LoadTabFilters(OP); OP:SyncFilterWidgets()
+    EXPECT(OP.boardFilter == "silk" and box:GetText() == "silk" and OP.boardCtx.filter == "silk", "the board filter not back")
+    -- a bad saved value is left out
+    for _, bad in ipairs({ string.rep("a", 61), 5, true }) do
+        PB.db.windows[me].tabs.orders.boardFilter = bad
+        newSession(); UI:LoadTabFilters(OP)
+        EXPECT(OP.boardFilter == "", "a bad board filter was loaded: " .. tostring(bad))
+    end
+
+    -- the board built from what it kept, on a spare frame (it was built
+    -- already); a post there clears the filter. The panel's fields go back.
+    do
+        PB.db.windows[me].tabs = { orders = { boardFilter = "ore" } }
+        local snap = {}
+        for k, v in pairs(OP) do snap[k] = v end
+        newSession()
+        local boxes = {}
+        local keepCreate = CreateFrame
+        CreateFrame = function(kind, ...)
+            local f = keepCreate(kind, ...)
+            if kind == "EditBox" then boxes[#boxes + 1] = f end
+            return f
+        end
+        local ok, err = pcall(OP.CreateContent, OP, keepCreate("Frame", nil, UIParent))
+        CreateFrame = keepCreate
+        EXPECT(ok, "the spare Orders build: " .. tostring(err))
+        EXPECT(OP.boardFilter == "ore" and OP.boardFilterBox:GetText() == "ore" and OP.boardCtx.filter == "ore",
+               "the board was not built with its kept filter")
+        -- the item box is the second box the composer makes (count first)
+        local item = boxes[2]
+        local keepCO = PB.Orders.CreateOpen
+        PB.Orders.CreateOpen = function() return nil end
+        item:SetText("Silk Bag")
+        OP.postComposer.postBtn:GetScript("OnClick")(OP.postComposer.postBtn)
+        PB.Orders.CreateOpen = keepCO
+        EXPECT(OP.boardFilter == "" and OP.boardFilterBox:GetText() == "" and OP.boardCtx.filter == "",
+               "a post did not clear the kept filter")
+        for k in pairs(OP) do OP[k] = nil end
+        for k, v in pairs(snap) do OP[k] = v end
+    end
+
+    -- Reset window layout clears it, box and all
+    for _, t in ipairs(UI._tabFilters) do t.loaded = true end
+    typed("leather")
+    FIRE("PLAYER_LOGOUT")
+    EXPECT(PB.db.windows[me].tabs.orders.boardFilter == "leather", "the board filter not kept before the reset")
+    UI:ResetWindowLayout()
+    EXPECT(OP.boardFilter == "" and box:GetText() == "" and OP.boardCtx.filter == "", "the reset left the board filter")
+    FIRE("PLAYER_LOGOUT")
+    EXPECT(PB.db.windows[me].tabs.orders.boardFilter == "", "the old board filter came back at logout")
+
+    -- keeping off: nothing loads
+    typed("silk"); FIRE("PLAYER_LOGOUT")
+    S.keepWindowState = false
+    newSession(); UI:LoadTabFilters(OP)
+    EXPECT(OP.boardFilter == "", "loaded the board filter with keeping off")
+    FIRE("PLAYER_LOGOUT")
+    EXPECT(PB.db.windows[me].tabs == nil, "kept the board filter with keeping off")
+    typed("")
+    S.keepWindowState, S.rememberWindowState, IsInGuild = keepKeep, keepRemember, keepG
+    if UI.frame:IsShown() then UI:Hide(); FLUSH() end
+end)()
+print("  PASS F140 2.2.8 TEST-B: the Guild Board filter text kept per character with the window state, back in the box in a new session and when the board is built, bad values left out, cleared by a post and by Reset window layout, none with keeping off")
+
+print("ALL FOREVER TESTS PASS (140)")

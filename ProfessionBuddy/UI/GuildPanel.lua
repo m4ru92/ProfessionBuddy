@@ -291,16 +291,25 @@ function GP:FillNext()
     C_Timer.After(self.FILL_GAP, function() if GP._fill == f then GP:FillNext() end end)
 end
 
+-- The search, the two boxes, the profession and the sort, kept with the
+-- window state (UI:KeepTabFilters). Sort default: online first, then
+-- name. filterFavOnly: only pinned guildmates. filterProf nil = all.
+local KEPT = { "searchText", "filterOnlineOnly", "filterFavOnly", "filterProf", "sortKey", "sortAsc" }
+local KEPT_DEFAULTS = { searchText = "", filterOnlineOnly = false, filterFavOnly = false, sortKey = "status", sortAsc = true }
+local function KeptValid(_, key, v)
+    if key == "sortKey" then return SORT_DEFAULT_ASC[v] ~= nil end
+    if key == "searchText" or key == "filterProf" then return type(v) == "string" end
+    return type(v) == "boolean"
+end
+
 function GP:Init()
     if addon.Comm and type(addon.Comm.NotifyUIRefresh) == "function" then
         hooksecurefunc(addon.Comm, "NotifyUIRefresh", function() GP:CheckPending() end)
     end
-    self.sortKey = "status"   -- default: online first, then name
-    self.sortAsc = true
-    self.searchText = ""
-    self.filterOnlineOnly = false
-    self.filterFavOnly = false   -- show only pinned guildmates
-    self.filterProf = nil       -- nil = all professions
+    for _, k in ipairs(KEPT) do self[k] = KEPT_DEFAULTS[k] end
+    if addon.UI and addon.UI.KeepTabFilters then
+        addon.UI:KeepTabFilters("guild", self, KEPT, KEPT_DEFAULTS, KeptValid)
+    end
 
     if addon.UI and addon.UI.AddTab then
         addon.UI:AddTab("guild", "Guild", function(parent)
@@ -571,6 +580,7 @@ end
 ----------------------------------------------------------------------
 function GP:CreateContent(parent)
     self.parent = parent
+    if addon.UI and addon.UI.LoadTabFilters then addon.UI:LoadTabFilters(self) end
 
     self.header = parent:CreateFontString(nil, "OVERLAY", "GameFontNormal")
     self.header:SetPoint("TOPLEFT", 6, -6)
@@ -607,6 +617,7 @@ function GP:CreateContent(parent)
             addon.UI:Hide()
         end
     end)
+    searchBox:SetText(self.searchText or "")
     self.searchBox = searchBox
 
     local onlineCheck = CreateFrame("CheckButton", nil, filterBar, "UICheckButtonTemplate")
@@ -616,6 +627,8 @@ function GP:CreateContent(parent)
         self.filterOnlineOnly = cb:GetChecked() and true or false
         self:Repaint()
     end)
+    onlineCheck:SetChecked(self.filterOnlineOnly)
+    self.onlineCheck = onlineCheck
     local onlineLabel = filterBar:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
     onlineLabel:SetPoint("LEFT", onlineCheck, "RIGHT", 2, 0)
     onlineLabel:SetText("Online only")
@@ -645,6 +658,7 @@ function GP:CreateContent(parent)
     local favLabel = filterBar:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
     favLabel:SetPoint("LEFT", favCheck, "RIGHT", 2, 0)
     favLabel:SetText("|TInterface\\Common\\FavoritesIcon:14:14|t only")
+    favCheck:SetChecked(self.filterFavOnly)
     self.favCheck = favCheck
 
     -- Column headers (clickable Buttons -> sort)
@@ -869,6 +883,14 @@ function GP:SyncProfDropdown()
     self.profDD:SetValue(self.filterProf or "All", self.filterProf or "All")
 end
 
+-- The box, the menu and the checks show the filters (a kept or reset value)
+function GP:SyncFilterWidgets()
+    if self.searchBox and self.searchBox:GetText() ~= self.searchText then self.searchBox:SetText(self.searchText) end
+    if self.onlineCheck then self.onlineCheck:SetChecked(self.filterOnlineOnly) end
+    if self.favCheck then self.favCheck:SetChecked(self.filterFavOnly) end
+    if self.profDD then self.profDD:SetValue(self.filterProf or "All", self.filterProf or "All") end
+end
+
 function GP:UpdateHeaders()
     for _, c in ipairs(COLS) do
         local btn = self.headerBtns[c.key]
@@ -906,8 +928,9 @@ end
 function GP:Repaint()
     if not self.rows then return end
 
-    -- Drop a profession filter that is no longer present in the roster.
-    if self.filterProf then
+    -- Drop a profession filter that is no longer present in the roster
+    -- (a kept one waits for the roster to load)
+    if self.filterProf and #(self.profsPresent or {}) > 0 then
         local ok = false
         for _, p in ipairs(self.profsPresent or {}) do if p == self.filterProf then ok = true; break end end
         if not ok then self.filterProf = nil end

@@ -29,6 +29,7 @@ Usage:
   python tools/yield_db.py --regen [--write] [--csv DIR]
 """
 import argparse, csv, io, os, re, sys, urllib.request
+import hotfixes
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import bake_forever_db2 as F
@@ -59,13 +60,12 @@ def tbc_build(addon_dir):
 def read_effects(build, csv_dir):
     if csv_dir:
         path = os.path.join(csv_dir, "SpellEffect_%s.csv" % build)
-        fh = open(path, encoding="utf-8", newline="")
-        rows = csv.DictReader(fh)
+        text = open(path, encoding="utf-8", newline="").read()
     else:
         url = "https://wago.tools/db2/SpellEffect/csv?build=%s" % build
         req = urllib.request.Request(url, headers={"User-Agent": "ProfessionBuddy-bake"})
         text = urllib.request.urlopen(req, timeout=600).read().decode("utf-8")
-        rows = csv.DictReader(io.StringIO(text))
+    rows = csv.DictReader(io.StringIO(hotfixes.patch_text(text, "SpellEffect", build), newline=""))
     out = {}
     for r in rows:
         if (r.get("Effect") or "") != str(CREATE_ITEM):

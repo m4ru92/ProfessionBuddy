@@ -12,10 +12,12 @@ local recipes = {
     ["9-60 Battery Pack"] = {
         spellID    = 1293088,
         itemID     = 274048,
-        skillRange = { false, 125, 135, 145 },
+        skillReq   = 125,
+        learnFrom  = "recipe item",
+        skillRange = { 125, 125, 135, 145 },
         category   = "Consumable Devices",
         teachItems = { 274049 },
-        sources    = { { method = "undetermined", faction = "Both" } },
+        sources    = { { method = "undetermined", faction = "Both", detail = "Schematic: 9-60 Battery Pack" } },
         reagents   = {
             { itemID = 249409, count = 1, name = "Cerulean Dye" },
             { itemID = 249391, count = 1, name = "Pyrite" },
@@ -1019,6 +1021,24 @@ local recipes = {
             { itemID = 2592, count = 2, name = "Wool Cloth" },
         },
     },
+    ["Ez-Thro Radiation Bomb"] = {
+        spellID    = 435966,
+        itemID     = 215168,
+        yield      = 3,
+        yieldMin   = 2,
+        yieldMax   = 4,
+        skillReq   = 225,
+        learnFrom  = "recipe item",
+        skillRange = { 225, 225, 230, 235 },
+        category   = "SEASON OF DISCOVERY",
+        teachItems = { 215432 },
+        sources    = { { method = "undetermined", faction = "Both", detail = "Schematic: Ez-Thro Radiation Bomb" } },
+        reagents   = {
+            { itemID = 10505, count = 2, name = "Solid Blasting Powder" },
+            { itemID = 215430, count = 1, name = "Gnomeregan Fallout" },
+            { itemID = 3860, count = 2, name = "Mithril Bar" },
+        },
+    },
     ["Field Repair Bot 74A"] = {
         spellID    = 22704,
         itemID     = 18232,
@@ -1142,7 +1162,7 @@ local recipes = {
         reagents   = {
             { itemID = 5507, count = 1, name = "Ornate Spyglass" },
             { itemID = 4389, count = 1, name = "Gyrochronatom" },
-            { itemID = 4339, count = 4, name = "Bolt of Mageweave" },
+            { itemID = 4339, count = 2, name = "Bolt of Mageweave" },
         },
     },
     ["Flying Tiger Goggles"] = {
@@ -1856,6 +1876,24 @@ local recipes = {
         reagents   = {
             { itemID = 3860, count = 1, name = "Mithril Bar" },
             { itemID = 10505, count = 1, name = "Solid Blasting Powder" },
+        },
+    },
+    ["High-Yield Radiation Bomb"] = {
+        spellID    = 435964,
+        itemID     = 215127,
+        yield      = 3,
+        yieldMin   = 2,
+        yieldMax   = 4,
+        skillReq   = 225,
+        learnFrom  = "recipe item",
+        skillRange = { 225, 225, 230, 235 },
+        category   = "SEASON OF DISCOVERY",
+        teachItems = { 215431 },
+        sources    = { { method = "undetermined", faction = "Both", detail = "Schematic: High-Yield Radiation Bomb" } },
+        reagents   = {
+            { itemID = 10505, count = 1, name = "Solid Blasting Powder" },
+            { itemID = 215430, count = 1, name = "Gnomeregan Fallout" },
+            { itemID = 3860, count = 2, name = "Mithril Bar" },
         },
     },
     ["Hoof-Shaped Foot Pedal"] = {
@@ -3499,11 +3537,9 @@ local recipes = {
         teachItems = { 264237 },
         sources    = { { method = "undetermined", faction = "Both", detail = "Schematic: Stealthman 52" } },
         reagents   = {
-            { itemID = 7082, count = 6, name = "Essence of Air" },
-            { itemID = 16204, count = 6, name = "Illusion Dust" },
-            { itemID = 248820, count = 2, name = "Torbernite" },
-            { itemID = 251290, count = 2, name = "Legionite Bar" },
-            { itemID = 248823, count = 4, name = "Marefoil" },
+            { itemID = 15994, count = 2, name = "Thorium Widget" },
+            { itemID = 16204, count = 2, name = "Illusion Dust" },
+            { itemID = 15992, count = 2, name = "Dense Blasting Powder" },
         },
     },
     ["Steam Tonk Controller"] = {
@@ -3899,7 +3935,7 @@ local recipes = {
             { itemID = 249431, count = 2, name = "Viridian Dye" },
             { itemID = 249726, count = 2, name = "Azerothium Bar" },
             { itemID = 249429, count = 8, name = "Pristine Scale" },
-            { itemID = 12359, count = 8, name = "Thorium Bar" },
+            { itemID = 12359, count = 6, name = "Thorium Bar" },
         },
     },
     ["Ultrasafe Rechargeable Battery"] = {
@@ -3915,7 +3951,7 @@ local recipes = {
             { itemID = 249410, count = 2, name = "Sulfuric Acid" },
             { itemID = 249426, count = 1, name = "Pitchblende" },
             { itemID = 249431, count = 1, name = "Viridian Dye" },
-            { itemID = 12359, count = 3, name = "Thorium Bar" },
+            { itemID = 12359, count = 2, name = "Thorium Bar" },
             { itemID = 3860, count = 1, name = "Mithril Bar" },
             { itemID = 248822, count = 1, name = "Death Lotus" },
         },
@@ -3947,7 +3983,7 @@ local recipes = {
         sources    = { { method = "undetermined", faction = "Both", detail = "Schematic: Unsanctified Grenade" } },
         reagents   = {
             { itemID = 18631, count = 1, name = "Truesilver Transformer" },
-            { itemID = 12655, count = 2, name = "Enchanted Thorium Bar" },
+            { itemID = 12359, count = 1, name = "Thorium Bar" },
             { itemID = 15992, count = 3, name = "Dense Blasting Powder" },
             { itemID = 14047, count = 2, name = "Runecloth" },
         },

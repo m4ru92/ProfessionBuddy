@@ -82,6 +82,7 @@ Rows left out, each counted in the report:
     Season of Discovery ID; the lower ID.
 """
 import argparse, csv, io, json, math, os, re, sys, time, urllib.request
+import hotfixes
 from collections import defaultdict, Counter
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -100,6 +101,10 @@ EXCLUDE_SKILL_LINES = {2933, 3012}
 SOD_IDS = range(400000, 500000)
 ROD_TYPE = 3   # TotemCategoryType of the Runed X Rods
 csv.field_size_limit(10_000_000)
+
+# {csv dir: build}: read() applies that build's hotfixes to the tables in
+# the dir (tools/hotfixes.py); the files stay the build's own.
+HOTFIX_BUILDS = {}
 
 
 def I(x):
@@ -130,8 +135,11 @@ def read(csvdir, name):
     why = complete(path)
     if why:
         sys.exit("%s: %s; download it again" % (path, why))
-    with open(path, encoding="utf-8") as fh:
-        return list(csv.DictReader(fh))
+    with open(path, encoding="utf-8", newline="") as fh:
+        text = fh.read()
+    if csvdir in HOTFIX_BUILDS:
+        text = hotfixes.patch_text(text, name, HOTFIX_BUILDS[csvdir])
+    return list(csv.DictReader(io.StringIO(text, newline="")))
 
 
 def fetch(csvdir, build):
@@ -642,6 +650,7 @@ def main():
         ap.error("csvdir is required unless --check")
     if a.fetch:
         fetch(a.csvdir, a.build)
+    HOTFIX_BUILDS[a.csvdir] = a.build   # the game's hotfixes, which the CSVs leave out
     final, report, rods, random = build(a.csvdir, a.carry_from)
     os.makedirs(a.out, exist_ok=True)
     files, total = [], 0

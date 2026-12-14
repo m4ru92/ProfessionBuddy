@@ -55,9 +55,11 @@ local WHO_ALLOWS = {
     ["Guild"]                   = { guild = true },
 }
 -- Show: every row, or only the ready ones, the running ones, or a Salt
--- Shaker PB never read. Not saved: it starts on All each session.
+-- Shaker PB never read. Kept with the window state since 2.2.8.
 local SHOW_FILTERS = { "All", "Ready", "On cooldown", "Unknown" }
 local SHOW_DEFAULT = "All"
+local SHOW_OK = {}
+for _, v in ipairs(SHOW_FILTERS) do SHOW_OK[v] = true end
 -- Friends and guildmates: their times are as of their last sync
 local REMOTE = { friend = true, guild = true }
 
@@ -152,11 +154,21 @@ function CDP:SetAllCollapsed(collapsed)
     self:Repaint()
 end
 
+-- Who, Show and the sort, kept with the window state (UI:KeepTabFilters)
+local KEPT = { "whoFilter", "showFilter", "sortKey", "sortAsc" }
+local KEPT_DEFAULTS = { whoFilter = WHO_DEFAULT, showFilter = SHOW_DEFAULT, sortKey = "cooldown", sortAsc = true }
+local function KeptValid(_, key, v)
+    if key == "whoFilter" then return WHO_ALLOWS[v] ~= nil end
+    if key == "showFilter" then return SHOW_OK[v] == true end
+    if key == "sortKey" then return COL[v] ~= nil end
+    return type(v) == "boolean"
+end
+
 function CDP:Init()
-    self.whoFilter = WHO_DEFAULT
-    self.showFilter = SHOW_DEFAULT
-    self.sortKey = "cooldown"
-    self.sortAsc = true
+    for _, k in ipairs(KEPT) do self[k] = KEPT_DEFAULTS[k] end
+    if addon.UI and addon.UI.KeepTabFilters then
+        addon.UI:KeepTabFilters("cooldowns", self, KEPT, KEPT_DEFAULTS, KeptValid)
+    end
     if addon.UI and addon.UI.AddTab then
         addon.UI:AddTab("cooldowns", "Cooldowns", function(parent)
             self:CreateContent(parent)
@@ -570,6 +582,7 @@ end
 
 function CDP:CreateContent(parent)
     self.parent = parent
+    if addon.UI and addon.UI.LoadTabFilters then addon.UI:LoadTabFilters(self) end
     local CreateDropdown = addon.CreateDropdown
 
     self.header = parent:CreateFontString(nil, "OVERLAY", "GameFontNormal")
@@ -743,6 +756,12 @@ function CDP:Refresh()
     self:Repaint()
 end
 
+-- The menus show the filters (a kept or reset value)
+function CDP:SyncFilterWidgets()
+    if self.whoDD and self.whoDD.selectedValue ~= self.whoFilter then self.whoDD:SetValue(self.whoFilter) end
+    if self.showDD and self.showDD.selectedValue ~= self.showFilter then self.showDD:SetValue(self.showFilter) end
+end
+
 -- Filters, sort, headers and rows from the list worked out last
 function CDP:Repaint()
     if not self.parent then return end
@@ -750,7 +769,7 @@ function CDP:Repaint()
     for key, btn in pairs(self.headerBtns or {}) do
         btn.label:SetText(btn.colLabel .. addon.ShufflePanel.SortMark(key == self.sortKey, self.sortAsc))
     end
-    if self.showDD and self.showDD.selectedValue ~= self.showFilter then self.showDD:SetValue(self.showFilter) end
+    self:SyncFilterWidgets()
     if self.calBtn then
         if self:CalendarBlock() then self.calBtn:Disable() else self.calBtn:Enable() end
         if GameTooltip:IsOwned(self.calBtn) then

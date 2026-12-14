@@ -225,7 +225,19 @@ StaticPopupDialogs["PROFBUDDY_CANCEL_OPEN"] = {
 ----------------------------------------------------------------------
 -- Init: register as a tab
 ----------------------------------------------------------------------
+-- The Guild Board filter text, kept with the window state
+-- (UI:KeepTabFilters). "" = no filter.
+local KEPT = { "boardFilter" }
+local KEPT_DEFAULTS = { boardFilter = "" }
+local function KeptValid(_, _, v)
+    return type(v) == "string" and #v <= 60
+end
+
 function OP:Init()
+    for _, k in ipairs(KEPT) do self[k] = KEPT_DEFAULTS[k] end
+    if addon.UI and addon.UI.KeepTabFilters then
+        addon.UI:KeepTabFilters("orders", self, KEPT, KEPT_DEFAULTS, KeptValid)
+    end
     if addon.UI and addon.UI.AddTab then
         addon.UI:AddTab("orders", "Orders", function(parent)
             self:CreateContent(parent)
@@ -773,6 +785,7 @@ end
 ----------------------------------------------------------------------
 function OP:CreateContent(parent)
     self.parent = parent
+    if addon.UI and addon.UI.LoadTabFilters then addon.UI:LoadTabFilters(self) end
 
     -- Top bar: a Direct / Guild Board segmented control on the left, and the
     -- History button on the right (History belongs to the Direct sub-view only).
@@ -1604,6 +1617,7 @@ function OP:BuildPostComposer(host)
             OP.boardFilterBox:SetText("")
             OP.boardFilterBox:ClearFocus()
             if OP.boardCtx then OP.boardCtx.filter = "" end
+            OP.boardFilter = ""
         end
         print(string.format("|cff00ccffProfessionBuddy:|r Posted %dx %s to the guild board.", q, name))
         OP:RefreshAll()
@@ -1631,8 +1645,9 @@ function OP:BuildBoard(host)
     local function updateFPH() if filterBox:GetText() ~= "" then fph:Hide() else fph:Show() end end
     filterBox:SetScript("OnTextChanged", function(eb)
         updateFPH()
+        OP.boardFilter = strtrim(eb:GetText() or "")
         if OP.boardCtx then
-            OP.boardCtx.filter = strtrim(eb:GetText() or "")
+            OP.boardCtx.filter = OP.boardFilter
             -- Debounced: a rebuild is GetMyOpen plus a full board sort, and this
             -- used to run once per keystroke.
             debounce("boardFilter", 0.25, function()
@@ -1647,6 +1662,7 @@ function OP:BuildBoard(host)
     filterBox:SetScript("OnEditFocusLost", updateFPH)
     updateFPH()
     self.boardFilterBox = filterBox
+    self.boardFilterHint = updateFPH
 
     local listHost = CreateFrame("Frame", nil, host)
     listHost:SetPoint("TOPLEFT", host, "TOPLEFT", 0, -104)
@@ -1663,7 +1679,7 @@ function OP:BuildBoard(host)
     guildlessMsg:Hide()
     self.boardGuildlessMsg = guildlessMsg
 
-    self.boardCtx = { collapsed = { mine = false, avail = false }, fitRows = true }
+    self.boardCtx = { collapsed = { mine = false, avail = false }, fitRows = true, filter = self.boardFilter }
     -- 9 rows of ROW_HEIGHT fit the list: the 540 px window less the space
     -- above the tabs' content (52), bottom margin (10), the Direct/Guild
     -- Board bar (26) and the composer and filter above the list (104)
@@ -1744,7 +1760,22 @@ function OP:BuildBoard(host)
         end)
     end
 
+    -- the kept filter in the box before the first build
+    if self.boardFilter ~= "" then filterBox:SetText(self.boardFilter); updateFPH() end
     self.boardCtx.rebuild()
+end
+
+-- The filter box shows the kept filter text
+function OP:SyncFilterWidgets()
+    local box = self.boardFilterBox
+    if box and box:GetText() ~= self.boardFilter then
+        box:SetText(self.boardFilter)
+        if self.boardFilterHint then self.boardFilterHint() end
+    end
+    if self.boardCtx then
+        self.boardCtx.filter = self.boardFilter
+        if self.boardCtx.rebuild then self.boardCtx.rebuild() end
+    end
 end
 
 ----------------------------------------------------------------------

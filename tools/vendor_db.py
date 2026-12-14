@@ -33,6 +33,7 @@ Usage:
   python tools/vendor_db.py --regen [--source tbc|classic] [--from FILE] [--csv DIR] [--write]
 """
 import argparse, csv, glob, gzip, io, json, os, re, sqlite3, sys, tempfile, urllib.request, zipfile
+import hotfixes
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import gather_db as G
@@ -144,12 +145,12 @@ def latest_tbc_build():
 def item_sparse(csvdir, build):
     p = os.path.join(csvdir, "ItemSparse.csv") if csvdir else None
     if p and os.path.isfile(p):
-        rows = csv.DictReader(open(p, encoding="utf-8"))
+        text = open(p, encoding="utf-8", newline="").read()
     else:
         url = "https://wago.tools/db2/ItemSparse/csv?build=%s" % build
         log("  fetching ItemSparse for %s ..." % build)
-        raw = urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": "pb"}), timeout=300).read()
-        rows = csv.DictReader(io.StringIO(raw.decode("utf-8")))
+        text = urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": "pb"}), timeout=300).read().decode("utf-8")
+    rows = csv.DictReader(io.StringIO(hotfixes.patch_text(text, "ItemSparse", build), newline=""))
     prices = {}
     for r in rows:
         try:

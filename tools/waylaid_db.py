@@ -43,6 +43,7 @@ Usage:
   python tools/waylaid_db.py --regen [--build B] [--csv DIR] [--write]
 """
 import argparse, csv, io, os, re, sys, urllib.request
+import hotfixes
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import bake_forever_db2 as F
@@ -83,11 +84,12 @@ def baked_stamp(p):
 def read_table(name, build, csv_dir):
     if csv_dir:
         with open(os.path.join(csv_dir, name + ".csv"), encoding="utf-8", newline="") as fh:
-            return list(csv.DictReader(fh))
-    url = "https://wago.tools/db2/%s/csv?build=%s" % (name, build)
-    req = urllib.request.Request(url, headers={"User-Agent": "ProfessionBuddy-bake"})
-    text = urllib.request.urlopen(req, timeout=300).read().decode("utf-8")
-    return list(csv.DictReader(io.StringIO(text)))
+            text = fh.read()
+    else:
+        url = "https://wago.tools/db2/%s/csv?build=%s" % (name, build)
+        req = urllib.request.Request(url, headers={"User-Agent": "ProfessionBuddy-bake"})
+        text = urllib.request.urlopen(req, timeout=300).read().decode("utf-8")
+    return list(csv.DictReader(io.StringIO(hotfixes.patch_text(text, name, build), newline="")))
 
 
 def bake(build, csv_dir):

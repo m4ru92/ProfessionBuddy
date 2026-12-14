@@ -69,13 +69,24 @@ local function ItemIcon(id)
     return f and f(id) or nil
 end
 
+-- Type, profession, the two boxes and the sort, kept with the window
+-- state (UI:KeepTabFilters). profFilter nil = every profession.
+local KEPT = { "typeFilter", "profFilter", "bagsOnly", "readyOnly", "sortKey", "sortAsc" }
+local KEPT_DEFAULTS = { typeFilter = "All", bagsOnly = false, readyOnly = false, sortKey = "cost", sortAsc = true }
+local TYPE_OK = {}
+for _, v in ipairs(TYPES) do TYPE_OK[v] = true end
+local function KeptValid(_, key, v)
+    if key == "typeFilter" then return TYPE_OK[v] == true end
+    if key == "sortKey" then return COL[v] ~= nil end
+    if key == "profFilter" then return type(v) == "string" end
+    return type(v) == "boolean"
+end
+
 function CV:Init()
-    self.typeFilter = "All"
-    self.profFilter = nil        -- nil = every profession
-    self.bagsOnly = false
-    self.readyOnly = false
-    self.sortKey = "cost"
-    self.sortAsc = true
+    for _, k in ipairs(KEPT) do self[k] = KEPT_DEFAULTS[k] end
+    if addon.UI and addon.UI.KeepTabFilters then
+        addon.UI:KeepTabFilters("crates", self, KEPT, KEPT_DEFAULTS, KeptValid)
+    end
 end
 
 -- Only where the crate and writ data loads (WoW: Forever)
@@ -401,6 +412,7 @@ end
 
 function CV:Create(parent)
     if self.frame then return end
+    if addon.UI and addon.UI.LoadTabFilters then addon.UI:LoadTabFilters(self) end
     local CreateDropdown = addon.CreateDropdown
     local f = CreateFrame("Frame", nil, parent)
     f:SetPoint("TOPLEFT", 0, -26)
@@ -452,6 +464,8 @@ function CV:Create(parent)
         self.profDD, function(v) self.bagsOnly = v end)
     self.readyCheck = check("Ready to fill", "Only the ones you and your alts hold enough for.",
         self.bagsCheck.label, function(v) self.readyOnly = v end)
+    self.bagsCheck:SetChecked(self.bagsOnly)
+    self.readyCheck:SetChecked(self.readyOnly)
 
     -- Column headers: each one sorts (CV:SetSort)
     local headerBar = CreateFrame("Frame", nil, f)
@@ -575,9 +589,18 @@ function CV:SyncProfDropdown()
         if a == NOT_CRAFTED then return false elseif b == NOT_CRAFTED then return true end
         return a < b
     end)
-    if self.profFilter and not seen[self.profFilter] then self.profFilter = nil end
+    -- a kept profession waits for a list to check it against
+    if self.profFilter and next(seen) and not seen[self.profFilter] then self.profFilter = nil end
     self.profDD:SetOptions(opts)
     self.profDD:SetValue(self.profFilter or "All")
+end
+
+-- The menus and the boxes show the filters (a kept or reset value)
+function CV:SyncFilterWidgets()
+    if self.typeDD then self.typeDD:SetValue(self.typeFilter) end
+    if self.profDD then self.profDD:SetValue(self.profFilter or "All") end
+    if self.bagsCheck then self.bagsCheck:SetChecked(self.bagsOnly) end
+    if self.readyCheck then self.readyCheck:SetChecked(self.readyOnly) end
 end
 
 function CV:Repaint()

@@ -14,9 +14,9 @@
 ProfBuddy = ProfBuddy or {}
 ProfBuddy.ToolCategories = {
     [12] = { name = "Philosopher's Stone", items = { 9149, 13503 } },
-    [14] = { name = "Arclight Spanner", items = { 6219, 260811 } },
+    [14] = { name = "Arclight Spanner", items = { 6219, 260811, 282550 } },
     [15] = { name = "Gyromatic Micro-Adjustor", items = { 10498, 260811 } },
-    [162] = { name = "Blacksmith Hammer", items = { 5956, 260811, 285280, 285281 } },
+    [162] = { name = "Blacksmith Hammer", items = { 5956, 260811, 281665, 285280, 285281 } },
 }
 ProfBuddy.ToolItemNames = {
     [4471] = "Flint and Tinder",
@@ -384,6 +384,8 @@ ProfBuddy.RecipeTools = {
     [431362] = { 14 },
     [435910] = { 162 },
     [435956] = { 162 },
+    [435964] = { 162 },
+    [435966] = { 162 },
     [1213481] = { 162 },
     [1213484] = { 162 },
     [1213490] = { 162 },
@@ -1200,6 +1202,8 @@ ProfBuddy.RecipeStations = {
     [431362] = 3,
     [435910] = 1,
     [435956] = 1,
+    [435964] = 1,
+    [435966] = 1,
     [470359] = 4,
     [470370] = 4,
     [1213481] = 1,
