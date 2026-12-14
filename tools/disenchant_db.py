@@ -41,6 +41,7 @@ Usage:
   python tools/disenchant_db.py --regen [--source tbc|classic] [--from FILE] [--write]
 """
 import argparse, collections, csv, gzip, io, os, re, sqlite3, sys, tempfile, urllib.request, zipfile
+import hotfixes
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import gather_db as G
@@ -109,11 +110,13 @@ NO_DISENCHANT = 0x8000   # ItemSparse Flags_0, as TrinityCore's ITEM_FLAG_NO_DIS
 def forever_table(csvdir, build, name):
     p = os.path.join(csvdir, name + ".csv") if csvdir else None
     if p and os.path.isfile(p):
-        return list(csv.DictReader(open(p, encoding="utf-8")))
-    url = "https://wago.tools/db2/%s/csv?build=%s" % (name, build)
-    log("  fetching %s for %s ..." % (name, build))
-    raw = urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": "pb"}), timeout=120).read()
-    return list(csv.DictReader(io.StringIO(raw.decode("utf-8"))))
+        text = open(p, encoding="utf-8", newline="").read()
+    else:
+        url = "https://wago.tools/db2/%s/csv?build=%s" % (name, build)
+        log("  fetching %s for %s ..." % (name, build))
+        raw = urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": "pb"}), timeout=120).read()
+        text = raw.decode("utf-8")
+    return list(csv.DictReader(io.StringIO(hotfixes.patch_text(text, name, build), newline="")))
 
 def forever_estimates(groups, csvdir, build):
     """{vmangos group: [itemID, ...]} for Forever's disenchantable armor and

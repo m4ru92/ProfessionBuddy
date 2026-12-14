@@ -165,7 +165,7 @@ local recipes = {
         sources    = { { method = "undetermined", faction = "Both", detail = "Recipe: Distilled Firewater" } },
         reagents   = {
             { itemID = 3819, count = 4, name = "Wintersbite" },
-            { itemID = 8846, count = 2, name = "Gromsblood" },
+            { itemID = 8846, count = 1, name = "Gromsblood" },
             { itemID = 3372, count = 1, name = "Leaded Vial" },
         },
     },
@@ -377,7 +377,7 @@ local recipes = {
         sources    = { { method = "undetermined", faction = "Both", detail = "Recipe: Elixir of Cunning" } },
         reagents   = {
             { itemID = 13463, count = 3, name = "Dreamfoil" },
-            { itemID = 8846, count = 2, name = "Gromsblood" },
+            { itemID = 8846, count = 1, name = "Gromsblood" },
             { itemID = 8925, count = 1, name = "Crystal Vial" },
         },
     },
@@ -405,7 +405,7 @@ local recipes = {
         teachItems = { 250386 },
         sources    = { { method = "undetermined", faction = "Both", detail = "Recipe: Elixir of Ferocity" } },
         reagents   = {
-            { itemID = 8846, count = 3, name = "Gromsblood" },
+            { itemID = 8846, count = 2, name = "Gromsblood" },
             { itemID = 8845, count = 1, name = "Ghost Mushroom" },
             { itemID = 8925, count = 1, name = "Crystal Vial" },
         },
@@ -507,7 +507,7 @@ local recipes = {
         teachItems = { 250371 },
         sources    = { { method = "undetermined", faction = "Both", detail = "Recipe: Elixir of Greater Fortitude" } },
         reagents   = {
-            { itemID = 8838, count = 4, name = "Sungrass" },
+            { itemID = 8838, count = 3, name = "Sungrass" },
             { itemID = 8925, count = 1, name = "Crystal Vial" },
         },
     },
@@ -535,7 +535,7 @@ local recipes = {
         teachItems = { 250383 },
         sources    = { { method = "undetermined", faction = "Both", detail = "Recipe: Elixir of Greater Spirit" } },
         reagents   = {
-            { itemID = 8836, count = 3, name = "Arthas' Tears" },
+            { itemID = 8836, count = 2, name = "Arthas' Tears" },
             { itemID = 8831, count = 2, name = "Purple Lotus" },
             { itemID = 8925, count = 1, name = "Crystal Vial" },
         },
@@ -753,8 +753,8 @@ local recipes = {
         teachItems = { 250379 },
         sources    = { { method = "undetermined", faction = "Both", detail = "Recipe: Elixir of Nature Power" } },
         reagents   = {
-            { itemID = 13464, count = 4, name = "Golden Sansam" },
-            { itemID = 8838, count = 2, name = "Sungrass" },
+            { itemID = 13464, count = 3, name = "Golden Sansam" },
+            { itemID = 8838, count = 1, name = "Sungrass" },
             { itemID = 8925, count = 1, name = "Crystal Vial" },
         },
     },
@@ -783,9 +783,9 @@ local recipes = {
         teachItems = { 250374 },
         sources    = { { method = "undetermined", faction = "Both", detail = "Recipe: Elixir of Sages" } },
         reagents   = {
-            { itemID = 13463, count = 4, name = "Dreamfoil" },
+            { itemID = 13463, count = 3, name = "Dreamfoil" },
             { itemID = 13464, count = 2, name = "Golden Sansam" },
-            { itemID = 18256, count = 1, name = "Imbued Vial" },
+            { itemID = 8925, count = 1, name = "Crystal Vial" },
         },
     },
     ["Elixir of Shadow Power"] = {
@@ -798,7 +798,7 @@ local recipes = {
         teachItems = { 9301 },
         sources    = { { method = "undetermined", faction = "Both", detail = "Recipe: Elixir of Shadow Power" } },
         reagents   = {
-            { itemID = 8845, count = 3, name = "Ghost Mushroom" },
+            { itemID = 8845, count = 2, name = "Ghost Mushroom" },
             { itemID = 8925, count = 1, name = "Crystal Vial" },
         },
     },
@@ -843,7 +843,7 @@ local recipes = {
         sources    = { { method = "undetermined", faction = "Both", detail = "Recipe: Elixir of Wicked Regeneration" } },
         reagents   = {
             { itemID = 13464, count = 3, name = "Golden Sansam" },
-            { itemID = 13463, count = 2, name = "Dreamfoil" },
+            { itemID = 13463, count = 1, name = "Dreamfoil" },
             { itemID = 8925, count = 1, name = "Crystal Vial" },
         },
     },
@@ -871,7 +871,7 @@ local recipes = {
         teachItems = { 250387 },
         sources    = { { method = "undetermined", faction = "Both", detail = "Recipe: Elixir of the Grizzly" } },
         reagents   = {
-            { itemID = 8846, count = 3, name = "Gromsblood" },
+            { itemID = 8846, count = 2, name = "Gromsblood" },
             { itemID = 8839, count = 1, name = "Blindweed" },
             { itemID = 8925, count = 1, name = "Crystal Vial" },
         },
@@ -949,9 +949,9 @@ local recipes = {
         teachItems = { 250373 },
         sources    = { { method = "undetermined", faction = "Both", detail = "Recipe: Elixir of the Owl" } },
         reagents   = {
-            { itemID = 13463, count = 4, name = "Dreamfoil" },
+            { itemID = 13463, count = 3, name = "Dreamfoil" },
             { itemID = 13465, count = 2, name = "Mountain Silversage" },
-            { itemID = 18256, count = 1, name = "Imbued Vial" },
+            { itemID = 8925, count = 1, name = "Crystal Vial" },
         },
     },
     ["Elixir of the Phalanx"] = {
@@ -965,7 +965,7 @@ local recipes = {
         sources    = { { method = "undetermined", faction = "Both", detail = "Recipe: Elixir of the Phalanx" } },
         reagents   = {
             { itemID = 13464, count = 2, name = "Golden Sansam" },
-            { itemID = 8838, count = 4, name = "Sungrass" },
+            { itemID = 8838, count = 2, name = "Sungrass" },
             { itemID = 8925, count = 1, name = "Crystal Vial" },
         },
     },
@@ -994,7 +994,7 @@ local recipes = {
         teachItems = { 250384 },
         sources    = { { method = "undetermined", faction = "Both", detail = "Recipe: Elixir of the Whale" } },
         reagents   = {
-            { itemID = 13463, count = 3, name = "Dreamfoil" },
+            { itemID = 13463, count = 2, name = "Dreamfoil" },
             { itemID = 8846, count = 1, name = "Gromsblood" },
             { itemID = 8925, count = 1, name = "Crystal Vial" },
         },
@@ -1069,8 +1069,8 @@ local recipes = {
         teachItems = { 13522 },
         sources    = { { method = "undetermined", faction = "Both", detail = "Recipe: Flask of Chromatic Resistance" } },
         reagents   = {
-            { itemID = 13467, count = 30, name = "Icecap" },
-            { itemID = 13465, count = 10, name = "Mountain Silversage" },
+            { itemID = 13467, count = 20, name = "Icecap" },
+            { itemID = 13465, count = 6, name = "Mountain Silversage" },
             { itemID = 13468, count = 1, name = "Black Lotus" },
             { itemID = 8925, count = 1, name = "Crystal Vial" },
         },
@@ -1085,8 +1085,8 @@ local recipes = {
         teachItems = { 13520 },
         sources    = { { method = "undetermined", faction = "Both", detail = "Recipe: Flask of Distilled Wisdom" } },
         reagents   = {
-            { itemID = 13463, count = 30, name = "Dreamfoil" },
-            { itemID = 13467, count = 10, name = "Icecap" },
+            { itemID = 13463, count = 20, name = "Dreamfoil" },
+            { itemID = 13467, count = 6, name = "Icecap" },
             { itemID = 13468, count = 1, name = "Black Lotus" },
             { itemID = 8925, count = 1, name = "Crystal Vial" },
         },
@@ -1197,8 +1197,8 @@ local recipes = {
         teachItems = { 13521 },
         sources    = { { method = "undetermined", faction = "Both", detail = "Recipe: Flask of Supreme Power" } },
         reagents   = {
-            { itemID = 13463, count = 30, name = "Dreamfoil" },
-            { itemID = 13465, count = 10, name = "Mountain Silversage" },
+            { itemID = 13463, count = 20, name = "Dreamfoil" },
+            { itemID = 13465, count = 6, name = "Mountain Silversage" },
             { itemID = 13468, count = 1, name = "Black Lotus" },
             { itemID = 8925, count = 1, name = "Crystal Vial" },
         },
@@ -1245,8 +1245,8 @@ local recipes = {
         teachItems = { 13519 },
         sources    = { { method = "undetermined", faction = "Both", detail = "Recipe: Flask of the Titans" } },
         reagents   = {
-            { itemID = 8846, count = 30, name = "Gromsblood" },
-            { itemID = 13423, count = 10, name = "Stonescale Oil" },
+            { itemID = 8846, count = 20, name = "Gromsblood" },
+            { itemID = 13423, count = 6, name = "Stonescale Oil" },
             { itemID = 13468, count = 1, name = "Black Lotus" },
             { itemID = 8925, count = 1, name = "Crystal Vial" },
         },
@@ -1384,7 +1384,7 @@ local recipes = {
         teachItems = { 13493 },
         sources    = { { method = "undetermined", faction = "Both", detail = "Recipe: Greater Arcane Elixir" } },
         reagents   = {
-            { itemID = 13463, count = 3, name = "Dreamfoil" },
+            { itemID = 13463, count = 2, name = "Dreamfoil" },
             { itemID = 13465, count = 1, name = "Mountain Silversage" },
             { itemID = 8925, count = 1, name = "Crystal Vial" },
         },
@@ -1414,7 +1414,7 @@ local recipes = {
         teachItems = { 250369 },
         sources    = { { method = "undetermined", faction = "Both", detail = "Recipe: Greater Cleric's Elixir" } },
         reagents   = {
-            { itemID = 8836, count = 3, name = "Arthas' Tears" },
+            { itemID = 8836, count = 2, name = "Arthas' Tears" },
             { itemID = 8831, count = 1, name = "Purple Lotus" },
             { itemID = 8925, count = 1, name = "Crystal Vial" },
         },
@@ -1516,8 +1516,8 @@ local recipes = {
         teachItems = { 250377 },
         sources    = { { method = "undetermined", faction = "Both", detail = "Recipe: Greater Mageblood Elixir" } },
         reagents   = {
-            { itemID = 8839, count = 3, name = "Blindweed" },
-            { itemID = 8836, count = 2, name = "Arthas' Tears" },
+            { itemID = 8839, count = 2, name = "Blindweed" },
+            { itemID = 8836, count = 1, name = "Arthas' Tears" },
             { itemID = 8925, count = 1, name = "Crystal Vial" },
         },
     },
@@ -1908,9 +1908,9 @@ local recipes = {
         teachItems = { 250987 },
         sources    = { { method = "undetermined", faction = "Both", detail = "Recipe: Major Frenzy Potion" } },
         reagents   = {
-            { itemID = 13466, count = 3, name = "Plaguebloom" },
+            { itemID = 13466, count = 2, name = "Plaguebloom" },
             { itemID = 8839, count = 2, name = "Blindweed" },
-            { itemID = 18256, count = 1, name = "Imbued Vial" },
+            { itemID = 8925, count = 1, name = "Crystal Vial" },
         },
     },
     ["Major Mana Potion"] = {
@@ -1923,8 +1923,8 @@ local recipes = {
         teachItems = { 13501 },
         sources    = { { method = "undetermined", faction = "Both", detail = "Recipe: Major Mana Potion" } },
         reagents   = {
-            { itemID = 13463, count = 3, name = "Dreamfoil" },
-            { itemID = 13467, count = 2, name = "Icecap" },
+            { itemID = 13463, count = 2, name = "Dreamfoil" },
+            { itemID = 13467, count = 1, name = "Icecap" },
             { itemID = 8925, count = 1, name = "Crystal Vial" },
         },
     },
@@ -1938,9 +1938,9 @@ local recipes = {
         teachItems = { 250993 },
         sources    = { { method = "undetermined", faction = "Both", detail = "Recipe: Major Mender's Potion" } },
         reagents   = {
-            { itemID = 13463, count = 3, name = "Dreamfoil" },
+            { itemID = 13463, count = 2, name = "Dreamfoil" },
             { itemID = 8838, count = 1, name = "Sungrass" },
-            { itemID = 18256, count = 1, name = "Imbued Vial" },
+            { itemID = 8925, count = 1, name = "Crystal Vial" },
         },
     },
     ["Major Rejuvenation Potion"] = {
@@ -1971,7 +1971,7 @@ local recipes = {
         reagents   = {
             { itemID = 13463, count = 2, name = "Dreamfoil" },
             { itemID = 13465, count = 1, name = "Mountain Silversage" },
-            { itemID = 18256, count = 1, name = "Imbued Vial" },
+            { itemID = 8925, count = 1, name = "Crystal Vial" },
         },
     },
     ["Major Troll's Blood Elixir"] = {
@@ -2041,7 +2041,7 @@ local recipes = {
         teachItems = { 13476 },
         sources    = { { method = "undetermined", faction = "Both", detail = "Recipe: Mighty Rage Potion" } },
         reagents   = {
-            { itemID = 8846, count = 3, name = "Gromsblood" },
+            { itemID = 8846, count = 2, name = "Gromsblood" },
             { itemID = 8925, count = 1, name = "Crystal Vial" },
         },
     },
@@ -2514,8 +2514,8 @@ local recipes = {
         teachItems = { 13477 },
         sources    = { { method = "undetermined", faction = "Both", detail = "Recipe: Superior Mana Potion" } },
         reagents   = {
-            { itemID = 8838, count = 2, name = "Sungrass" },
-            { itemID = 8839, count = 2, name = "Blindweed" },
+            { itemID = 8838, count = 1, name = "Sungrass" },
+            { itemID = 8839, count = 1, name = "Blindweed" },
             { itemID = 8925, count = 1, name = "Crystal Vial" },
         },
     },

@@ -21,6 +21,7 @@ Usage:
   python tools/writs_db.py --regen [--write]
 """
 import argparse, csv, io, json, os, sys, urllib.request
+import hotfixes
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import bake_forever_db2 as F
@@ -49,12 +50,12 @@ def load_harvest():
 
 def game_writs(build, csv_dir):
     if csv_dir:
-        fh = open(os.path.join(csv_dir, "ItemSparse.csv"), encoding="utf-8", newline="")
-        rows = list(csv.DictReader(fh))
+        text = open(os.path.join(csv_dir, "ItemSparse.csv"), encoding="utf-8", newline="").read()
     else:
         url = "https://wago.tools/db2/ItemSparse/csv?build=%s" % build
         req = urllib.request.Request(url, headers={"User-Agent": "ProfessionBuddy-bake"})
-        rows = list(csv.DictReader(io.StringIO(urllib.request.urlopen(req, timeout=300).read().decode("utf-8"))))
+        text = urllib.request.urlopen(req, timeout=300).read().decode("utf-8")
+    rows = list(csv.DictReader(io.StringIO(hotfixes.patch_text(text, "ItemSparse", build), newline="")))
     return {int(r["ID"]): int(r["StartQuestID"] or 0) for r in rows
             if (r.get("Display_lang") or "").startswith(PREFIX) and int(r.get("StartQuestID") or 0) > 0}
 

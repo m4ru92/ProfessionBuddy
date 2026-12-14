@@ -25,6 +25,7 @@ Usage:
   python tools/rarity_db.py --regen [--write] [--csv DIR]
 """
 import argparse, csv, glob, io, os, re, sys, urllib.request
+import hotfixes
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import bake_forever_db2 as F
@@ -54,12 +55,12 @@ def tbc_build(addon_dir):
 def read_quality(build, csv_dir):
     p = csv_dir and os.path.join(csv_dir, "ItemSparse_%s.csv" % build)
     if p and os.path.isfile(p):
-        rows = csv.DictReader(open(p, encoding="utf-8"))
+        text = open(p, encoding="utf-8", newline="").read()
     else:
         url = "https://wago.tools/db2/ItemSparse/csv?build=%s" % build
         log("  fetching ItemSparse for %s ..." % build)
-        raw = urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": "pb"}), timeout=300).read()
-        rows = csv.DictReader(io.StringIO(raw.decode("utf-8")))
+        text = urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": "pb"}), timeout=300).read().decode("utf-8")
+    rows = csv.DictReader(io.StringIO(hotfixes.patch_text(text, "ItemSparse", build), newline=""))
     q = {}
     for r in rows:
         try:

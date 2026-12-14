@@ -38,6 +38,7 @@ Usage:
   python tools/gather_db.py --regen [--source tbc|classic] [--addon-dir <path>] [--write]
 """
 import argparse, json, os, re, sys, subprocess, urllib.request, io, gzip
+import hotfixes
 import sqlite3, tempfile, zipfile
 
 CMANGOS_API = "https://api.github.com/repos/cmangos/tbc-db/contents/Full_DB"
@@ -376,7 +377,8 @@ def faction_templates(build):
     import csv
     url = "https://wago.tools/db2/FactionTemplate/csv?build=%s" % build
     raw = urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": "pb"}), timeout=120).read()
-    return {int(r["ID"]): r for r in csv.DictReader(io.StringIO(raw.decode("utf-8")))}
+    text = hotfixes.patch_text(raw.decode("utf-8"), "FactionTemplate", build)
+    return {int(r["ID"]): r for r in csv.DictReader(io.StringIO(text, newline=""))}
 
 def write_npc_sides(addon_dir, version, build, sides):
     p = os.path.join(addon_dir, "Data", "Forever", "NpcFactions.lua")
@@ -435,7 +437,8 @@ def camp_names(addon_dir, build):
     ids = {i for i in recipes.values() if i}
     url = "https://wago.tools/db2/ItemSparse/csv?build=%s" % build
     raw = urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": "pb"}), timeout=300).read()
-    items = {int(r["ID"]): r["Display_lang"] for r in csv.DictReader(io.StringIO(raw.decode("utf-8")))
+    text = hotfixes.patch_text(raw.decode("utf-8"), "ItemSparse", build)
+    items = {int(r["ID"]): r["Display_lang"] for r in csv.DictReader(io.StringIO(text, newline=""))
              if int(r["ID"]) in ids}
     missing = sorted(ids - set(items))
     if missing: die("camp items not in ItemSparse %s: %s" % (build, missing))

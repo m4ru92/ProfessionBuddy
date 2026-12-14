@@ -12,6 +12,11 @@ ProfessionBuddy keeps every tab's filters after a reload, and Settings has a Res
 
 - The Cooldowns, Shuffle and Guild tabs keep their filters, sort and search after a /reload or logout, as the profession window already did. On the Cooldowns tab that is the Who and Show menus. The Orders tab keeps the Guild Board filter text; posting an order still clears it. On WoW: Forever, Crates and writs keeps them too. Each character keeps its own. They are kept while Remember window state between opens and Keep after a reload or logout are both ticked in Settings.
 - Settings: a Reset window layout button under Keep after a reload or logout. Click it and pick Yes, and this character's ProfessionBuddy windows move back to the middle of the screen, and every tab goes back to the filters, sort and search it starts with. The profession window forgets what it kept for each profession, such as the recipe you picked; the profession open now keeps its recipe and goes back to its start filters. There is no reload, and your other characters and settings stay as they are.
+- WoW: Forever recipe data is from game build 1.60.1.71346 with Blizzard's hotfixes up to 2026-12-14. Gathering, vendor and disenchant data come from VMaNGOS 4cde981, with nothing else changed.
+
+**Fixes**
+
+- WoW: Forever recipe data includes Blizzard's hotfixes, which change the game's data with no new game build. 2.2.7 missed the 2026-12-08 hotfix that cut the materials of reputation recipes: Bottomless Reagent Bag takes 4 Mooncloth, not 12, and Netherlight Cuffs takes 10 Bolts of Mageweave, not 18. 221 recipes change, and Engineering gains Ez-Thro Radiation Bomb and High-Yield Radiation Bomb. Disenchant estimates cover about 1,600 more items, which only the hotfixes list.
 
 ## 2.2.7 - 2026-12-10
 

@@ -50,6 +50,7 @@ Before a real upload (not --dry-run), also:
   tools/rarity_db.py --check          every crafted item's rarity is the game's
   tools/cooldown_db.py --check        every recipe's cooldown and shared timer are the game's
   tools/bake_forever_db2.py --check   Forever recipe data is the newest client build
+  tools/hotfixes.py --check           the data has every game hotfix since its build
   Core.lua             refuses to build while a dev addon.BUILD stamp is set
   LICENSE              the addon folder's copy is refreshed from the root copy
 
@@ -585,6 +586,8 @@ def main():
         else:
             run_gate(forever, ["--check"],
                      "tools/bake_forever_db2.py --check (Forever recipe data build)")
+        run_gate(os.path.join(tools_dir(), "hotfixes.py"), ["--check"],
+                 "tools/hotfixes.py --check (the game's hotfixes, which keep the build number)")
 
     # ---- upload ----
     if not token: die("CF_API_TOKEN not set")

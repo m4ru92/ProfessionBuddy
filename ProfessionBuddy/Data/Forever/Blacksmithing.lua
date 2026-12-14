@@ -2143,7 +2143,7 @@ local recipes = {
         sources    = { { method = "undetermined", faction = "Both", detail = "Plans: Enriched Thorium Breastplate" } },
         reagents   = {
             { itemID = 251290, count = 8, name = "Legionite Bar" },
-            { itemID = 251291, count = 24, name = "Heavy Thorium Bar" },
+            { itemID = 251291, count = 16, name = "Heavy Thorium Bar" },
             { itemID = 7082, count = 4, name = "Essence of Air" },
             { itemID = 7078, count = 4, name = "Essence of Fire" },
             { itemID = 249726, count = 4, name = "Azerothium Bar" },
@@ -2160,7 +2160,7 @@ local recipes = {
         sources    = { { method = "undetermined", faction = "Both", detail = "Plans: Enriched Thorium Helm" } },
         reagents   = {
             { itemID = 251290, count = 6, name = "Legionite Bar" },
-            { itemID = 251291, count = 16, name = "Heavy Thorium Bar" },
+            { itemID = 251291, count = 10, name = "Heavy Thorium Bar" },
             { itemID = 7078, count = 6, name = "Essence of Fire" },
             { itemID = 249726, count = 3, name = "Azerothium Bar" },
         },
@@ -2176,7 +2176,7 @@ local recipes = {
         sources    = { { method = "undetermined", faction = "Both", detail = "Plans: Enriched Thorium Leggings" } },
         reagents   = {
             { itemID = 251290, count = 10, name = "Legionite Bar" },
-            { itemID = 251291, count = 20, name = "Heavy Thorium Bar" },
+            { itemID = 251291, count = 12, name = "Heavy Thorium Bar" },
             { itemID = 7082, count = 6, name = "Essence of Air" },
             { itemID = 249726, count = 3, name = "Azerothium Bar" },
         },
@@ -3746,7 +3746,7 @@ local recipes = {
             { itemID = 3486, count = 4, name = "Heavy Grinding Stone" },
             { itemID = 249432, count = 4, name = "Sandpaper" },
             { itemID = 249410, count = 2, name = "Sulfuric Acid" },
-            { itemID = 7079, count = 4, name = "Globe of Water" },
+            { itemID = 7079, count = 2, name = "Globe of Water" },
         },
     },
     ["Justicar's Gloves"] = {
@@ -3774,11 +3774,11 @@ local recipes = {
         teachItems = { 251432 },
         sources    = { { method = "undetermined", faction = "Both", detail = "Plans: Justicar's Pauldrons" } },
         reagents   = {
-            { itemID = 3860, count = 20, name = "Mithril Bar" },
+            { itemID = 3860, count = 12, name = "Mithril Bar" },
             { itemID = 7966, count = 2, name = "Solid Grinding Stone" },
             { itemID = 249432, count = 6, name = "Sandpaper" },
             { itemID = 249410, count = 4, name = "Sulfuric Acid" },
-            { itemID = 7079, count = 8, name = "Globe of Water" },
+            { itemID = 7079, count = 4, name = "Globe of Water" },
             { itemID = 11139, count = 1, name = "Large Glowing Shard" },
         },
     },
@@ -3792,11 +3792,11 @@ local recipes = {
         teachItems = { 251417 },
         sources    = { { method = "undetermined", faction = "Both", detail = "Plans: Justicar's Sabatons" } },
         reagents   = {
-            { itemID = 12359, count = 20, name = "Thorium Bar" },
+            { itemID = 12359, count = 12, name = "Thorium Bar" },
             { itemID = 7966, count = 3, name = "Solid Grinding Stone" },
             { itemID = 249432, count = 4, name = "Sandpaper" },
             { itemID = 249410, count = 4, name = "Sulfuric Acid" },
-            { itemID = 7079, count = 6, name = "Globe of Water" },
+            { itemID = 7079, count = 3, name = "Globe of Water" },
             { itemID = 249427, count = 4, name = "Pristine Leather" },
         },
     },
@@ -3810,11 +3810,11 @@ local recipes = {
         teachItems = { 251427 },
         sources    = { { method = "undetermined", faction = "Both", detail = "Plans: Justicar's Waistguard" } },
         reagents   = {
-            { itemID = 12359, count = 24, name = "Thorium Bar" },
+            { itemID = 12359, count = 16, name = "Thorium Bar" },
             { itemID = 7966, count = 4, name = "Solid Grinding Stone" },
             { itemID = 249432, count = 6, name = "Sandpaper" },
             { itemID = 249410, count = 6, name = "Sulfuric Acid" },
-            { itemID = 7079, count = 10, name = "Globe of Water" },
+            { itemID = 7079, count = 5, name = "Globe of Water" },
         },
     },
     ["Justicar's Wristguards"] = {
@@ -3827,11 +3827,11 @@ local recipes = {
         teachItems = { 251437 },
         sources    = { { method = "undetermined", faction = "Both", detail = "Plans: Justicar's Wristguards" } },
         reagents   = {
-            { itemID = 12359, count = 16, name = "Thorium Bar" },
+            { itemID = 12359, count = 10, name = "Thorium Bar" },
             { itemID = 7966, count = 2, name = "Solid Grinding Stone" },
             { itemID = 249432, count = 6, name = "Sandpaper" },
             { itemID = 249410, count = 4, name = "Sulfuric Acid" },
-            { itemID = 7079, count = 6, name = "Globe of Water" },
+            { itemID = 7079, count = 3, name = "Globe of Water" },
             { itemID = 11139, count = 1, name = "Large Glowing Shard" },
         },
     },
@@ -4054,7 +4054,7 @@ local recipes = {
         sources    = { { method = "undetermined", faction = "Both", detail = "Plans: Legionite Glaive" } },
         reagents   = {
             { itemID = 251290, count = 15, name = "Legionite Bar" },
-            { itemID = 251291, count = 8, name = "Heavy Thorium Bar" },
+            { itemID = 251291, count = 6, name = "Heavy Thorium Bar" },
             { itemID = 249726, count = 10, name = "Azerothium Bar" },
             { itemID = 248820, count = 4, name = "Torbernite" },
             { itemID = 248822, count = 1, name = "Death Lotus" },
@@ -4660,7 +4660,7 @@ local recipes = {
         teachItems = { 251428 },
         sources    = { { method = "undetermined", faction = "Both", detail = "Plans: Officer's Pauldrons" } },
         reagents   = {
-            { itemID = 3860, count = 20, name = "Mithril Bar" },
+            { itemID = 3860, count = 12, name = "Mithril Bar" },
             { itemID = 7966, count = 2, name = "Solid Grinding Stone" },
             { itemID = 249432, count = 6, name = "Sandpaper" },
             { itemID = 249410, count = 4, name = "Sulfuric Acid" },
@@ -4678,7 +4678,7 @@ local recipes = {
         teachItems = { 251413 },
         sources    = { { method = "undetermined", faction = "Both", detail = "Plans: Officer's Sabatons" } },
         reagents   = {
-            { itemID = 12359, count = 20, name = "Thorium Bar" },
+            { itemID = 12359, count = 12, name = "Thorium Bar" },
             { itemID = 7966, count = 3, name = "Solid Grinding Stone" },
             { itemID = 249432, count = 4, name = "Sandpaper" },
             { itemID = 249410, count = 4, name = "Sulfuric Acid" },
@@ -4696,7 +4696,7 @@ local recipes = {
         teachItems = { 251423 },
         sources    = { { method = "undetermined", faction = "Both", detail = "Plans: Officer's Waistguard" } },
         reagents   = {
-            { itemID = 12359, count = 24, name = "Thorium Bar" },
+            { itemID = 12359, count = 16, name = "Thorium Bar" },
             { itemID = 7966, count = 4, name = "Solid Grinding Stone" },
             { itemID = 249432, count = 6, name = "Sandpaper" },
             { itemID = 249410, count = 6, name = "Sulfuric Acid" },
@@ -4713,7 +4713,7 @@ local recipes = {
         teachItems = { 251433 },
         sources    = { { method = "undetermined", faction = "Both", detail = "Plans: Officer's Wristguard" } },
         reagents   = {
-            { itemID = 12359, count = 16, name = "Thorium Bar" },
+            { itemID = 12359, count = 10, name = "Thorium Bar" },
             { itemID = 7966, count = 2, name = "Solid Grinding Stone" },
             { itemID = 249432, count = 6, name = "Sandpaper" },
             { itemID = 249410, count = 4, name = "Sulfuric Acid" },
@@ -4955,7 +4955,7 @@ local recipes = {
         reagents   = {
             { itemID = 3575, count = 6, name = "Iron Bar" },
             { itemID = 3486, count = 2, name = "Heavy Grinding Stone" },
-            { itemID = 13926, count = 2, name = "Golden Pearl" },
+            { itemID = 13926, count = 1, name = "Golden Pearl" },
         },
     },
     ["Prefect's Boots"] = {
@@ -4970,7 +4970,7 @@ local recipes = {
         reagents   = {
             { itemID = 3859, count = 4, name = "Steel Bar" },
             { itemID = 3486, count = 4, name = "Heavy Grinding Stone" },
-            { itemID = 13926, count = 4, name = "Golden Pearl" },
+            { itemID = 13926, count = 1, name = "Golden Pearl" },
         },
     },
     ["Prefect's Gauntlet"] = {
@@ -4987,7 +4987,7 @@ local recipes = {
             { itemID = 3486, count = 4, name = "Heavy Grinding Stone" },
             { itemID = 249432, count = 4, name = "Sandpaper" },
             { itemID = 249410, count = 2, name = "Sulfuric Acid" },
-            { itemID = 13926, count = 4, name = "Golden Pearl" },
+            { itemID = 13926, count = 1, name = "Golden Pearl" },
         },
     },
     ["Prefect's Gloves"] = {
@@ -5002,7 +5002,7 @@ local recipes = {
         reagents   = {
             { itemID = 12359, count = 8, name = "Thorium Bar" },
             { itemID = 7966, count = 4, name = "Solid Grinding Stone" },
-            { itemID = 13926, count = 4, name = "Golden Pearl" },
+            { itemID = 13926, count = 1, name = "Golden Pearl" },
         },
     },
     ["Prefect's Pauldrons"] = {
@@ -5015,11 +5015,11 @@ local recipes = {
         teachItems = { 251431 },
         sources    = { { method = "undetermined", faction = "Both", detail = "Plans: Prefect's Pauldrons" } },
         reagents   = {
-            { itemID = 3860, count = 20, name = "Mithril Bar" },
+            { itemID = 3860, count = 12, name = "Mithril Bar" },
             { itemID = 7966, count = 2, name = "Solid Grinding Stone" },
             { itemID = 249432, count = 6, name = "Sandpaper" },
             { itemID = 249410, count = 4, name = "Sulfuric Acid" },
-            { itemID = 13926, count = 8, name = "Golden Pearl" },
+            { itemID = 13926, count = 1, name = "Golden Pearl" },
             { itemID = 11139, count = 1, name = "Large Glowing Shard" },
         },
     },
@@ -5033,11 +5033,11 @@ local recipes = {
         teachItems = { 251416 },
         sources    = { { method = "undetermined", faction = "Both", detail = "Plans: Prefect's Sabatons" } },
         reagents   = {
-            { itemID = 12359, count = 20, name = "Thorium Bar" },
+            { itemID = 12359, count = 12, name = "Thorium Bar" },
             { itemID = 7966, count = 3, name = "Solid Grinding Stone" },
             { itemID = 249432, count = 4, name = "Sandpaper" },
             { itemID = 249410, count = 4, name = "Sulfuric Acid" },
-            { itemID = 13926, count = 6, name = "Golden Pearl" },
+            { itemID = 13926, count = 1, name = "Golden Pearl" },
             { itemID = 249427, count = 4, name = "Pristine Leather" },
         },
     },
@@ -5051,11 +5051,11 @@ local recipes = {
         teachItems = { 251426 },
         sources    = { { method = "undetermined", faction = "Both", detail = "Plans: Prefect's Waistguard" } },
         reagents   = {
-            { itemID = 12359, count = 24, name = "Thorium Bar" },
+            { itemID = 12359, count = 16, name = "Thorium Bar" },
             { itemID = 7966, count = 4, name = "Solid Grinding Stone" },
             { itemID = 249432, count = 6, name = "Sandpaper" },
             { itemID = 249410, count = 6, name = "Sulfuric Acid" },
-            { itemID = 13926, count = 10, name = "Golden Pearl" },
+            { itemID = 13926, count = 1, name = "Golden Pearl" },
         },
     },
     ["Prefect's Wristguards"] = {
@@ -5068,11 +5068,11 @@ local recipes = {
         teachItems = { 251436 },
         sources    = { { method = "undetermined", faction = "Both", detail = "Plans: Prefect's Wristguard" } },
         reagents   = {
-            { itemID = 12359, count = 16, name = "Thorium Bar" },
+            { itemID = 12359, count = 10, name = "Thorium Bar" },
             { itemID = 7966, count = 2, name = "Solid Grinding Stone" },
             { itemID = 249432, count = 6, name = "Sandpaper" },
             { itemID = 249410, count = 4, name = "Sulfuric Acid" },
-            { itemID = 13926, count = 6, name = "Golden Pearl" },
+            { itemID = 13926, count = 1, name = "Golden Pearl" },
             { itemID = 11139, count = 1, name = "Large Glowing Shard" },
         },
     },
@@ -5890,7 +5890,7 @@ local recipes = {
         teachItems = { 251429 },
         sources    = { { method = "undetermined", faction = "Both", detail = "Plans: Sentinel's Pauldrons" } },
         reagents   = {
-            { itemID = 3860, count = 20, name = "Mithril Bar" },
+            { itemID = 3860, count = 12, name = "Mithril Bar" },
             { itemID = 7966, count = 2, name = "Solid Grinding Stone" },
             { itemID = 249432, count = 6, name = "Sandpaper" },
             { itemID = 249410, count = 4, name = "Sulfuric Acid" },
@@ -5908,7 +5908,7 @@ local recipes = {
         teachItems = { 251414 },
         sources    = { { method = "undetermined", faction = "Both", detail = "Plans: Sentinel's Sabatons" } },
         reagents   = {
-            { itemID = 12359, count = 20, name = "Thorium Bar" },
+            { itemID = 12359, count = 12, name = "Thorium Bar" },
             { itemID = 7966, count = 3, name = "Solid Grinding Stone" },
             { itemID = 249432, count = 4, name = "Sandpaper" },
             { itemID = 249410, count = 4, name = "Sulfuric Acid" },
@@ -5926,7 +5926,7 @@ local recipes = {
         teachItems = { 251424 },
         sources    = { { method = "undetermined", faction = "Both", detail = "Plans: Sentinel's Waistguard" } },
         reagents   = {
-            { itemID = 12359, count = 24, name = "Thorium Bar" },
+            { itemID = 12359, count = 16, name = "Thorium Bar" },
             { itemID = 7966, count = 4, name = "Solid Grinding Stone" },
             { itemID = 249432, count = 6, name = "Sandpaper" },
             { itemID = 249410, count = 6, name = "Sulfuric Acid" },
@@ -5943,7 +5943,7 @@ local recipes = {
         teachItems = { 251434 },
         sources    = { { method = "undetermined", faction = "Both", detail = "Plans: Sentinel's Wristguard" } },
         reagents   = {
-            { itemID = 12359, count = 16, name = "Thorium Bar" },
+            { itemID = 12359, count = 10, name = "Thorium Bar" },
             { itemID = 7966, count = 2, name = "Solid Grinding Stone" },
             { itemID = 249432, count = 6, name = "Sandpaper" },
             { itemID = 249410, count = 4, name = "Sulfuric Acid" },
@@ -6618,8 +6618,8 @@ local recipes = {
         teachItems = { 251466 },
         sources    = { { method = "undetermined", faction = "Both", detail = "Plans: Thorium Cestus" } },
         reagents   = {
-            { itemID = 12359, count = 20, name = "Thorium Bar" },
-            { itemID = 251291, count = 8, name = "Heavy Thorium Bar" },
+            { itemID = 12359, count = 12, name = "Thorium Bar" },
+            { itemID = 251291, count = 6, name = "Heavy Thorium Bar" },
             { itemID = 7082, count = 4, name = "Essence of Air" },
             { itemID = 249726, count = 10, name = "Azerothium Bar" },
             { itemID = 12644, count = 1, name = "Dense Grinding Stone" },
@@ -6635,7 +6635,7 @@ local recipes = {
         teachItems = { 251465 },
         sources    = { { method = "undetermined", faction = "Both", detail = "Plans: Thorium Greatmace" } },
         reagents   = {
-            { itemID = 12359, count = 30, name = "Thorium Bar" },
+            { itemID = 12359, count = 18, name = "Thorium Bar" },
             { itemID = 251291, count = 4, name = "Heavy Thorium Bar" },
             { itemID = 7076, count = 4, name = "Essence of Earth" },
             { itemID = 249726, count = 10, name = "Azerothium Bar" },
@@ -7015,7 +7015,7 @@ local recipes = {
             { itemID = 3486, count = 4, name = "Heavy Grinding Stone" },
             { itemID = 249432, count = 4, name = "Sandpaper" },
             { itemID = 249410, count = 2, name = "Sulfuric Acid" },
-            { itemID = 7971, count = 4, name = "Black Pearl" },
+            { itemID = 7971, count = 2, name = "Black Pearl" },
         },
     },
     ["Warder's Gloves"] = {
@@ -7043,11 +7043,11 @@ local recipes = {
         teachItems = { 251430 },
         sources    = { { method = "undetermined", faction = "Both", detail = "Plans: Warder's Pauldrons" } },
         reagents   = {
-            { itemID = 3860, count = 20, name = "Mithril Bar" },
+            { itemID = 3860, count = 12, name = "Mithril Bar" },
             { itemID = 7966, count = 2, name = "Solid Grinding Stone" },
             { itemID = 249432, count = 6, name = "Sandpaper" },
             { itemID = 249410, count = 4, name = "Sulfuric Acid" },
-            { itemID = 7971, count = 8, name = "Black Pearl" },
+            { itemID = 7971, count = 4, name = "Black Pearl" },
             { itemID = 11139, count = 1, name = "Large Glowing Shard" },
         },
     },
@@ -7061,11 +7061,11 @@ local recipes = {
         teachItems = { 251415 },
         sources    = { { method = "undetermined", faction = "Both", detail = "Plans: Warder's Sabatons" } },
         reagents   = {
-            { itemID = 12359, count = 20, name = "Thorium Bar" },
+            { itemID = 12359, count = 12, name = "Thorium Bar" },
             { itemID = 7966, count = 3, name = "Solid Grinding Stone" },
             { itemID = 249432, count = 4, name = "Sandpaper" },
             { itemID = 249410, count = 4, name = "Sulfuric Acid" },
-            { itemID = 7971, count = 6, name = "Black Pearl" },
+            { itemID = 7971, count = 3, name = "Black Pearl" },
             { itemID = 249427, count = 4, name = "Pristine Leather" },
         },
     },
@@ -7079,11 +7079,11 @@ local recipes = {
         teachItems = { 251425 },
         sources    = { { method = "undetermined", faction = "Both", detail = "Plans: Warder's Waistguard" } },
         reagents   = {
-            { itemID = 12359, count = 24, name = "Thorium Bar" },
+            { itemID = 12359, count = 16, name = "Thorium Bar" },
             { itemID = 7966, count = 4, name = "Solid Grinding Stone" },
             { itemID = 249432, count = 6, name = "Sandpaper" },
             { itemID = 249410, count = 6, name = "Sulfuric Acid" },
-            { itemID = 7971, count = 10, name = "Black Pearl" },
+            { itemID = 7971, count = 5, name = "Black Pearl" },
         },
     },
     ["Warder's Wristguards"] = {
@@ -7096,11 +7096,11 @@ local recipes = {
         teachItems = { 251435 },
         sources    = { { method = "undetermined", faction = "Both", detail = "Plans: Warder's Wristguard" } },
         reagents   = {
-            { itemID = 12359, count = 16, name = "Thorium Bar" },
+            { itemID = 12359, count = 10, name = "Thorium Bar" },
             { itemID = 7966, count = 2, name = "Solid Grinding Stone" },
             { itemID = 249432, count = 6, name = "Sandpaper" },
             { itemID = 249410, count = 4, name = "Sulfuric Acid" },
-            { itemID = 7971, count = 6, name = "Black Pearl" },
+            { itemID = 7971, count = 3, name = "Black Pearl" },
             { itemID = 11139, count = 1, name = "Large Glowing Shard" },
         },
     },

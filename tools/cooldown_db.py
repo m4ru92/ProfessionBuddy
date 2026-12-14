@@ -29,6 +29,7 @@ Usage:
   python tools/cooldown_db.py --regen [--write] [--csv DIR]
 """
 import argparse, csv, glob, io, os, re, sys, urllib.request
+import hotfixes
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import bake_forever_db2 as F
@@ -61,11 +62,13 @@ def tbc_build(addon_dir):
 def read_table(name, build, csv_dir):
     p = csv_dir and os.path.join(csv_dir, "%s_%s.csv" % (name, build))
     if p and os.path.isfile(p):
-        return list(csv.DictReader(open(p, encoding="utf-8")))
-    url = "https://wago.tools/db2/%s/csv?build=%s" % (name, build)
-    log("  fetching %s for %s ..." % (name, build))
-    raw = urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": "pb"}), timeout=300).read()
-    return list(csv.DictReader(io.StringIO(raw.decode("utf-8"))))
+        text = open(p, encoding="utf-8", newline="").read()
+    else:
+        url = "https://wago.tools/db2/%s/csv?build=%s" % (name, build)
+        log("  fetching %s for %s ..." % (name, build))
+        raw = urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": "pb"}), timeout=300).read()
+        text = raw.decode("utf-8")
+    return list(csv.DictReader(io.StringIO(hotfixes.patch_text(text, name, build), newline="")))
 
 
 def recipes(addon_dir, forever):

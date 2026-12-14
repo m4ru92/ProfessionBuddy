@@ -423,7 +423,7 @@ local recipes = {
         sources    = { { method = "undetermined", faction = "Both", detail = "Recipe: Darkclaw Bisque" } },
         reagents   = {
             { itemID = 13888, count = 1, name = "Darkclaw Lobster" },
-            { itemID = 227813, count = 1, name = "item:227813" },
+            { itemID = 227813, count = 1, name = "Drinkable Stratholme Holy Water" },
         },
     },
     ["Dig Rat Stew"] = {
