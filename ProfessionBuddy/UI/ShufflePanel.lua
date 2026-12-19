@@ -317,18 +317,8 @@ function SP:ShowRowTip(row)
     GameTooltip:AddDoubleLine(sellLabel, P:Money(v.sell), 1, 0.82, 0, 1, 1, 1)
     GameTooltip:AddDoubleLine("Profit", P:SignedMoney(v.profit), 1, 0.82, 0, 1, 1, 1)
     GameTooltip:AddDoubleLine("Per hour, about", P:Money(v.perHour, true), 1, 0.82, 0, 1, 1, 1)
-    if (v.casts or 1) > 1 then
-        -- crafted materials (Kluga): their casts count too; "2.5 casts"
-        local function Count(n)
-            if math.abs(n - math.floor(n + 0.5)) < 0.05 then return tostring(math.floor(n + 0.5)) end
-            return string.format("%.1f", n)
-        end
-        GameTooltip:AddLine(string.format("About %.1f s a craft: %s casts (%s for materials), each plus %.1f s between casts.",
-            v.seconds, Count(v.casts), Count(v.casts - 1), P.SHUFFLE_GAP), 0.6, 0.6, 0.6, true)
-    else
-        GameTooltip:AddLine(string.format("About %.1f s a craft: the cast time plus %.1f s between casts.",
-            v.seconds, P.SHUFFLE_GAP), 0.6, 0.6, 0.6, true)
-    end
+    GameTooltip:AddLine(string.format("About %.1f s a craft: the cast time plus %.1f s between casts.",
+        v.seconds, P.SHUFFLE_GAP), 0.6, 0.6, 0.6, true)
     if v.fromVendors then
         GameTooltip:AddLine("Every material comes from a vendor.", 0.6, 0.6, 0.6, true)
     end
@@ -487,8 +477,7 @@ function SP:CreateContent(parent)
             btn:SetScript("OnEnter", function(b)
                 GameTooltip:SetOwner(b, "ANCHOR_TOP")
                 GameTooltip:SetText("Per hour, about")
-                GameTooltip:AddLine("Profit over each craft's cast time, and the casts for any material "
-                    .. "PB prices as crafted, plus "
+                GameTooltip:AddLine("Profit over each craft's cast time plus "
                     .. string.format("%.1f", addon.Prices and addon.Prices.SHUFFLE_GAP or 0.5)
                     .. " s between casts. Buying and selling time not counted.", 1, 1, 1, true)
                 GameTooltip:Show()

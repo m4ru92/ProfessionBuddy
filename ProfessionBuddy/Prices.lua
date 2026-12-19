@@ -315,9 +315,6 @@ function P:MaterialPrice(itemID, seen, depth)
             r.craft = c.total / Yield(data)
             r.craftMissing = c.missing
             r.craftParts = c.parts
-            -- for the Shuffle tab's time (Kluga): the spell and how many
-            -- one cast makes
-            r.craftSpellID, r.craftYield = data.spellID, Yield(data)
         end
     end
 
@@ -544,37 +541,10 @@ local function FromVendors(parts)
     return true
 end
 
--- The casts for the materials PB prices as crafted (Kluga): each part
--- crafted needs count / its yield casts for every cast of the craft that
--- uses it, down the chain. A stack, not recursion, with a cap on the parts
--- looked at. Returns seconds and casts.
-local MATERIAL_CASTS_CAP = 200
-
-local function MaterialCasts(parts)
-    local seconds, casts, visited = 0, 0, 0
-    local stack = { { parts = parts, casts = 1 } }
-    while #stack > 0 and visited < MATERIAL_CASTS_CAP do
-        local top = table.remove(stack)
-        for _, part in ipairs(top.parts or {}) do
-            visited = visited + 1
-            if visited > MATERIAL_CASTS_CAP then break end
-            local mp = part.price or {}
-            if mp.used == "craft" then
-                local n = top.casts * (tonumber(part.count) or 1) / (mp.craftYield or 1)
-                casts = casts + n
-                seconds = seconds + n * CraftSeconds(mp.craftSpellID)
-                if mp.craftParts then stack[#stack + 1] = { parts = mp.craftParts, casts = n } end
-            end
-        end
-    end
-    return seconds, casts
-end
-
 -- One craft sold to a vendor:
 --   cost, sell (what the vendor pays for the craft's whole yield), profit,
---   seconds (per craft, with the casts for materials priced as crafted),
---   casts (1 plus those), perHour (copper), fromVendors (every material
---   from a vendor), itemID, yield, parts (ReagentsCost's)
+--   seconds (per craft), perHour (copper), fromVendors (every material from
+--   a vendor), itemID, yield, parts (ReagentsCost's)
 -- nil when it can't be worked out: no reagents, no product, a material with
 -- no price, or no vendor price. loading = true when the product isn't
 -- loaded yet (PB asked for it; look again).
@@ -603,9 +573,7 @@ function P:VendorShuffle(recipe, profName)
     local lo, hi = data and tonumber(data.yieldMin), data and tonumber(data.yieldMax)
     if lo and hi and lo ~= hi then out.yieldMin, out.yieldMax = lo, hi end
     out.profit = out.sell - out.cost
-    local matSeconds, matCasts = MaterialCasts(r.parts)
-    out.seconds = CraftSeconds((data and data.spellID) or recipe.spellID) + matSeconds
-    out.casts = 1 + matCasts
+    out.seconds = CraftSeconds((data and data.spellID) or recipe.spellID)
     out.perHour = out.profit * 3600 / out.seconds
     out.fromVendors = FromVendors(r.parts)
     return out
