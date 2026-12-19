@@ -874,6 +874,35 @@ local function U19()
     local v = P:VendorShuffle({ name = "Light Leather" }, "Leatherworking")
     EXPECT(v and v.cost == 3 and v.sell == 5 and v.profit == 2 and v.seconds == 3.5,
            "Light Leather: " .. tostring(v and v.cost) .. " " .. tostring(v and v.sell) .. " " .. tostring(v and v.seconds))
+    -- 2.2.9 (Kluga): an alt makes Coarse Dynamite's 3 Coarse Blasting
+    -- Powder cheaper than buying it, so per hour counts 4 casts
+    do
+        local chars = PB.db.characters
+        local keepGII, keepAPI = GetItemInfo, Auctionator.API.v1.GetAuctionPriceByItemID
+        chars["Altie-Realm"] = { professions = { Engineering = { recipes = {
+            ["Coarse Dynamite"] = {}, ["Coarse Blasting Powder"] = {} } } } }
+        Auctionator.API.v1.GetAuctionPriceByItemID = function(_, id) return ({ [2836] = 5, [4364] = 100, [2589] = 10 })[id] end
+        GetItemInfo = function(id)
+            if id == 4365 then return "Coarse Dynamite", nil, 1, 5, 1, "Trade Goods", "x", 20, "", 1, 75 end
+            return keepGII(id)
+        end
+        GetSpellInfo = function(id)
+            if id == 3931 then return "Coarse Dynamite", nil, "icon", 5000 end
+            if id == 3929 then return "Coarse Blasting Powder", nil, "icon", 2000 end
+            return keepSpell(id)
+        end
+        P:ResetListCache()
+        local cd = P:VendorShuffle({ name = "Coarse Dynamite" }, "Engineering")
+        EXPECT(cd and math.abs(cd.seconds - 13) < 1e-9 and math.abs(cd.casts - 4) < 1e-9,
+               "Coarse Dynamite with crafted powder: " .. tostring(cd and cd.seconds) .. " " .. tostring(cd and cd.casts))
+        chars["Altie-Realm"] = nil
+        GetItemInfo, Auctionator.API.v1.GetAuctionPriceByItemID = keepGII, keepAPI
+        GetSpellInfo = function(id)
+            if id == 2881 then return "Light Leather", nil, "icon", 3000 end
+            return keepSpell(id)
+        end
+        P:ResetListCache()
+    end
     -- the tab
     if TSF.frame and TSF.frame:IsShown() then TSF.frame:Hide(); FLUSH() end
     UI:Show()
@@ -911,7 +940,7 @@ local function U19()
     P:ResetListCache()
 end
 U19()
-print("  PASS " .. TAG .. "19 2.2.0 TEST-a: vendor shuffle on TBC Anniversary: cast time from GetSpellInfo, the Shuffle tab, the Vendor shuffle View, both swept in combat with rows")
+print("  PASS " .. TAG .. "19 2.2.0 TEST-a: vendor shuffle on TBC Anniversary: cast time from GetSpellInfo, a crafted material's casts counted (2.2.9, Kluga), the Shuffle tab, the Vendor shuffle View, both swept in combat with rows")
 
 -- U20 2.2.0 TEST-a5 (m4ru): your own recipe from the Shuffle tab on TBC
 -- Anniversary: the live window when the profession is open; with it

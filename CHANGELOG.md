@@ -2,6 +2,16 @@
 
 Every ProfessionBuddy release, newest first. Each entry lists what is new, what changed and what was fixed, and whether it works with older versions.
 
+## 2.2.9 - 2026-12-14
+
+The Shuffle tab's per hour counts the time to craft the materials ProfessionBuddy prices as crafted.
+
+<!-- more -->
+
+**Fixes**
+
+- Shuffle tab: per hour now counts the casts for materials PB prices as crafted, such as the Heavy Blasting Powder in Heavy Dynamite, asked for by Kluga. It counted only the last craft's cast.
+
 ## 2.2.8 - 2026-12-13
 
 ProfessionBuddy keeps every tab's filters after a reload, Settings has a Reset window layout button, and WoW: Forever recipes have the materials from Blizzard's latest hotfixes.
