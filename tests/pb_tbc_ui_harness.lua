@@ -2623,4 +2623,78 @@ print("  PASS " .. TAG .. "49 2.2.8 on TBC Anniversary: the Guild tab built with
 end)()
 print("  PASS " .. TAG .. "50 2.2.8 TEST-B on TBC Anniversary: the Guild Board filter text kept across a reload per character, cleared by Reset window layout")
 
-print("ALL TBC WINDOW TESTS PASS (" .. LOOK .. ", 50)")
+-- 51 (2.2.9 TEST-B): the Materials filter on TBC Anniversary, a trade skill
+-- (Leatherworking) and the Craft API (Enchanting): counts from saved bags,
+-- bank and alts on this realm only, in Source's spot on Known only.
+;(function()
+    local st = TSF.state
+    local chars = PB.db.characters
+    local me = PB:PlayerKey()
+    local function close()
+        if TSF.frame and TSF.frame:IsShown() then TSF.frame:Hide() end
+        FLUSH()
+        if TBC.open == "trade" then CLOSE_TRADE() elseif TBC.open == "craft" then CLOSE_CRAFT() end
+    end
+    local function opt(dd, v)
+        for _, o in ipairs(dd.optionBtns) do if o.value == v then o:GetScript("OnClick")(o); return end end
+        error("no option " .. v)
+    end
+    local function view(v)
+        for _, o in ipairs(TSF.viewDropdown.optionBtns) do
+            if o.value:match("^" .. v) then o:GetScript("OnClick")(o); return end
+        end
+        error("no view " .. v)
+    end
+    local function names()
+        local t = {}
+        for _, r in ipairs(st.recipes) do if not r.isHeader then t[#t + 1] = r.name end end
+        table.sort(t)
+        return table.concat(t, ",")
+    end
+    local keepMine = chars[me].inventory
+    -- Ruined Leather Scraps 2934 (Light Leather needs 3), Strange Dust 10940
+    chars[me].inventory = { bags = { [2934] = 2 }, bank = { [2934] = 1 } }
+    chars["Nearalt-Realm"] = { faction = "Alliance", inventory = { bags = {}, bank = { [10940] = 1 } } }
+    chars["Faralt-OtherRealm"] = { faction = "Alliance", inventory = { bags = { [10940] = 5 }, bank = {} } }
+    chars["Hordealt-Realm"] = { faction = "Horde", inventory = { bags = { [10940] = 5 }, bank = {} } }
+    chars["Pal-Realm"] = { isRemote = true, faction = "Alliance", inventory = { bags = { [10940] = 5 }, bank = {} } }
+
+    close(); OPEN_TRADE()
+    st.searchText = ""
+    view("Known")
+    local MD = TSF.materialsDropdown
+    EXPECT(MD and MD:IsShown() and not TSF.sourceDropdown:IsShown(), "Known: Materials not in place of Source")
+    local lp, sp = rawget(MD, "_lastPoint"), rawget(TSF.sourceDropdown, "_lastPoint")
+    EXPECT(lp and sp and lp[2] == sp[2] and lp[4] == sp[4] and lp[5] == sp[5], "Materials not in Source's spot")
+    view("Missing")
+    EXPECT(not MD:IsShown() and TSF.sourceDropdown:IsShown(), "Missing showed Materials")
+    view("Known")
+    EXPECT(names() == "Handstitched Leather Boots,Light Leather", "Leatherworking to start: " .. names())
+    opt(MD, "Bags")
+    EXPECT(names() == "", "Bags, 2 scraps of 3: " .. names())
+    opt(MD, "Bags + bank")
+    -- the Boots' row has no materials, so PB cannot confirm them
+    EXPECT(names() == "Light Leather", "Bags + bank: " .. names())
+    opt(MD, "All")
+    close()
+
+    OPEN_CRAFT()
+    view("Known")
+    EXPECT(st.isCraftWindow and names() == "Enchant Bracer - Minor Health", "Enchanting to start: " .. names())
+    opt(MD, "Bags + bank")
+    EXPECT(names() == "", "Bags + bank counted dust: " .. names())
+    opt(MD, "Bags + bank + alts")
+    EXPECT(names() == "Enchant Bracer - Minor Health", "the alt's banked dust not counted: " .. names())
+    -- without the same-realm alt: another realm's alt, a Horde alt and a friend do not count
+    chars["Nearalt-Realm"] = nil
+    TSF:RefreshRecipeList()
+    EXPECT(names() == "", "another realm, faction or a friend counted: " .. names())
+    opt(MD, "All")
+    close()
+
+    chars[me].inventory = keepMine
+    chars["Faralt-OtherRealm"], chars["Hordealt-Realm"], chars["Pal-Realm"] = nil, nil, nil
+end)()
+print("  PASS " .. TAG .. "51 2.2.9 TEST-B on TBC Anniversary: the Materials filter in Source's spot on Known only; Leatherworking from bags, then bags and bank, a row with no materials left out; Enchanting (the Craft API) from a same-realm alt's bank, never another realm's alt, a Horde alt or a friend")
+
+print("ALL TBC WINDOW TESTS PASS (" .. LOOK .. ", 51)")

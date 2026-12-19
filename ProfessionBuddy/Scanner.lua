@@ -698,6 +698,9 @@ function Scanner:ScanInventory()
     end
 
     DS:SetInventory("bags", items)
+    -- the recipe list's Materials filter counts these (2.2.9)
+    local TSF = addon.TradeSkillFrame
+    if TSF and TSF.OnInventoryChanged then TSF:OnInventoryChanged() end
     -- a Salt Shaker just put in the bags, or there at login (2.2.7)
     self:ReadSaltShaker()
 
@@ -738,4 +741,5 @@ function Scanner:ScanBank()
     -- an open profession's Can make counts the bank too (2.2.0)
     local TSF = addon.TradeSkillFrame
     if TSF and TSF.OnBankScanned then TSF:OnBankScanned() end
+    if TSF and TSF.OnInventoryChanged then TSF:OnInventoryChanged() end
 end

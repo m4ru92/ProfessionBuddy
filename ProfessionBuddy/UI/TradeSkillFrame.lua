@@ -305,6 +305,11 @@ local SKILLUP_NOGREY = "No Gray"
 local SKILLUP_OPTIONS = { "All", SKILLUP_NOGREY, "Orange", "Yellow", "Green", "Gray" }
 local SOURCE_OPTIONS  = { "All", "Trainer", "Vendor", "Drop", "Quest", "Reputation",
                           "Discovery", "Automatic", "Undetermined" }
+-- Materials (2.2.9) keeps the recipes you have the materials for, counted
+-- from PB's saved bags and bank. It shows in the Known and Vendor shuffle
+-- views, in Source's spot.
+local MATERIALS_OPTIONS = { "All", "Bags", "Bags + bank", "Bags + bank + alts" }
+local MATERIALS_TIP = "Show only recipes you have the materials for. Bank counts are from your last bank visit. Alts' counts are from their last login. Friends and opposite-faction alts are not counted."
 
 -- Professions whose static skillRange NUMBERS are known-unreliable, so we
 -- suppress the threshold-number DISPLAY for them (difficulty COLOR/tier
@@ -404,6 +409,7 @@ local state = {
     searchText   = "",
     filterDiff   = "All",   -- Skill Up: color of a known recipe
     filterSource = "All",   -- Source: where a missing recipe comes from
+    filterMaterials = "All", -- Materials: recipes you have the materials for
     filterCat    = "All",
     sortBy       = "Category",
     sortAsc      = true,
@@ -2203,7 +2209,7 @@ local function AddQtyStepButtons(parent, box, x, y, width, height)
     return x + height + 2, width - 2 * height - 4, minus, plus
 end
 
-local function CreateDropdown(parent, width, options, defaultVal, onChange, prefix)
+local function CreateDropdown(parent, width, options, defaultVal, onChange, prefix, tooltip)
     local container = CreateFrame("Frame", nil, parent)
     container:SetSize(width, 20)
     container.prefix = prefix or ""
@@ -2262,6 +2268,17 @@ local function CreateDropdown(parent, width, options, defaultVal, onChange, pref
     end
 
     btnText:SetText(DisplayText(defaultVal))
+
+    -- An optional tooltip on the button, titled with the label (Materials)
+    if tooltip then
+        btn:SetScript("OnEnter", function(b)
+            GameTooltip:SetOwner(b, "ANCHOR_RIGHT")
+            GameTooltip:SetText((container.prefix:gsub(":%s*$", "")))
+            GameTooltip:AddLine(tooltip, 1, 1, 1, true)
+            GameTooltip:Show()
+        end)
+        btn:SetScript("OnLeave", function() GameTooltip:Hide() end)
+    end
 
     -- Option buttons are POOLED. WoW frames are never garbage collected, so
     -- creating a fresh set per call (this runs three times per recipe-list
@@ -3318,6 +3335,18 @@ function TSF:BuildToolbar(parent)
         "Source: "
     )
     self.sourceDropdown:SetPoint("LEFT", self.diffDropdown, "RIGHT", 4, 0)
+
+    -- Materials dropdown (2.2.9), in Source's spot: Source hides in the
+    -- Known and Vendor shuffle views, the only two that show this one.
+    self.materialsDropdown = CreateDropdown(parent, 130,
+        MATERIALS_OPTIONS, "All",
+        function(val)
+            state.filterMaterials = val
+            self:RefreshRecipeList()
+        end,
+        "Materials: ", MATERIALS_TIP
+    )
+    self.materialsDropdown:SetPoint("LEFT", self.diffDropdown, "RIGHT", 4, 0)
 
     -- View dropdown (right-aligned)
     self.viewDropdown = CreateDropdown(parent, 160,
@@ -6592,6 +6621,47 @@ function TSF:VendorSkipCount(reagents, have)
     return nil
 end
 
+-- How many of a recipe `have(itemID)` makes: the fewest of have / needed
+-- across its materials. 0 when it lists none, or one whose item PB cannot
+-- read, since PB cannot confirm those. A live row's material may carry
+-- only its link.
+function TSF:MaterialsCanMake(reagents, have)
+    if not (reagents and #reagents > 0) then return 0 end
+    local made
+    for _, r in ipairs(reagents) do
+        local id = r.itemID or addon:ItemIDFromLink(r.link)
+        if not (id and r.count and r.count > 0) then return 0 end
+        local n = math.floor((have(id) or 0) / r.count)
+        if made == nil or n < made then made = n end
+    end
+    return made
+end
+
+-- The Materials filter's counts: the logged-in character's (on any
+-- character's or a linked window too), from PB's saved bags and bank
+function TSF:MaterialCounts(option)
+    local bank = option == "Bags + bank" or option == "Bags + bank + alts"
+    return addon.DataStore:GetFilterItemCounts(bank, option == "Bags + bank + alts")
+end
+
+-- Scanner, after it saves the bags or the bank: a Materials filter
+-- recounts, once at most per half second, while the window shows it.
+-- The refresh moves no item, so it cannot call itself again.
+function TSF:OnInventoryChanged()
+    if self._matsRefreshQueued then return end
+    local function wanted()
+        return self.frame and self.frame:IsShown()
+            and (state.filterMaterials or "All") ~= "All"
+            and (state.showTab == "known" or state.showTab == "vendor")
+    end
+    if not wanted() then return end
+    self._matsRefreshQueued = true
+    C_Timer.After(0.5, function()
+        self._matsRefreshQueued = nil
+        if wanted() then self:RefreshRecipeList() end
+    end)
+end
+
 local function BagCount(itemID) return GetItemCount(itemID) end
 
 -- The count Can make shows, and true when vendor items were left out of
@@ -8472,7 +8542,7 @@ function TSF:RestoreContentPanels()
 end
 
 -- Skill Up shows in the Known and All views, Source in Missing, Learnable
--- now and All.
+-- now and All, Materials in Known and Vendor shuffle.
 function TSF:UpdateFilterVisibility()
     if self.diffDropdown then
         if state.showTab == "missing" or state.showTab == "learnable" then
@@ -8483,6 +8553,9 @@ function TSF:UpdateFilterVisibility()
     end
     if self.sourceDropdown then
         if state.showTab == "known" or state.showTab == "vendor" then self.sourceDropdown:Hide() else self.sourceDropdown:Show() end
+    end
+    if self.materialsDropdown then
+        if state.showTab == "known" or state.showTab == "vendor" then self.materialsDropdown:Show() else self.materialsDropdown:Hide() end
     end
 end
 
@@ -8500,6 +8573,7 @@ function TSF:HideContentPanels()
     if self.catDropdown then self.catDropdown:Hide() end
     if self.diffDropdown then self.diffDropdown:Hide() end
     if self.sourceDropdown then self.sourceDropdown:Hide() end
+    if self.materialsDropdown then self.materialsDropdown:Hide() end
     if self.sortDropdown then self.sortDropdown:Hide() end
     if self.viewDropdown then self.viewDropdown:Hide() end
     if self.calcPanel then self.calcPanel:Hide() end
@@ -8848,11 +8922,19 @@ function TSF:LoadRecipes(unknown)
         state.filterSource = "All"
         if self.sourceDropdown then self.sourceDropdown:SetValue("All") end
     end
+    if not known(MATERIALS_OPTIONS, state.filterMaterials or "All") then
+        state.filterMaterials = "All"
+        if self.materialsDropdown then self.materialsDropdown:SetValue("All") end
+    end
     if self.listPanel and self.listPanel:IsShown() then self:UpdateFilterVisibility() end
     -- A filter counts only in the views that show its dropdown.
     local useDiff = state.showTab ~= "missing" and state.showTab ~= "learnable"
         and state.filterDiff ~= "All"
     local useSrc  = state.showTab ~= "known" and state.showTab ~= "vendor" and (state.filterSource or "All") ~= "All"
+    local useMats = (state.showTab == "known" or state.showTab == "vendor")
+        and (state.filterMaterials or "All") ~= "All"
+    -- counted once per refresh, not per recipe
+    local matCounts = useMats and self:MaterialCounts(state.filterMaterials)
 
     -- Filter
     local filtered = {}
@@ -8922,13 +9004,21 @@ function TSF:LoadRecipes(unknown)
             passLoss = not (profit and profit < 0)
         end
 
+        -- Materials: at least one craft from the counted materials
+        local passMats = true
+        if useMats then
+            passMats = r.isKnown and self:MaterialsCanMake(r.reagents, function(id)
+                return matCounts[id]
+            end) >= 1 or false
+        end
+
         local passVendor = true
         if vendorView then
             local v = PR:ShuffleCached(r, state.profName)
             passVendor = (v and v.profit and v.profit >= shuffleMin) and true or false
         end
 
-        if passSearch and passDiff and passCat and passFaction and passLoss and passVendor then
+        if passSearch and passDiff and passCat and passFaction and passLoss and passVendor and passMats then
             table.insert(filtered, r)
         end
     end
@@ -9241,11 +9331,13 @@ function TSF:RebuildAndRefresh()
     state.filterCat = "All"
     state.filterDiff = "All"
     state.filterSource = "All"
+    state.filterMaterials = "All"
     state.sortBy = "Category"
     state.sortAsc = true
     if self.catDropdown then self.catDropdown:SetValue("All") end
     if self.diffDropdown then self.diffDropdown:SetValue("All") end
     if self.sourceDropdown then self.sourceDropdown:SetValue("All") end
+    if self.materialsDropdown then self.materialsDropdown:SetValue("All") end
     if self.sortDropdown then self.sortDropdown:SetValue("Sort: Category ^", "Category") end
     self:RefreshRecipeList()
 end
@@ -9327,6 +9419,7 @@ function TSF:SaveWindowState()
         filterCat    = state.filterCat,
         filterDiff   = state.filterDiff,
         filterSource = state.filterSource,
+        filterMaterials = state.filterMaterials,
         sortBy       = state.sortBy,
         sortAsc      = state.sortAsc,
         searchText   = state.searchText,
@@ -9340,6 +9433,7 @@ function TSF:DefaultFilters()
     state.filterCat    = "All"
     state.filterDiff   = "All"
     state.filterSource = "All"
+    state.filterMaterials = "All"
     state.sortBy       = "Category"
     state.sortAsc      = true
     state.searchText   = ""
@@ -9351,6 +9445,7 @@ function TSF:SyncFilterWidgets()
     if self.catDropdown then self.catDropdown:SetValue(state.filterCat or "All") end
     if self.diffDropdown then self.diffDropdown:SetValue(state.filterDiff or "All") end
     if self.sourceDropdown then self.sourceDropdown:SetValue(state.filterSource or "All") end
+    if self.materialsDropdown then self.materialsDropdown:SetValue(state.filterMaterials or "All") end
     if self.sortDropdown then
         local arrow = state.sortAsc and " ^" or " v"
         self.sortDropdown:SetValue("Sort: " .. (state.sortBy or "Category") .. arrow, state.sortBy or "Category")
@@ -9385,6 +9480,7 @@ function TSF:RestoreWindowState(profName)
     state.filterCat    = saved.filterCat
     state.filterDiff   = saved.filterDiff
     state.filterSource = saved.filterSource or "All"
+    state.filterMaterials = saved.filterMaterials or "All"
     state.sortBy       = saved.sortBy
     -- Migrate removed sort options from older versions
     if state.sortBy == "Skill Req" or state.sortBy == "Craftable" or state.sortBy == "Difficulty" then
@@ -9648,6 +9744,7 @@ function TSF:OpenWithStatic(profName)
     state.filterCat     = "All"
     state.filterDiff    = "All"
     state.filterSource  = "All"
+    state.filterMaterials = "All"
     state.sortBy        = "Category"
     state.sortAsc       = true
     state.searchText    = ""
@@ -9671,6 +9768,7 @@ function TSF:OpenWithStatic(profName)
     if self.catDropdown then self.catDropdown:SetValue("All") end
     if self.diffDropdown then self.diffDropdown:SetValue("All") end
     if self.sourceDropdown then self.sourceDropdown:SetValue("All") end
+    if self.materialsDropdown then self.materialsDropdown:SetValue("All") end
     if self.sortDropdown then
         self.sortDropdown:SetValue("Sort: Category ^", "Category")
     end
@@ -9796,6 +9894,7 @@ function TSF:OpenWithCharacter(charKey, profName)
     state.filterCat     = "All"
     state.filterDiff    = "All"
     state.filterSource  = "All"
+    state.filterMaterials = "All"
     state.sortBy        = "Category"
     state.sortAsc       = true
     state.searchText    = ""
@@ -9847,21 +9946,9 @@ function TSF:OpenWithCharacter(charKey, profName)
 
             -- Compute craftable count from their inventory
             local reagents = staticEntry and staticEntry.reagents or {}
-            local numAvail = 999999
-            if #reagents == 0 then
-                numAvail = 0
-            else
-                for _, r in ipairs(reagents) do
-                    if r.itemID and r.count and r.count > 0 then
-                        local have = (charBags[r.itemID] or 0) + (charBank[r.itemID] or 0)
-                        local canMake = math.floor(have / r.count)
-                        if canMake < numAvail then numAvail = canMake end
-                    else
-                        numAvail = 0
-                    end
-                end
-            end
-            if numAvail == 999999 then numAvail = 0 end
+            local numAvail = TSF:MaterialsCanMake(reagents, function(id)
+                return (charBags[id] or 0) + (charBank[id] or 0)
+            end)
             -- Skip vendor items: the same count with the vendor items left out
             local numAvailSkip = TSF:VendorSkipCount(reagents, function(id)
                 return (charBags[id] or 0) + (charBank[id] or 0)
@@ -9904,6 +9991,7 @@ function TSF:OpenWithCharacter(charKey, profName)
     if self.catDropdown then self.catDropdown:SetValue("All") end
     if self.diffDropdown then self.diffDropdown:SetValue("All") end
     if self.sourceDropdown then self.sourceDropdown:SetValue("All") end
+    if self.materialsDropdown then self.materialsDropdown:SetValue("All") end
     if self.sortDropdown then
         self.sortDropdown:SetValue("Sort: Category ^", "Category")
     end

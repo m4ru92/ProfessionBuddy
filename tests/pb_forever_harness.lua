@@ -12050,4 +12050,188 @@ print("  PASS F139 2.2.8: every tab's filters, sort and search kept per characte
 end)()
 print("  PASS F140 2.2.8 TEST-B: the Guild Board filter text kept per character with the window state, back in the box in a new session and when the board is built, bad values left out, cleared by a post and by Reset window layout, none with keeping off")
 
-print("ALL FOREVER TESTS PASS (141)")
+-- F141 2.2.9 TEST-B: the Materials filter keeps the recipes you have the
+-- materials for, counted from PB's saved bags, bank and same-realm,
+-- same-faction alts (never friends, whatever the calculator settings say).
+-- It shows in Known and Vendor shuffle, in Source's spot; a reagent PB
+-- cannot read fails it; a bag or bank scan recounts it, once at a time.
+;(function()
+    local PB = ProfBuddy
+    local TSF, DS, S = PB.TradeSkillFrame, PB.DataStore, PB.db.settings
+    local st = TSF.state
+    local chars = PB.db.characters
+    local me = PB:PlayerKey()
+    local function opt(dd, v)
+        for _, o in ipairs(dd.optionBtns) do if o.value == v then o:GetScript("OnClick")(o); return end end
+        for _, o in ipairs(TSF.viewDropdown.optionBtns) do
+            if dd == TSF.viewDropdown and o.value:match("^" .. v) then o:GetScript("OnClick")(o); return end
+        end
+        error("no option " .. v)
+    end
+    local function names()
+        local t = {}
+        for _, r in ipairs(st.recipes) do if not r.isHeader then t[#t + 1] = r.name end end
+        table.sort(t)
+        return table.concat(t, ",")
+    end
+    if TSF.frame:IsShown() then TSF.frame:Hide(); FLUSH() end
+    C_TradeSkillUI.CloseTradeSkill(); FLUSH()
+    C_TradeSkillUI.OpenTradeSkill(165); TS_LIST_READY(); FLUSH()
+    st.searchText = ""
+    opt(TSF.viewDropdown, "Known")
+    local MD = TSF.materialsDropdown
+    local vals = {}
+    for _, o in ipairs(MD.optionBtns) do if o:IsShown() then vals[#vals + 1] = o.value end end
+    EXPECT(table.concat(vals, ",") == "All,Bags,Bags + bank,Bags + bank + alts", "Materials options: " .. table.concat(vals, ","))
+    EXPECT(MD.btnText:GetText() == "Materials: All", "Materials label: " .. tostring(MD.btnText:GetText()))
+
+    -- where it shows: Known and Vendor shuffle, never with Source
+    EXPECT(MD:IsShown() and not TSF.sourceDropdown:IsShown(), "Known view: Materials, not Source")
+    local lp, sp = rawget(MD, "_lastPoint"), rawget(TSF.sourceDropdown, "_lastPoint")
+    EXPECT(lp and sp and lp[1] == sp[1] and lp[2] == sp[2] and lp[3] == sp[3] and lp[4] == sp[4] and lp[5] == sp[5],
+           "Materials not in Source's spot")
+    for _, v in ipairs({ "Missing", "Learnable now", "All" }) do
+        opt(TSF.viewDropdown, v)
+        EXPECT(not MD:IsShown() and TSF.sourceDropdown:IsShown(), v .. " view showed Materials")
+    end
+    st.showTab = "vendor"; TSF:RefreshRecipeList()
+    EXPECT(MD:IsShown() and not TSF.sourceDropdown:IsShown(), "Vendor shuffle view: Materials, not Source")
+    TSF:HideContentPanels()
+    EXPECT(not MD:IsShown(), "the settings panel left Materials up")
+    TSF:RestoreContentPanels()
+    EXPECT(MD:IsShown(), "Materials not back after the settings panel")
+    opt(TSF.viewDropdown, "Known")
+
+    -- the tooltip
+    local tipTitle, tip = nil, {}
+    local keepSet, keepAdd, keepOwn, keepShow = rawget(GameTooltip, "SetText"), rawget(GameTooltip, "AddLine"),
+        rawget(GameTooltip, "SetOwner"), rawget(GameTooltip, "Show")
+    rawset(GameTooltip, "SetText", function(_, t) tipTitle = t end)
+    rawset(GameTooltip, "AddLine", function(_, l) tip[#tip + 1] = l end)
+    rawset(GameTooltip, "SetOwner", function() end)
+    rawset(GameTooltip, "Show", function() end)
+    MD.btn:GetScript("OnEnter")(MD.btn)
+    EXPECT(tipTitle == "Materials" and tip[1] == "Show only recipes you have the materials for. Bank counts are from your last bank visit. Alts' counts are from their last login. Friends and opposite-faction alts are not counted.",
+           "Materials tooltip: " .. tostring(tipTitle) .. " / " .. tostring(tip[1]))
+    EXPECT(TSF.sourceDropdown.btn:GetScript("OnEnter") == nil, "another dropdown got a tooltip")
+    rawset(GameTooltip, "SetText", keepSet); rawset(GameTooltip, "AddLine", keepAdd)
+    rawset(GameTooltip, "SetOwner", keepOwn); rawset(GameTooltip, "Show", keepShow)
+
+    -- the counts. Light Leather 2318, Coarse Thread 2320, Ruined Leather Scraps 2934.
+    local keepMine = chars[me].inventory
+    local keepCalc = S.includeAltsInCalc
+    chars[me].inventory = { bags = { [2318] = 2 }, bank = { [2318] = 1, [2320] = 1 } }
+    chars["Alty-Forever"] = { faction = "Horde", inventory = { bags = { [2320] = 5 }, bank = { [2318] = 10 } } }
+    chars["Ally-Forever"] = { faction = "Alliance", inventory = { bags = { [2318] = 99, [2320] = 99, [2934] = 99 }, bank = {} } }
+    local fr = chars["Friend-Forever"]
+    local keepFriend = fr.inventory
+    fr.inventory = { bags = { [2934] = 99 }, bank = { [2318] = 99, [2320] = 99 } }
+    S.includeAltsInCalc = false
+    local ALL = "Handstitched Leather Boots,Handstitched Leather Bracers,Handstitched Leather Cloak,Handstitched Leather Vest,Light Armor Kit,Light Leather"
+    EXPECT(names() == ALL, "Known list to start: " .. names())
+    opt(MD, "Bags")
+    EXPECT(st.filterMaterials == "Bags" and MD.btnText:GetText() == "Materials: Bags", "Bags not picked")
+    EXPECT(names() == "Light Armor Kit", "Bags: " .. names())
+    opt(MD, "Bags + bank")
+    -- the Bracers need 3 thread and there is 1
+    EXPECT(names() == "Handstitched Leather Boots,Handstitched Leather Cloak,Handstitched Leather Vest,Light Armor Kit",
+           "Bags + bank: " .. names())
+    opt(MD, "Bags + bank + alts")
+    -- Light Leather's scraps are only on the friend and the Alliance alt
+    EXPECT(names() == "Handstitched Leather Boots,Handstitched Leather Bracers,Handstitched Leather Cloak,Handstitched Leather Vest,Light Armor Kit",
+           "Bags + bank + alts: " .. names())
+    local c = DS:GetFilterItemCounts(true, true)
+    EXPECT(c[2318] == 13 and c[2320] == 6 and c[2934] == nil, "alts' counts: " .. tostring(c[2318]) .. " " .. tostring(c[2320]))
+    c = DS:GetFilterItemCounts(false, false)
+    EXPECT(c[2318] == 2 and c[2320] == nil, "bags only counted more")
+    -- a Missing view ignores it, Known applies it again
+    opt(TSF.viewDropdown, "Missing")
+    local missing = #st.recipes
+    EXPECT(missing > 10 and st.filterMaterials == "Bags + bank + alts", "Missing view filtered by Materials")
+    opt(TSF.viewDropdown, "Known")
+    EXPECT(not names():find("Light Leather,", 1, true) and names():find("Bracers", 1, true), "Materials not back in Known")
+    S.includeAltsInCalc = keepCalc
+
+    -- reagents PB cannot read, a link only, none at all
+    local function have(n) return function() return n end end
+    EXPECT(TSF:MaterialsCanMake({ { name = "x", count = 1 } }, have(5)) == 0, "a reagent with no item counted")
+    EXPECT(TSF:MaterialsCanMake({ { link = "item:2318:0:0", count = 2 } }, have(5)) == 2, "a reagent's link not read")
+    EXPECT(TSF:MaterialsCanMake({}, have(5)) == 0 and TSF:MaterialsCanMake(nil, have(5)) == 0, "no reagents counted as makeable")
+    EXPECT(TSF:MaterialsCanMake({ { itemID = 2318, count = 2 } }, have(1)) == 0, "2 needed, 1 on hand made one")
+    local kit = st.allRecipes["Light Armor Kit"]
+    local keepR = kit.reagents
+    kit.reagents = { { name = "Light Leather", count = 1 } }
+    TSF:RefreshRecipeList()
+    EXPECT(not names():find("Light Armor Kit", 1, true), "a recipe with an unreadable reagent passed")
+    kit.reagents = keepR
+
+    -- a bag or bank scan recounts, one refresh per half second, only when it is on
+    local refreshes = 0
+    local realRefresh = TSF.RefreshRecipeList
+    TSF.RefreshRecipeList = function(self, ...) refreshes = refreshes + 1; return realRefresh(self, ...) end
+    opt(MD, "Bags")
+    refreshes = 0
+    chars[me].inventory.bags = { [2318] = 2, [2320] = 1 }
+    TSF:OnInventoryChanged(); TSF:OnInventoryChanged()
+    EXPECT(refreshes == 0 and TSF._matsRefreshQueued, "no refresh queued")
+    FLUSH()
+    EXPECT(refreshes == 1 and not TSF._matsRefreshQueued, "a bag change refreshed " .. refreshes .. " times")
+    EXPECT(names() == "Handstitched Leather Boots,Handstitched Leather Cloak,Light Armor Kit", "after the bag change: " .. names())
+    local Scanner = PB.Scanner
+    local realOIC, scans = TSF.OnInventoryChanged, 0
+    TSF.OnInventoryChanged = function() scans = scans + 1 end
+    Scanner:ScanInventory()
+    EXPECT(scans == 1, "a bag scan did not tell the list: " .. scans)
+    Scanner._bankOpen = true; scans = 0
+    Scanner:ScanBank()
+    EXPECT(scans == 1, "a bank scan did not tell the list: " .. scans)
+    Scanner._bankOpen = false
+    TSF.OnInventoryChanged = realOIC
+    chars[me].inventory = { bags = { [2318] = 2, [2320] = 1 }, bank = {} }
+    opt(MD, "All")
+    refreshes = 0
+    TSF:OnInventoryChanged(); FLUSH()
+    EXPECT(refreshes == 0, "Materials All still refreshed on a bag change")
+    opt(MD, "Bags"); opt(TSF.viewDropdown, "Missing")
+    refreshes = 0
+    TSF:OnInventoryChanged(); FLUSH()
+    EXPECT(refreshes == 0, "the Missing view refreshed for Materials")
+    opt(TSF.viewDropdown, "Known")
+    TSF.RefreshRecipeList = realRefresh
+
+    -- another character's window counts the logged-in character's
+    TSF:OpenWithCharacter(me, "Leatherworking"); FLUSH()
+    st.showTab, st.filterMaterials = "known", "Bags"
+    TSF:RefreshRecipeList()
+    EXPECT(names() == "Handstitched Leather Boots,Handstitched Leather Cloak,Light Armor Kit", "a character's window: " .. names())
+    if TSF.frame:IsShown() then TSF.frame:Hide(); FLUSH() end
+
+    -- kept with the window state; a bad kept value goes back to All
+    local keepRemember, keepKeep = S.rememberWindowState, S.keepWindowState
+    S.rememberWindowState, S.keepWindowState = true, true
+    C_TradeSkillUI.OpenTradeSkill(165); TS_LIST_READY(); FLUSH()
+    st.showTab = "known"
+    opt(MD, "Bags + bank")
+    TSF.frame:Hide(); FLUSH()
+    C_TradeSkillUI.OpenTradeSkill(165); TS_LIST_READY(); FLUSH()
+    EXPECT(st.filterMaterials == "Bags + bank" and MD.btnText:GetText() == "Materials: Bags + bank",
+           "Materials not kept: " .. tostring(st.filterMaterials))
+    FIRE("PLAYER_LOGOUT")
+    local w = PB.db.windows[me]
+    EXPECT(w and w.states and w.states["Leatherworking|self"].filterMaterials == "Bags + bank", "Materials not kept at logout")
+    TSF.frame:Hide(); FLUSH()
+    TSF._savedStates["Leatherworking|self"].filterMaterials = "Pockets"
+    C_TradeSkillUI.OpenTradeSkill(165); TS_LIST_READY(); FLUSH()
+    EXPECT(st.filterMaterials == "All" and MD.btnText:GetText() == "Materials: All", "a bad kept value: " .. tostring(st.filterMaterials))
+    opt(MD, "Bags")
+    PB.UI:ResetWindowLayout()
+    EXPECT(st.filterMaterials == "All" and MD.btnText:GetText() == "Materials: All", "Reset window layout kept Materials")
+
+    S.rememberWindowState, S.keepWindowState = keepRemember, keepKeep
+    chars[me].inventory, fr.inventory = keepMine, keepFriend
+    chars["Alty-Forever"], chars["Ally-Forever"] = nil, nil
+    if TSF.frame:IsShown() then TSF.frame:Hide(); FLUSH() end
+end)()
+print("  PASS F141 2.2.9 TEST-B: the Materials filter: All / Bags / Bags + bank / Bags + bank + alts in Source's spot on Known and Vendor shuffle only; its tooltip; counts from saved bags, bank and same-faction alts, never friends or the Alliance alt, whatever the calculator setting; 3 needed with 1 on hand fails; an unreadable or missing reagent fails; a bag or bank scan recounts once, not with All or in Missing; another character's window counts yours; kept with the window state, a bad value and Reset window layout back to All")
+
+print("ALL FOREVER TESTS PASS (142)")

@@ -4,9 +4,13 @@ Every ProfessionBuddy release, newest first. Each entry lists what is new, what 
 
 ## 2.2.9 - 2026-12-14
 
-The Shuffle tab's per hour counts the time to craft the materials ProfessionBuddy prices as crafted.
+The recipe list has a Materials filter, and the Shuffle tab's per hour counts the time to craft the materials ProfessionBuddy prices as crafted.
 
 <!-- more -->
+
+**New**
+
+- Recipe list: a Materials filter on the Known and Vendor shuffle views shows only the recipes you have the materials for. Pick Bags, Bags + bank, or Bags + bank + alts. It counts from what ProfessionBuddy saved: your bank as of your last bank visit, and your alts as of their last login. Alts count only on your realm and faction, and friends never count.
 
 **Fixes**
 

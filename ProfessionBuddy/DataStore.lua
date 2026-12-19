@@ -206,6 +206,34 @@ function DS:GetCalcItemCounts()
     return totals
 end
 
+-- The Materials filter (2.2.9): { [itemID] = count } from this character's
+-- saved bags, plus its bank, plus its alts' bags and banks. Alts are this
+-- character's realm and faction only, since mail crosses neither; friends
+-- never count, and the material calculator's settings do not apply.
+function DS:GetFilterItemCounts(withBank, withAlts)
+    local myKey = addon:PlayerKey()
+    local myRealm = myKey:match("%-(.*)$")
+    local myFaction = UnitFactionGroup("player")
+    local totals = {}
+    local function add(t)
+        for id, count in pairs(t or {}) do
+            totals[id] = (totals[id] or 0) + count
+        end
+    end
+    for key, char in pairs(addon.db.characters) do
+        local isMe = addon:SameKey(key, myKey)
+        local isAlt = withAlts and not isMe and not char.isRemote
+            and (addon:NormKey(key) or ""):match("%-(.*)$") == myRealm
+            and (char.faction == nil or char.faction == myFaction)
+        if isMe or isAlt then
+            local inv = char.inventory
+            add(inv and inv.bags)
+            if withBank or isAlt then add(inv and inv.bank) end
+        end
+    end
+    return totals
+end
+
 -- Returns { charKey = count, ... } for a specific item
 function DS:WhoHasItem(itemID)
     local result = {}
