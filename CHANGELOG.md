@@ -4,7 +4,7 @@ Every ProfessionBuddy release, newest first. Each entry lists what is new, what 
 
 ## 2.2.9 - 2026-12-14
 
-The recipe list has a Materials filter, and the Shuffle tab's per hour counts the time to craft the materials ProfessionBuddy prices as crafted.
+The recipe list has a Materials filter and keeps its colors at a skill cap on WoW: Forever, and the Shuffle tab's per hour counts crafted materials' casts.
 
 <!-- more -->
 
@@ -14,6 +14,7 @@ The recipe list has a Materials filter, and the Shuffle tab's per hour counts th
 
 **Fixes**
 
+- Recipe list (WoW: Forever): at a skill cap, such as 150/150 or 300/300, your known recipes keep their orange, yellow, and green colors instead of all turning gray, so the Skill-ups sort and the Skill-up filter work at a cap again. Reported by Hircus. On both games, the detail panel adds "(train the next rank to gain skill)" to a colored recipe's difficulty when you are at a cap below the highest one.
 - Shuffle tab: per hour now counts the casts for materials PB prices as crafted, such as the Heavy Blasting Powder in Heavy Dynamite, asked for by Kluga. It counted only the last craft's cast.
 
 ## 2.2.8 - 2026-12-13

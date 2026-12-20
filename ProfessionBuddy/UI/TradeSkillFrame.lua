@@ -208,6 +208,11 @@ local function DiffColor(diff)
     return DIFF_COLORS[diff] or DIFF_COLORS.trivial
 end
 
+-- After a known recipe's Difficulty line when the skill sits at a cap
+-- below the client's highest one: the color says what the recipe gives
+-- once the next rank is trained (Hircus 2026-12-15, m4ru 12-16).
+local CAP_RANK_HINT = " |cff888888(train the next rank to gain skill)|r"
+
 -- Compute difficulty tier from a skillRange array + character skill level
 -- sr[1] <= sr[2] holds for every skillRange in Data/*.lua, so a separate
 -- "below sr[1]" test could never be the one that fires; sr[2] covers it.
@@ -2267,6 +2272,22 @@ local function CreateDropdown(parent, width, options, defaultVal, onChange, pref
         return val
     end
 
+    -- A button with shrinkToFit set drops its label one font size when the
+    -- label is wider than the button's text area (20 px of the width goes
+    -- to the padding and the arrow); still too wide, it wraps as before.
+    -- Materials and View set it (m4ru 2026-12-20).
+    local textW = width - 20
+    function container:SetLabel(text)
+        self.btnText:SetText(text)
+        if self.shrinkToFit ~= true then return end
+        local font, size, flags = GameFontNormalSmall:GetFont()
+        if type(size) ~= "number" then return end
+        local fs = self.btnText
+        fs:SetFont(font, size, flags)
+        local w = fs.GetUnboundedStringWidth and fs:GetUnboundedStringWidth() or fs:GetStringWidth()
+        if type(w) == "number" and w > textW then fs:SetFont(font, size - 1, flags) end
+    end
+
     btnText:SetText(DisplayText(defaultVal))
 
     -- An optional tooltip on the button, titled with the label (Materials)
@@ -2314,7 +2335,7 @@ local function CreateDropdown(parent, width, options, defaultVal, onChange, pref
                     local val = b.value
                     if self.disabledOpts[val] then return end
                     self.selectedValue = val
-                    self.btnText:SetText(DisplayText(val))
+                    self:SetLabel(DisplayText(val))
                     self.listFrame:Hide()
                     if onChange then onChange(val) end
                 end)
@@ -2366,7 +2387,7 @@ local function CreateDropdown(parent, width, options, defaultVal, onChange, pref
 
     function container:SetValue(displayVal, rawVal)
         self.selectedValue = rawVal or displayVal
-        self.btnText:SetText(DisplayText(displayVal))
+        self:SetLabel(DisplayText(displayVal))
     end
 
     local function PositionList()
@@ -3325,7 +3346,7 @@ function TSF:BuildToolbar(parent)
 
     -- Source dropdown. Anchored to Skill Up even while that one is hidden,
     -- so neither moves when the View changes.
-    -- 130 wide: the View dropdown starts 14 past its right edge.
+    -- 130 wide: the View dropdown starts 25 past its right edge.
     self.sourceDropdown = CreateDropdown(parent, 130,
         SOURCE_OPTIONS, "All",
         function(val)
@@ -3338,7 +3359,9 @@ function TSF:BuildToolbar(parent)
 
     -- Materials dropdown (2.2.9), in Source's spot: Source hides in the
     -- Known and Vendor shuffle views, the only two that show this one.
-    self.materialsDropdown = CreateDropdown(parent, 130,
+    -- 151 wide with shrinkToFit: "Bags + bank + alts" fits on one line one
+    -- font size down (m4ru 2026-12-20). The 21 px came from View.
+    self.materialsDropdown = CreateDropdown(parent, 151,
         MATERIALS_OPTIONS, "All",
         function(val)
             state.filterMaterials = val
@@ -3347,9 +3370,12 @@ function TSF:BuildToolbar(parent)
         "Materials: ", MATERIALS_TIP
     )
     self.materialsDropdown:SetPoint("LEFT", self.diffDropdown, "RIGHT", 4, 0)
+    self.materialsDropdown.shrinkToFit = true
 
     -- View dropdown (right-aligned)
-    self.viewDropdown = CreateDropdown(parent, 160,
+    -- 139 wide, 4 past Materials; a three-digit "Learnable now" count
+    -- shrinks one font size to stay on one line.
+    self.viewDropdown = CreateDropdown(parent, 139,
         {"Known", "Missing", "Learnable now", "All"}, "Known",
         function(val)
             local base = val:match("^(%a+)") or val
@@ -3368,6 +3394,7 @@ function TSF:BuildToolbar(parent)
         "View: "
     )
     self.viewDropdown:SetPoint("TOPRIGHT", -12, toolbarY)
+    self.viewDropdown.shrinkToFit = true
 end
 
 -- The unknown-recipe table for whoever is being viewed, or nil when the
@@ -4096,6 +4123,8 @@ function TSF:BuildDetailPanel(parent)
 
     local detDiff = sc:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
     detDiff:SetPoint("TOPLEFT", nameDivider, "BOTTOMLEFT", 0, -6)
+    detDiff:SetWidth(DETAIL_W - 40)
+    detDiff:SetJustifyH("LEFT")
     self.detDiff = detDiff
 
     local detRange = sc:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
@@ -4511,7 +4540,8 @@ function TSF:RefreshDetailPanel(preserveScroll)
     local dc
     if recipe.isKnown then
         dc = DiffColor(recipe.difficulty)
-        self.detDiff:SetText("Difficulty: " .. (diffLabels[recipe.difficulty] or recipe.difficulty or "unknown"))
+        self.detDiff:SetText("Difficulty: " .. (diffLabels[recipe.difficulty] or recipe.difficulty or "unknown")
+            .. (self:CapRankHint(recipe) and CAP_RANK_HINT or ""))
     else
         local ld = LearnedDiff(recipe, state.skillLevel)
         dc = ld and DiffColor(ld) or NO_DIFF_COLOR
@@ -6619,6 +6649,15 @@ function TSF:VendorSkipCount(reagents, have)
     end
     if skipped and minMake then return minMake end
     return nil
+end
+
+-- True when a known recipe that is not grey sits at a skill cap below the
+-- client's highest (Forever 300, TBCCA 375): it gives no point until the
+-- next rank is trained. A window with no cap read (0) never shows it.
+function TSF:CapRankHint(recipe)
+    if not (recipe and recipe.isKnown) or recipe.difficulty == "trivial" then return false end
+    local skill, maxSkill = state.skillLevel or 0, state.maxSkill or 0
+    return maxSkill > 0 and skill >= maxSkill and maxSkill < addon:SkillCap()
 end
 
 -- How many of a recipe `have(itemID)` makes: the fewest of have / needed

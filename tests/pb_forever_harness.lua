@@ -12234,4 +12234,134 @@ print("  PASS F140 2.2.8 TEST-B: the Guild Board filter text kept per character 
 end)()
 print("  PASS F141 2.2.9 TEST-B: the Materials filter: All / Bags / Bags + bank / Bags + bank + alts in Source's spot on Known and Vendor shuffle only; its tooltip; counts from saved bags, bank and same-faction alts, never friends or the Alliance alt, whatever the calculator setting; 3 needed with 1 on hand fails; an unreadable or missing reagent fails; a bag or bank scan recounts once, not with All or in Missing; another character's window counts yours; kept with the window state, a bad value and Reset window layout back to All")
 
-print("ALL FOREVER TESTS PASS (142)")
+-- F142 2.2.9 TEST-C: at a skill cap Forever says no recipe can skill up,
+-- so a known recipe takes its color from its skill range (Hircus); one
+-- with no range, or below the cap, stays grey. The top cap (300) is
+-- colored too. The Skill-ups sort then follows color, not A to Z. The
+-- detail panel hints "train the next rank" at a cap below the top one
+-- only. The Materials and View buttons drop one font size only when
+-- their label does not fit.
+;(function()
+    local PB = ProfBuddy
+    local TSF, SR, S = PB.TradeSkillFrame, PB.SkillRange, PB.Source
+    local st = TSF.state
+    local T, FX = C_TradeSkillUI, FOREVER_FIXTURE
+    local lw = FX.professions["Leatherworking"]
+    local keepRank, keepMax = lw.rank, lw.maxRank
+    local realInfo = T.GetRecipeInfo
+    T.GetRecipeInfo = function(id)
+        local info = realInfo(id)
+        if info then info.canSkillUp = false end
+        if id == 999002 then
+            info = { recipeID = 999002, name = "PB No Range Test", learned = true,
+                     canSkillUp = false, relativeDifficulty = 0 }
+        end
+        return info
+    end
+    -- a cap of 45: Light Leather (grey at 40) is grey, the Handstitched
+    -- gear (yellow from 40) yellow and Light Armor Kit (green from 45) green
+    local cap = 45
+    if TSF.frame:IsShown() then TSF.frame:Hide(); FLUSH() end
+    T.CloseTradeSkill(); FLUSH()
+    T.OpenTradeSkill(165); TS_LIST_READY(); FLUSH()
+
+    local function check(rank, maxRank, label)
+        lw.rank, lw.maxRank = rank, maxRank
+        local tiers, n = {}, 0
+        for _, row in ipairs(S:ReadOpenWindow(false).rows) do
+            local sr = SR.Get({ name = row.name, spellID = row.recipeID })
+            local want = (rank >= maxRank and sr) and SR.Diff(sr, rank) or "trivial"
+            EXPECT(row.difficulty == want, label .. ": " .. row.name .. " " .. tostring(row.difficulty) .. ", wanted " .. want)
+            EXPECT(S:GetRowState(row.recipeID) == want, label .. ": row state " .. row.name)
+            if not tiers[want] then tiers[want] = true; n = n + 1 end
+        end
+        return n
+    end
+    EXPECT(check(cap, cap, "at cap") >= 2, "at cap: every recipe one color")
+    EXPECT(check(cap - 1, cap, "below cap") == 1, "below cap: not all grey")
+    EXPECT(check(300, 300, "top cap") >= 1, "top cap")
+    EXPECT(S:GetRowState(999002) == "trivial", "no range at cap not grey")
+    lw.rank, lw.maxRank = cap, 0
+    EXPECT(S:GetRowState(2881) == "trivial", "no cap read, not grey")
+
+    -- the Skill-ups sort at cap puts the best color first, not A to Z
+    lw.rank, lw.maxRank = cap, cap
+    T.CloseTradeSkill(); FLUSH()
+    T.OpenTradeSkill(165); TS_LIST_READY(); FLUSH()
+    local keepSort, keepAsc, keepTab, keepSearch = st.sortBy, st.sortAsc, st.showTab, st.searchText
+    st.sortBy, st.sortAsc, st.showTab, st.searchText = "Skill-ups", true, "known", ""
+    TSF:RefreshRecipeList()
+    local rank = { optimal = 1, medium = 2, easy = 3, trivial = 4 }
+    local last, first = 0, nil
+    for _, r in ipairs(st.recipes) do
+        if not r.isHeader then
+            first = first or r
+            EXPECT(rank[r.difficulty] >= last, "Skill-ups sort at cap out of color order at " .. r.name)
+            last = rank[r.difficulty]
+        end
+    end
+    EXPECT(first and first.difficulty ~= "trivial", "Skill-ups sort at cap starts grey")
+
+    -- the hint: a known, colored recipe at a cap below 300 only
+    local said
+    rawset(TSF.detDiff, "SetText", function(_, t) said = t end)
+    local hint = "(train the next rank to gain skill)"
+    st.selected = first.name
+    st.skillLevel, st.maxSkill = cap, cap
+    TSF:RefreshDetailPanel()
+    EXPECT(said and said:find(hint, 1, true), "no hint at cap: " .. tostring(said))
+    local function hintAt(skill, maxSkill, recipe)
+        st.skillLevel, st.maxSkill = skill, maxSkill
+        return TSF:CapRankHint(recipe)
+    end
+    EXPECT(hintAt(300, 300, first) == false, "hint at the top cap")
+    EXPECT(hintAt(cap - 1, cap, first) == false, "hint below the cap")
+    EXPECT(hintAt(cap, 0, first) == false, "hint with no cap read")
+    EXPECT(hintAt(cap, cap, { isKnown = true, difficulty = "trivial" }) == false, "hint on a grey recipe")
+    EXPECT(hintAt(cap, cap, { isKnown = false, difficulty = "optimal" }) == false, "hint on an unknown recipe")
+    EXPECT(hintAt(cap, cap, { isKnown = true, difficulty = "easy" }) == true, "no hint on a green recipe")
+    st.skillLevel, st.maxSkill = 300, 300
+    TSF:RefreshDetailPanel()
+    EXPECT(said and not said:find(hint, 1, true), "hint at the top cap: " .. tostring(said))
+    rawset(TSF.detDiff, "SetText", nil)
+
+    -- the label fit: one font size down only when it does not fit
+    local MD, VD = TSF.materialsDropdown, TSF.viewDropdown
+    local mw, vw = rawget(MD, "_size")[1], rawget(VD, "_size")[1]
+    EXPECT(mw == 151 and vw == 139, "widths " .. mw .. " " .. vw)
+    -- rawget: these stub frames make up a table for any missing field
+    EXPECT(rawget(MD, "shrinkToFit") == true and rawget(VD, "shrinkToFit") == true
+           and rawget(TSF.sortDropdown, "shrinkToFit") ~= true and rawget(TSF.catDropdown, "shrinkToFit") ~= true
+           and rawget(TSF.diffDropdown, "shrinkToFit") ~= true, "shrinkToFit set on the wrong buttons")
+    rawset(GameFontNormalSmall, "GetFont", function() return "Fonts\\ARIALN.TTF", 10, "" end)
+    local function fit(dd, label, w)
+        local size
+        rawset(dd.btnText, "SetFont", function(_, _, s) size = s end)
+        rawset(dd.btnText, "GetUnboundedStringWidth", function() return w end)
+        dd:SetValue(label)
+        rawset(dd.btnText, "SetFont", nil); rawset(dd.btnText, "GetUnboundedStringWidth", nil)
+        return size
+    end
+    EXPECT(fit(MD, "Bags + bank + alts", 140) == 9, "Materials did not shrink")
+    EXPECT(fit(MD, "Bags", 75) == 10, "Materials shrank when it fit")
+    EXPECT(fit(MD, "Bags + bank + alts", 131) == 10, "Materials shrank at exactly its width")
+    EXPECT(fit(VD, "Learnable now (888)", 125) == 9, "View did not shrink")
+    EXPECT(fit(VD, "Known (51)", 85) == 10, "View shrank when it fit")
+    local sortSize
+    rawset(TSF.sortDropdown.btnText, "SetFont", function(_, _, s) sortSize = s end)
+    TSF.sortDropdown:SetValue("Sort: Category ^", "Category")
+    rawset(TSF.sortDropdown.btnText, "SetFont", nil)
+    EXPECT(sortSize == nil, "Sort changed its font")
+    rawset(GameFontNormalSmall, "GetFont", nil)
+    MD:SetValue("All"); VD:SetValue("Known")
+
+    T.GetRecipeInfo = realInfo
+    lw.rank, lw.maxRank = keepRank, keepMax
+    st.sortBy, st.sortAsc, st.showTab, st.searchText = keepSort, keepAsc, keepTab, keepSearch
+    st.selected = nil
+    T.CloseTradeSkill(); FLUSH()
+    if TSF.frame:IsShown() then TSF.frame:Hide(); FLUSH() end
+end)()
+print("  PASS F142 2.2.9 TEST-C: at a cap a known recipe takes its range's color, top cap too; no range, no cap read or below the cap stays grey; the Skill-ups sort follows color at cap; the train-the-next-rank hint shows at a cap below 300 on known colored recipes only; Materials and View drop one font size only when the label does not fit, the other buttons never")
+
+print("ALL FOREVER TESTS PASS (143)")

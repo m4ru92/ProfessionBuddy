@@ -2697,4 +2697,63 @@ print("  PASS " .. TAG .. "50 2.2.8 TEST-B on TBC Anniversary: the Guild Board f
 end)()
 print("  PASS " .. TAG .. "51 2.2.9 TEST-B on TBC Anniversary: the Materials filter in Source's spot on Known only; Leatherworking from bags, then bags and bank, a row with no materials left out; Enchanting (the Craft API) from a same-realm alt's bank, never another realm's alt, a Horde alt or a friend")
 
-print("ALL TBC WINDOW TESTS PASS (" .. LOOK .. ", 51)")
+-- 52 (2.2.9 TEST-C): on TBC Anniversary the game keeps real colors at a
+-- cap, so only the hint is new: "train the next rank" after a known,
+-- colored recipe's Difficulty at a cap below 375, never at 375. Materials
+-- and View drop one font size only when the label does not fit.
+;(function()
+    local st = TSF.state
+    if TSF.frame and TSF.frame:IsShown() then TSF.frame:Hide() end
+    FLUSH()
+    if TBC.open == "trade" then CLOSE_TRADE() elseif TBC.open == "craft" then CLOSE_CRAFT() end
+    OPEN_TRADE()
+    st.searchText, st.showTab = "", "known"
+    TSF:RefreshRecipeList()
+    local rec
+    for _, r in ipairs(st.recipes) do if not rec and not r.isHeader and r.isKnown then rec = r end end
+    EXPECT(rec, "no known recipe")
+    local keepDiff, keepSkill, keepMax = rec.difficulty, st.skillLevel, st.maxSkill
+    rec.difficulty = "optimal"
+    local said
+    rawset(TSF.detDiff, "SetText", function(_, t) said = t end)
+    local hint = "(train the next rank to gain skill)"
+    st.selected = rec.name
+    st.skillLevel, st.maxSkill = 150, 150
+    TSF:RefreshDetailPanel()
+    EXPECT(said and said:find("Difficulty: Orange", 1, true) and said:find(hint, 1, true), "no hint at 150/150: " .. tostring(said))
+    st.skillLevel, st.maxSkill = 375, 375
+    TSF:RefreshDetailPanel()
+    EXPECT(said and not said:find(hint, 1, true), "hint at 375/375: " .. tostring(said))
+    st.skillLevel, st.maxSkill = 149, 150
+    TSF:RefreshDetailPanel()
+    EXPECT(said and not said:find(hint, 1, true), "hint below the cap: " .. tostring(said))
+    rec.difficulty = "trivial"
+    st.skillLevel, st.maxSkill = 150, 150
+    TSF:RefreshDetailPanel()
+    EXPECT(said and not said:find(hint, 1, true), "hint on a grey recipe: " .. tostring(said))
+    rawset(TSF.detDiff, "SetText", nil)
+    rec.difficulty, st.skillLevel, st.maxSkill = keepDiff, keepSkill, keepMax
+
+    local MD, VD = TSF.materialsDropdown, TSF.viewDropdown
+    local mw, vw = rawget(MD, "_size")[1], rawget(VD, "_size")[1]
+    EXPECT(mw == 151 and vw == 139, "widths " .. mw .. " " .. vw)
+    rawset(GameFontNormalSmall, "GetFont", function() return "Fonts\\FRIZQT__.TTF", 10, "" end)
+    local function fit(dd, label, w)
+        local size
+        rawset(dd.btnText, "SetFont", function(_, _, s) size = s end)
+        rawset(dd.btnText, "GetUnboundedStringWidth", function() return w end)
+        dd:SetValue(label)
+        rawset(dd.btnText, "SetFont", nil); rawset(dd.btnText, "GetUnboundedStringWidth", nil)
+        return size
+    end
+    EXPECT(fit(MD, "Bags + bank + alts", 140) == 9, "Materials did not shrink")
+    EXPECT(fit(MD, "Bags", 75) == 10, "Materials shrank when it fit")
+    EXPECT(fit(VD, "Learnable now (888)", 125) == 9, "View did not shrink")
+    rawset(GameFontNormalSmall, "GetFont", nil)
+    MD:SetValue("All"); VD:SetValue("Known")
+    st.selected = nil
+    TSF.frame:Hide(); FLUSH(); CLOSE_TRADE()
+end)()
+print("  PASS " .. TAG .. "52 2.2.9 TEST-C on TBC Anniversary: the train-the-next-rank hint on a known colored recipe at 150/150, never at 375/375, below the cap or on a grey recipe; Materials and View drop one font size only when the label does not fit")
+
+print("ALL TBC WINDOW TESTS PASS (" .. LOOK .. ", 52)")
