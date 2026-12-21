@@ -3354,8 +3354,9 @@ function TSF:BuildToolbar(parent)
 
     -- Source dropdown. Anchored to Skill Up even while that one is hidden,
     -- so neither moves when the View changes.
-    -- 130 wide: the View dropdown starts 25 past its right edge.
-    self.sourceDropdown = CreateDropdown(parent, 130,
+    -- 151 wide like Materials, which shares its spot: both end 4 short of
+    -- View, as Source did in 2.2.8 before Sort gave up 21 (m4ru 2026-12-20).
+    self.sourceDropdown = CreateDropdown(parent, 151,
         SOURCE_OPTIONS, "All",
         function(val)
             state.filterSource = val
@@ -3815,7 +3816,6 @@ function TSF:UpdateListRows()
                 row.nameText:SetText(favMark .. addon:DiffMarker(rowDiff) .. entry.name)
                 row.nameText:SetTextColor(dc.r, dc.g, dc.b)
 
-                local longRight = false   -- a bank count after the count
                 if entry.isKnown then
                     local avail = entry.numAvail or 0
                     -- Enchants (itemID 0) report no numAvail, so the list
@@ -3867,11 +3867,10 @@ function TSF:UpdateListRows()
                     local bankAvail = self:BankCraftCount(entry, avail, skipped)
                     local bankStr = bankAvail and ("|cff3fc7ff[" .. bankAvail
                         .. (addon:ColorblindMarkers() and " bank" or "") .. "]|r") or ""
-                    longRight = bankAvail ~= nil
                     -- on cooldown: the pocket watch after the counts
                     local cdMark = ""
                     if self:CooldownSuffix(entry) ~= "" then
-                        cdMark, longRight = COOLDOWN_MARK, true
+                        cdMark = COOLDOWN_MARK
                     end
                     if avail > 0 then
                         row.rightText:SetText(ProfitPrefix(entry) .. rangeStr .. "|cff00ff00[" .. avail .. "]|r"
@@ -3901,9 +3900,12 @@ function TSF:UpdateListRows()
                     end
                     row.rightText:SetText(ProfitPrefix(entry) .. c .. displaySrc .. "|r" .. skillText)
                 end
-                -- the name stops short of the right-hand text when the
-                -- Profit or Cost column or a bank count makes it longer
-                if longRight or addon.Prices and (addon.Prices:ListShows() ~= "none" or state.showTab == "vendor") then
+                -- the name stops short of the right-hand text whenever there
+                -- is any: "320 to yellow" or "Vendor+ [70]" is wider than the
+                -- old 40 inset, and long enchant names ran under it (Sushi
+                -- 2026-12-20)
+                local rt = row.rightText:GetText()
+                if rt and rt ~= "" then
                     row.nameText:SetPoint("RIGHT", row.rightText, "LEFT", -4, 0)
                 else
                     row.nameText:SetPoint("RIGHT", -40, 0)
@@ -9287,6 +9289,11 @@ function TSF:LoadRecipes(unknown)
             local durA = getSkillUpDuration(a)
             local durB = getSkillUpDuration(b)
             if durA ~= durB then return durA > durB end
+            -- Grey recipes all tie above: highest learn level first, so a
+            -- stronger enchant sits above a weaker one (Hircus 2026-12-20)
+            if da == 4 and (a.skillReq or 0) ~= (b.skillReq or 0) then
+                return (a.skillReq or 0) > (b.skillReq or 0)
+            end
             return a.name < b.name
         end)
     else
@@ -9321,10 +9328,15 @@ function TSF:LoadRecipes(unknown)
                 if durA ~= durB then
                     if asc then return durA > durB else return durA < durB end
                 end
-                -- Tertiary for grey: category sort
+                -- Tertiary for grey: category sort, then highest learn
+                -- level first (lowest first for v) (Hircus 2026-12-20)
                 if (DIFF_ORDER[a.difficulty] or 5) == 4 then
                     if (a.category or "") ~= (b.category or "") then
                         return (a.category or "") < (b.category or "")
+                    end
+                    local reqA, reqB = a.skillReq or 0, b.skillReq or 0
+                    if reqA ~= reqB then
+                        if asc then return reqA > reqB else return reqA < reqB end
                     end
                 end
                 return a.name < b.name

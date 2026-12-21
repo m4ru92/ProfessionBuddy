@@ -8094,11 +8094,12 @@ local function F110()
     EXPECT(list():find("|cff3fc7ff[6]|r", 1, true) and not list():find("cff00ff00[", 1, true), "bank only list: " .. list())
     EXPECT(can():find("|cffff4444Can make: 0|r|cff3fc7ff, 6 with bank|r", 1, true) and not can():find("missing", 1, true),
            "bank only Can make: " .. can())
-    -- the bank adds nothing: no azure, the name back at its own edge
+    -- the bank adds nothing: no azure; the name still stops at the
+    -- count (2.2.9 TEST-E: at any right-hand text, Sushi)
     ITEM_COUNT[2318], kit.numAvail, inv.bank[2318] = 4, 4, nil
     draw()
     EXPECT(not list():find("3fc7ff", 1, true) and not can():find("with bank", 1, true), "no bank part: " .. list() .. " / " .. can())
-    EXPECT(not nameAtCounts() or PB.Prices:ListProfitOn(), "the name stops at the counts with no bank count")
+    EXPECT(nameAtCounts(), "the name does not stop at the count with no bank count")
     -- two of a material: the bank's 3 make 1 more, a leftover 1 makes none
     kit.reagents = { { itemID = 2318, count = 2, name = "Light Leather" } }
     ITEM_COUNT[2318], kit.numAvail, inv.bank[2318] = 4, 2, 3
@@ -12577,4 +12578,116 @@ print("  PASS F143 2.2.9 TEST-D: recipe favorites: the star left of Share saves 
 end)()
 print("  PASS F144 2.2.9 TEST-D: Show totals: off by default and saved; the checkbox under the price line with Show prices on; Kluga's x 41 from Can make; the Craft box above 1 and below Can make counts, 1 or above Can make does not; an enchant uses Can make; one craft; no line at Can make 0 or on an unknown recipe; follows the better sale price; items for a yield or a range; a missing price keeps its + and drops the note; whole pieces wrap")
 
-print("ALL FOREVER TESTS PASS (145)")
+-- F145 2.2.9 TEST-E: grey recipes sort by learn level, highest first
+-- (Hircus: a weaker enchant sat above a stronger one); a row name stops at
+-- the right-hand text whenever there is any (Sushi: long enchant names ran
+-- under "320 to yellow"); Source is 151 wide like Materials, so both end
+-- 4 short of View as Source did in 2.2.8.
+;(function()
+    local PB = ProfBuddy
+    local TSF = PB.TradeSkillFrame
+    local st = TSF.state
+    local T, FX = C_TradeSkillUI, FOREVER_FIXTURE
+    local lw = FX.professions["Leatherworking"]
+    local keepRank, keepMax = lw.rank, lw.maxRank
+    local realInfo = T.GetRecipeInfo
+    -- at the top cap every fixture recipe is grey
+    T.GetRecipeInfo = function(id)
+        local info = realInfo(id)
+        if info then info.canSkillUp = false end
+        return info
+    end
+    lw.rank, lw.maxRank = 300, 300
+    if TSF.frame:IsShown() then TSF.frame:Hide(); FLUSH() end
+    T.CloseTradeSkill(); FLUSH()
+    T.OpenTradeSkill(165); TS_LIST_READY(); FLUSH()
+    local keepSort, keepAsc, keepTab, keepSearch = st.sortBy, st.sortAsc, st.showTab, st.searchText
+    -- the fixture has one recipe per category: four more greys in one
+    -- category, two at the same level
+    local fakes = { { "PB Grey Low", 50 }, { "PB Grey Top B", 200 }, { "PB Grey Mid", 120 }, { "PB Grey Top A", 200 } }
+    for i, f in ipairs(fakes) do
+        st.allRecipes[f[1]] = { name = f[1], difficulty = "trivial", skillReq = f[2], category = "PB Test Greys",
+                                spellID = 999100 + i, numAvail = 0 }
+        table.insert(st.recipeOrder, f[1])
+    end
+
+    -- consecutive known grey recipes in one category: level down (up for
+    -- Skill-ups v), then name; returns how many pairs differed in level
+    local function greys(sortBy, asc, label, highFirst)
+        st.sortBy, st.sortAsc, st.showTab, st.searchText = sortBy, asc, "known", ""
+        TSF:RefreshRecipeList()
+        local prev, n, greysSeen = nil, 0, 0
+        for _, r in ipairs(st.recipes) do
+            if r.isHeader then prev = nil
+            elseif r.isKnown and r.difficulty == "trivial" then
+                greysSeen = greysSeen + 1
+                if prev and prev.category == r.category then
+                    local a, b = prev.skillReq or 0, r.skillReq or 0
+                    if a ~= b then
+                        n = n + 1
+                        EXPECT((a > b) == highFirst, label .. ": " .. prev.name .. " (" .. a .. ") before "
+                               .. r.name .. " (" .. b .. ")")
+                    else
+                        EXPECT(prev.name < r.name, label .. ": same level not A to Z at " .. r.name)
+                    end
+                end
+                prev = r
+            else prev = nil end
+        end
+        EXPECT(greysSeen >= 3, label .. ": fixture not grey")
+        return n
+    end
+    EXPECT(greys("Category", true, "Category ^", true) > 0, "Category: no two greys with different levels")
+    EXPECT(greys("Category", false, "Category v", true) >= 0, "Category v")
+    EXPECT(greys("Skill-ups", true, "Skill-ups ^", true) > 0, "Skill-ups: no two greys with different levels")
+    EXPECT(greys("Skill-ups", false, "Skill-ups v", false) > 0, "Skill-ups v")
+
+    for _, f in ipairs(fakes) do
+        st.allRecipes[f[1]] = nil
+        for i = #st.recipeOrder, 1, -1 do
+            if st.recipeOrder[i] == f[1] then table.remove(st.recipeOrder, i) end
+        end
+    end
+
+    -- the row name stops at the right-hand text, list prices off too
+    local P = PB.Prices
+    local keepShows = rawget(P, "ListShows")
+    P.ListShows = function() return "none" end
+    lw.rank, lw.maxRank = keepRank, keepMax
+    T.GetRecipeInfo = realInfo
+    T.CloseTradeSkill(); FLUSH()
+    T.OpenTradeSkill(165); TS_LIST_READY(); FLUSH()
+    local checked = 0
+    for _, tab in ipairs({ "known", "missing" }) do
+        for _, sortBy in ipairs({ "Skill-ups", "Category" }) do
+            st.sortBy, st.sortAsc, st.showTab = sortBy, true, tab
+            TSF:RefreshRecipeList()
+            for _, row in ipairs(TSF.listRows) do
+                local rt = row:IsShown() and row.rightText:GetText()
+                if rt and rt ~= "" and not rawget(row, "isHeaderRow") then
+                    local lp = rawget(row.nameText, "_lastPoint")
+                    if lp and lp[1] == "RIGHT" then
+                        checked = checked + 1
+                        EXPECT(lp[2] == row.rightText and lp[3] == "LEFT",
+                               tab .. " " .. sortBy .. ": name runs under \"" .. rt .. "\"")
+                    end
+                end
+            end
+        end
+    end
+    EXPECT(checked >= 4, "no rows with right-hand text checked: " .. checked)
+    P.ListShows = keepShows
+
+    -- Source in Materials' spot and width, 4 short of View
+    local src, MD = TSF.sourceDropdown, TSF.materialsDropdown
+    EXPECT(rawget(src, "_size")[1] == 151 and rawget(MD, "_size")[1] == 151, "Source " .. rawget(src, "_size")[1])
+    local used = 12 + rawget(TSF.sortDropdown, "_size")[1] + 4 + rawget(TSF.catDropdown, "_size")[1] + 4
+        + rawget(TSF.diffDropdown, "_size")[1] + 4 + 151 + 4 + rawget(TSF.viewDropdown, "_size")[1] + 12
+    EXPECT(used == rawget(TSF.frame, "_size")[1], "toolbar adds up to " .. used)
+
+    st.sortBy, st.sortAsc, st.showTab, st.searchText = keepSort, keepAsc, keepTab, keepSearch
+    TSF:RefreshRecipeList()
+end)()
+print("  PASS F145 2.2.9 TEST-E: grey recipes by learn level, highest first (lowest for v), in the Category and Skill-ups sorts, same level A to Z; a row name stops at any right-hand text with list prices off; Source 151 wide like Materials, ending 4 short of View")
+
+print("ALL FOREVER TESTS PASS (146)")

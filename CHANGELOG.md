@@ -17,6 +17,8 @@ The recipe list has favorites and a Materials filter and keeps its colors at a s
 **Fixes**
 
 - Recipe list (WoW: Forever): at a skill cap, such as 150/150 or 300/300, your known recipes keep their orange, yellow, and green colors instead of all turning gray, so the Skill-ups sort and the Skill-up filter work at a cap again. Reported by Hircus. On both games, the detail panel adds "(train the next rank to gain skill)" to a colored recipe's difficulty when you are at a cap below the highest one.
+- Recipe list: gray recipes now sort by recipe level, highest first, so a stronger enchant sits above a weaker one in the Category and Skill-ups sorts. Reported by Hircus.
+- Recipe list: a long recipe name stops before the text on the right, such as "320 to yellow", instead of running under it. Reported by Sushicats.
 - Shuffle tab: per hour now counts the casts for materials PB prices as crafted, such as the Heavy Blasting Powder in Heavy Dynamite, asked for by Kluga. It counted only the last craft's cast.
 
 ## 2.2.8 - 2026-12-13

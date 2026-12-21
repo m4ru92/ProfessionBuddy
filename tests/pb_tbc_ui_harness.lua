@@ -1318,11 +1318,12 @@ local function U27()
     EXPECT(list():find("|cff3fc7ff[6]|r", 1, true) and not list():find("cff00ff00[", 1, true), "bank only list: " .. list())
     EXPECT(can():find("|cffff4444Can make: 0|r|cff3fc7ff, 6 with bank|r", 1, true) and not can():find("missing", 1, true),
            "bank only Can make: " .. can())
-    -- the bank adds nothing: no azure, the name back at its own edge
+    -- the bank adds nothing: no azure; the name still stops at the
+    -- count (2.2.9 TEST-E: at any right-hand text, Sushi)
     ITEM_COUNT[2318], kit.numAvail, inv.bank[2318] = 4, 4, nil
     draw()
     EXPECT(not list():find("3fc7ff", 1, true) and not can():find("with bank", 1, true), "no bank part: " .. list() .. " / " .. can())
-    EXPECT(not nameAtCounts() or PB.Prices:ListProfitOn(), "the name stops at the counts with no bank count")
+    EXPECT(nameAtCounts(), "the name does not stop at the count with no bank count")
     -- two of a material: the bank's 3 make 1 more, a leftover 1 makes none
     kit.reagents = { { itemID = 2318, count = 2, name = "Light Leather" } }
     ITEM_COUNT[2318], kit.numAvail, inv.bank[2318] = 4, 2, 3
@@ -2832,4 +2833,70 @@ print("  PASS " .. TAG .. "52 2.2.9 TEST-C on TBC Anniversary: the train-the-nex
 end)()
 print("  PASS " .. TAG .. "53 2.2.9 TEST-D on TBC Anniversary: the favorite star puts a recipe in a Favorites group on top, once, and unstar takes it out; Show totals under the price line for Can make, the Craft box above 1 counts, 1 does not, saved")
 
-print("ALL TBC WINDOW TESTS PASS (" .. LOOK .. ", 53)")
+-- 54 (2.2.9 TEST-E): grey recipes by learn level, highest first, a row
+-- name stopping at any right-hand text, and Source 151 wide like
+-- Materials, on TBC Anniversary.
+;(function()
+    local st = TSF.state
+    local P = PB.Prices
+    if TSF.frame and TSF.frame:IsShown() then TSF.frame:Hide() end
+    FLUSH()
+    if TBC.open == "trade" then CLOSE_TRADE() elseif TBC.open == "craft" then CLOSE_CRAFT() end
+    OPEN_TRADE()
+    local fakes = { { "PB Grey Low", 50 }, { "PB Grey Top B", 200 }, { "PB Grey Mid", 120 }, { "PB Grey Top A", 200 } }
+    for i, f in ipairs(fakes) do
+        st.allRecipes[f[1]] = { name = f[1], difficulty = "trivial", skillReq = f[2], category = "PB Test Greys",
+                                spellID = 999100 + i, numAvail = 0 }
+        table.insert(st.recipeOrder, f[1])
+    end
+    local function order(sortBy, asc)
+        st.searchText, st.showTab, st.sortBy, st.sortAsc, st.collapsed = "", "known", sortBy, asc, {}
+        TSF:RefreshRecipeList()
+        local got = {}
+        for _, e in ipairs(st.recipes) do
+            if not e.isHeader and e.category == "PB Test Greys" then got[#got + 1] = e.name end
+        end
+        return table.concat(got, ", ")
+    end
+    local high = "PB Grey Top A, PB Grey Top B, PB Grey Mid, PB Grey Low"
+    EXPECT(order("Category", true) == high, "TBC Category ^: " .. order("Category", true))
+    EXPECT(order("Category", false) == high, "TBC Category v: " .. order("Category", false))
+    EXPECT(order("Skill-ups", true) == high, "TBC Skill-ups ^: " .. order("Skill-ups", true))
+    EXPECT(order("Skill-ups", false) == "PB Grey Low, PB Grey Mid, PB Grey Top A, PB Grey Top B",
+           "TBC Skill-ups v: " .. order("Skill-ups", false))
+    for _, f in ipairs(fakes) do
+        st.allRecipes[f[1]] = nil
+        for i = #st.recipeOrder, 1, -1 do
+            if st.recipeOrder[i] == f[1] then table.remove(st.recipeOrder, i) end
+        end
+    end
+
+    local keepShows = rawget(P, "ListShows")
+    P.ListShows = function() return "none" end
+    local checked = 0
+    for _, tab in ipairs({ "known", "missing" }) do
+        st.showTab, st.sortBy, st.sortAsc = tab, "Skill-ups", true
+        TSF:RefreshRecipeList()
+        for _, row in ipairs(TSF.listRows) do
+            local rt = row:IsShown() and row.rightText:GetText()
+            local lp = rawget(row.nameText, "_lastPoint")
+            if rt and rt ~= "" and lp and lp[1] == "RIGHT" then
+                checked = checked + 1
+                EXPECT(lp[2] == row.rightText and lp[3] == "LEFT", "TBC " .. tab .. ": name runs under \"" .. rt .. "\"")
+            end
+        end
+    end
+    EXPECT(checked >= 2, "TBC: no rows with right-hand text checked: " .. checked)
+    P.ListShows = keepShows
+
+    EXPECT(rawget(TSF.sourceDropdown, "_size")[1] == 151, "TBC Source " .. rawget(TSF.sourceDropdown, "_size")[1])
+    local used = 12 + rawget(TSF.sortDropdown, "_size")[1] + 4 + rawget(TSF.catDropdown, "_size")[1] + 4
+        + rawget(TSF.diffDropdown, "_size")[1] + 4 + rawget(TSF.sourceDropdown, "_size")[1] + 4
+        + rawget(TSF.viewDropdown, "_size")[1] + 12
+    EXPECT(used == rawget(TSF.frame, "_size")[1], "TBC toolbar adds up to " .. used)
+    st.showTab, st.sortBy, st.sortAsc = "all", "Category", true
+    TSF.frame:Hide(); FLUSH(); CLOSE_TRADE()
+end)()
+print("  PASS " .. TAG .. "54 2.2.9 TEST-E on TBC Anniversary: grey recipes by learn level, highest first (lowest for Skill-ups v), same level A to Z; a row name stops at any right-hand text; Source 151 wide, ending 4 short of View")
+
+print("ALL TBC WINDOW TESTS PASS (" .. LOOK .. ", 54)")
