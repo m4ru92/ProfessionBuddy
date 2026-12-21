@@ -12327,10 +12327,12 @@ print("  PASS F141 2.2.9 TEST-B: the Materials filter: All / Bags / Bags + bank 
 
     -- the label fit: one font size down only when it does not fit
     local MD, VD = TSF.materialsDropdown, TSF.viewDropdown
+    -- TEST-D: Sort gave Materials its 21 px; View is back to 2.2.8's 160
     local mw, vw = rawget(MD, "_size")[1], rawget(VD, "_size")[1]
-    EXPECT(mw == 151 and vw == 139, "widths " .. mw .. " " .. vw)
+    local sw = rawget(TSF.sortDropdown, "_size")[1]
+    EXPECT(mw == 151 and vw == 160 and sw == 119, "widths " .. mw .. " " .. vw .. " " .. sw)
     -- rawget: these stub frames make up a table for any missing field
-    EXPECT(rawget(MD, "shrinkToFit") == true and rawget(VD, "shrinkToFit") == true
+    EXPECT(rawget(MD, "shrinkToFit") == true and rawget(VD, "shrinkToFit") ~= true
            and rawget(TSF.sortDropdown, "shrinkToFit") ~= true and rawget(TSF.catDropdown, "shrinkToFit") ~= true
            and rawget(TSF.diffDropdown, "shrinkToFit") ~= true, "shrinkToFit set on the wrong buttons")
     rawset(GameFontNormalSmall, "GetFont", function() return "Fonts\\ARIALN.TTF", 10, "" end)
@@ -12345,8 +12347,7 @@ print("  PASS F141 2.2.9 TEST-B: the Materials filter: All / Bags / Bags + bank 
     EXPECT(fit(MD, "Bags + bank + alts", 140) == 9, "Materials did not shrink")
     EXPECT(fit(MD, "Bags", 75) == 10, "Materials shrank when it fit")
     EXPECT(fit(MD, "Bags + bank + alts", 131) == 10, "Materials shrank at exactly its width")
-    EXPECT(fit(VD, "Learnable now (888)", 125) == 9, "View did not shrink")
-    EXPECT(fit(VD, "Known (51)", 85) == 10, "View shrank when it fit")
+    EXPECT(fit(VD, "Learnable now (888)", 125) == nil, "View changed its font")
     local sortSize
     rawset(TSF.sortDropdown.btnText, "SetFont", function(_, _, s) sortSize = s end)
     TSF.sortDropdown:SetValue("Sort: Category ^", "Category")
@@ -12362,6 +12363,218 @@ print("  PASS F141 2.2.9 TEST-B: the Materials filter: All / Bags / Bags + bank 
     T.CloseTradeSkill(); FLUSH()
     if TSF.frame:IsShown() then TSF.frame:Hide(); FLUSH() end
 end)()
-print("  PASS F142 2.2.9 TEST-C: at a cap a known recipe takes its range's color, top cap too; no range, no cap read or below the cap stays grey; the Skill-ups sort follows color at cap; the train-the-next-rank hint shows at a cap below 300 on known colored recipes only; Materials and View drop one font size only when the label does not fit, the other buttons never")
+print("  PASS F142 2.2.9 TEST-C: at a cap a known recipe takes its range's color, top cap too; no range, no cap read or below the cap stays grey; the Skill-ups sort follows color at cap; the train-the-next-rank hint shows at a cap below 300 on known colored recipes only; Materials drops one font size only when the label does not fit, the other buttons never; Sort 119, Materials 151, View 160 wide")
 
-print("ALL FOREVER TESTS PASS (143)")
+-- F143 2.2.9 TEST-D: recipe favorites (Hircus). The detail panel's star
+-- pins a recipe in a Favorites group at the top of the list in every sort,
+-- moved out of its category, never twice, still under every filter; the
+-- row gets a gold star on its icon. Sorts without categories put the rest
+-- under "Recipes"; the Vendor shuffle view has no group. Saved account
+-- wide by spell ID, or "profession|name" with none.
+;(function()
+    local PB = ProfBuddy
+    local TSF = PB.TradeSkillFrame
+    local st = TSF.state
+    if TSF.frame:IsShown() then TSF.frame:Hide(); FLUSH() end
+    C_TradeSkillUI.CloseTradeSkill(); FLUSH()
+    C_TradeSkillUI.OpenTradeSkill(165); TS_LIST_READY(); FLUSH()
+    local favs = PB:FavoriteRecipes()
+    local keepFavs = {}
+    for k, v in pairs(favs) do keepFavs[k] = v; favs[k] = nil end
+    local keep = { st.showTab, st.sortBy, st.sortAsc, st.searchText, st.selected, st.collapsed, st.scrollOffset }
+    st.showTab, st.searchText, st.sortBy, st.sortAsc, st.collapsed, st.scrollOffset = "known", "", "Category", true, {}, 0
+    TSF:RefreshRecipeList()
+    local function count(name)
+        local n = 0
+        for _, e in ipairs(st.recipes) do if e.name == name then n = n + 1 end end
+        return n
+    end
+    EXPECT(count("Favorites") == 0, "a Favorites group with nothing starred")
+    -- the last recipe in the list, so it visibly moves to the top
+    local target
+    for _, e in ipairs(st.recipes) do if not e.isHeader then target = e end end
+    EXPECT(target and target.spellID, "no recipe with a spell ID to star")
+    st.selected = target.name
+    TSF:RefreshDetailPanel()
+    local p = rawget(TSF.favBtn, "_lastPoint")
+    EXPECT(p and p[1] == "RIGHT" and p[3] == "LEFT", "the star is not left of Share")
+    TSF.favBtn:GetScript("OnClick")(TSF.favBtn)
+    EXPECT(PB:IsFavoriteRecipe(target.spellID, st.profName, target.name) and favs[target.spellID] == true,
+           "the star did not save by spell ID")
+    EXPECT(PB.db.favorites.recipes == favs, "not saved account wide")
+    local r1, r2 = st.recipes[1], st.recipes[2]
+    EXPECT(r1.isHeader and r1.name == "Favorites" and r1.count == 1 and r2.name == target.name,
+           "Category sort: no Favorites group on top: " .. tostring(r1.name) .. " / " .. tostring(r2.name))
+    EXPECT(count(target.name) == 1, "the favorite shows twice")
+    EXPECT(st.recipes[3].isHeader and st.recipes[3].name ~= "Recipes", "Category sort: a Recipes header")
+    -- the row's gold star, on that row only (before the name when the row
+    -- has no icon); the stub textures record Show and Hide here
+    for _, row in ipairs(TSF.listRows) do
+        rawset(row.favStar, "Show", function(t) rawset(t, "_on", true) end)
+        rawset(row.favStar, "Hide", function(t) rawset(t, "_on", false) end)
+    end
+    TSF:UpdateListRows()
+    local function starred(row)
+        return rawget(row.favStar, "_on") == true or (row.nameText:GetText() or ""):find("FavoritesIcon", 1, true) ~= nil
+    end
+    EXPECT(starred(TSF.listRows[2]) and not starred(TSF.listRows[4]), "the row star")
+    -- a sort without categories: the rest under Recipes
+    st.sortBy = "Name"
+    TSF:RefreshRecipeList()
+    EXPECT(st.recipes[1].name == "Favorites" and st.recipes[2].name == target.name
+           and st.recipes[3].isHeader and st.recipes[3].name == "Recipes", "Name sort: " .. tostring(st.recipes[3].name))
+    -- a filter that leaves it out leaves out the group
+    st.searchText = "zzzz no such recipe"
+    TSF:RefreshRecipeList()
+    EXPECT(count("Favorites") == 0, "the Favorites group ignores the search")
+    st.searchText = ""
+    -- the Vendor shuffle view (prices on, every recipe a profitable
+    -- shuffle here): one list, no group
+    local PR = PB.Prices
+    local keepShow, keepShuffle = PB.db.settings.showPrices, rawget(PR, "ShuffleCached")
+    PB.db.settings.showPrices = true
+    PR.ShuffleCached = function() return { profit = 100000 } end
+    st.showTab = "vendor"
+    TSF:RefreshRecipeList()
+    local onVendor
+    for _, e in ipairs(st.recipes) do
+        if not onVendor and not e.isHeader and e.name ~= target.name then onVendor = e end
+    end
+    EXPECT(onVendor, "nothing on the Vendor shuffle view")
+    PB:SetFavoriteRecipe(onVendor.spellID, st.profName, onVendor.name, true)
+    TSF:RefreshRecipeList()
+    EXPECT(count("Favorites") == 0 and count("Recipes") == 0 and count(onVendor.name) == 1,
+           "a group on the Vendor shuffle view")
+    PB:SetFavoriteRecipe(onVendor.spellID, st.profName, onVendor.name, false)
+    PB.db.settings.showPrices, PR.ShuffleCached = keepShow, keepShuffle
+    st.showTab, st.sortBy = "known", "Category"
+    TSF:RefreshRecipeList()
+    -- unstar: back in its category, the flag gone
+    TSF.favBtn:GetScript("OnClick")(TSF.favBtn)
+    EXPECT(not PB:IsFavoriteRecipe(target.spellID, st.profName, target.name) and next(favs) == nil, "unstar")
+    EXPECT(count("Favorites") == 0 and count(target.name) == 1, "unstar: still in a group")
+    for _, e in ipairs(st.recipes) do EXPECT(e.inFavorites ~= true, "inFavorites kept on " .. tostring(e.name)) end
+    -- no spell ID: keyed by profession and name, an unknown recipe too
+    PB:SetFavoriteRecipe(nil, "Leatherworking", "PB Unknown Recipe", true)
+    EXPECT(favs["Leatherworking|PB Unknown Recipe"] == true
+           and TSF:IsFavoriteEntry({ name = "PB Unknown Recipe" }), "the name key")
+    PB:SetFavoriteRecipe(nil, "Leatherworking", "PB Unknown Recipe", false)
+    EXPECT(next(favs) == nil, "the name key not removed")
+    for k, v in pairs(keepFavs) do favs[k] = v end
+    st.showTab, st.sortBy, st.sortAsc, st.searchText, st.selected, st.collapsed, st.scrollOffset =
+        keep[1], keep[2], keep[3], keep[4], keep[5], keep[6], keep[7]
+    TSF:RefreshRecipeList()
+end)()
+print("  PASS F143 2.2.9 TEST-D: recipe favorites: the star left of Share saves by spell ID, account wide; a Favorites group on top in every sort, moved not duplicated, a Recipes header in a sort without categories, none on the Vendor shuffle view or when a filter leaves the favorites out; the row star; unstar puts it back; a recipe with no spell ID keyed by profession and name")
+
+-- F144 2.2.9 TEST-D: Show totals (Kluga). A checkbox under the price line;
+-- on, the price line for every craft under it: the Craft box number when
+-- it is above 1 and below Can make, otherwise Can make (m4ru 12-20); no
+-- line at Can make 0. Saved account wide, off by default.
+;(function()
+    local PB = ProfBuddy
+    local P, S, TSF = PB.Prices, PB.db.settings, PB.TradeSkillFrame
+    local st = TSF.state
+    local function plain(t)
+        return ((t or ""):gsub("|T[^|]*|t", function(icon)
+            return icon:find("GoldIcon") and "g" or icon:find("SilverIcon") and "s" or "c"
+        end):gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", ""))
+    end
+    local keepS = { S.showPrices, S.priceAuctionator, S.priceVendorSell, S.priceBetterSale, S.showPriceTotals, S.skipVendorReagents }
+    local keepAuc, keepItem = Auctionator, C_Item.GetItemInfo
+    local keepSel, keepTab = st.selected, st.showTab
+    EXPECT(S.showPriceTotals == false, "default: " .. tostring(S.showPriceTotals))
+    S.showPrices, S.priceAuctionator, S.priceVendorSell, S.priceBetterSale, S.skipVendorReagents = true, true, true, false, false
+    P:ClearRecorded()
+    local AUC = { [2318] = 50, [2934] = 10, [7276] = 300, [2302] = 10, [2320] = 25 }
+    Auctionator = { API = { v1 = {
+        GetAuctionPriceByItemID = function(_, id) return AUC[id] end,
+        GetAuctionAgeByItemID = function() return 0 end,
+    } } }
+    local SELL = { [7276] = 400, [2318] = 5 }
+    C_Item.GetItemInfo = function(id)
+        if SELL[id] then return "x", nil, 1, 5, 1, "Armor", "Cloth", 1, "", 1, SELL[id], 4, 1, 2 end
+    end
+    if TSF.frame:IsShown() then TSF.frame:Hide(); FLUSH() end
+    C_TradeSkillUI.CloseTradeSkill(); FLUSH()
+    C_TradeSkillUI.OpenTradeSkill(165); TS_LIST_READY(); FLUSH()
+    st.showTab, st.searchText, st.sortBy, st.sortAsc = "known", "", "Category", true
+    TSF:RefreshRecipeList()
+    st.selected = "Handstitched Leather Cloak"
+    local cloak = TSF:GetSelectedRecipe()
+    local cb, line, box = TSF.detTotalsCB, TSF.detTotals, TSF.qtyBox
+    local function draw(avail)
+        cloak.numAvail = avail
+        TSF:RefreshDetailPanel()
+        return line:IsShown() and plain(line:GetText()) or nil
+    end
+    local function typed(q)
+        box:SetText(tostring(q))
+        box:GetScript("OnTextChanged")(box)
+        return line:IsShown() and plain(line:GetText()) or nil
+    end
+    local function click(on) rawset(cb, "GetChecked", function() return on end); cb:GetScript("OnClick")(cb) end
+    -- off: the checkbox under the price line, no totals
+    EXPECT(draw(41) == nil and cb:IsShown() and cb.text:GetText() == "Show totals", "off")
+    EXPECT(plain(TSF.detPrice:GetText()) == "Cost: 70c   Auction: 3s, vendor 4s   Profit: +2s 15c", "price line: " .. plain(TSF.detPrice:GetText()))
+    local p = rawget(cb, "_lastPoint")
+    EXPECT(p and p[2] == TSF.detPrice and p[3] == "BOTTOMLEFT", "the checkbox is not under the price line")
+    EXPECT(TSF:CanMakeBottom() == cb, "off: the panel goes on under the checkbox")
+    -- on: Kluga's x 41, from Can make with the Craft box at 1
+    click(true)
+    EXPECT(S.showPriceTotals == true, "the checkbox did not save")
+    local want41 = "Total for 41 crafts: Cost 28s 70c, Auction 1g 23s, vendor 1g 64s, Profit +88s 15c"
+    EXPECT(draw(41) == want41, "x 41: " .. tostring(draw(41)))
+    EXPECT(TSF:CanMakeBottom() == line, "on: the panel goes on under the totals")
+    -- the Craft box: above 1 and below Can make counts, otherwise Can make
+    EXPECT(typed(10) == "Total for 10 crafts: Cost 7s, Auction 30s, vendor 40s, Profit +21s 50c", "box 10: " .. tostring(typed(10)))
+    EXPECT(typed(1) == want41, "box 1: " .. tostring(typed(1)))
+    EXPECT(typed(50) == want41, "box above Can make: " .. tostring(typed(50)))
+    EXPECT(typed(41) == want41, "box at Can make: " .. tostring(typed(41)))
+    -- an enchant (no item) has no Craft box: Can make
+    typed(10)
+    local keepItemID = cloak.itemID
+    cloak.itemID = 0
+    TSF:ShowPriceTotals()
+    EXPECT(plain(line:GetText()) == want41, "an enchant counted the Craft box: " .. plain(line:GetText()))
+    cloak.itemID = keepItemID
+    typed(1)
+    -- one craft
+    EXPECT(draw(1) == "Total for 1 craft: Cost 70c, Auction 3s, vendor 4s, Profit +2s 15c", "x 1: " .. tostring(draw(1)))
+    -- Can make 0: no line, the checkbox stays
+    EXPECT(draw(0) == nil and cb:IsShown() and TSF:CanMakeBottom() == cb, "Can make 0")
+    -- an unknown recipe: no line
+    cloak.isKnown = false
+    EXPECT(draw(41) == nil, "unknown recipe")
+    cloak.isKnown = true
+    -- the better sale price only: the totals follow the price line
+    S.priceBetterSale = true
+    EXPECT(draw(3) == "Total for 3 crafts: Cost 2s 10c, Vendor 12s, Profit +9s 90c", "better: " .. tostring(draw(3)))
+    S.priceBetterSale = false
+    -- Show prices off: no checkbox
+    S.showPrices = false
+    EXPECT(draw(41) == nil and not cb:IsShown(), "Show prices off")
+    S.showPrices = true
+    -- off again
+    click(false)
+    EXPECT(S.showPriceTotals == false and draw(41) == nil, "off again")
+    -- the formatter: items for a yield, a range, a missing price
+    local r = { missing = 0, total = 100, cost = 100, sell = 60, yield = 2, profit = 14 }
+    EXPECT(plain(P:TotalsText(r, 3)) == "Total for 3 crafts (6 items): Cost 3s, Auction 3s 60c, Profit +42c", "yield: " .. plain(P:TotalsText(r, 3)))
+    r.yieldMin, r.yieldMax = 1, 3
+    EXPECT(plain(P:TotalsText(r, 3)):find("(3-9 items):", 1, true), "range: " .. plain(P:TotalsText(r, 3)))
+    r = { missing = 1, total = 50, cost = 50, sell = 60, yield = 1, profit = 4 }
+    EXPECT(plain(P:TotalsText(r, 3)) == "Total for 3 crafts: Cost 1s 50c+, Auction 1s 80c", "missing: " .. plain(P:TotalsText(r, 3)))
+    -- too long for the panel: whole pieces move down
+    local n = 0
+    EXPECT(select(2, P:TotalsText({ missing = 0, total = 100, cost = 100, sell = 60, yield = 1, profit = 4 }, 3,
+        function(t) n = n + 1; return #plain(t) <= 30 end):gsub("\n", "")) >= 1 and n > 0, "no wrap")
+    S.showPrices, S.priceAuctionator, S.priceVendorSell, S.priceBetterSale, S.showPriceTotals, S.skipVendorReagents =
+        keepS[1], keepS[2], keepS[3], keepS[4], keepS[5], keepS[6]
+    Auctionator, C_Item.GetItemInfo = keepAuc, keepItem
+    st.selected, st.showTab = keepSel, keepTab
+    TSF:RefreshRecipeList()
+end)()
+print("  PASS F144 2.2.9 TEST-D: Show totals: off by default and saved; the checkbox under the price line with Show prices on; Kluga's x 41 from Can make; the Craft box above 1 and below Can make counts, 1 or above Can make does not; an enchant uses Can make; one craft; no line at Can make 0 or on an unknown recipe; follows the better sale price; items for a yield or a range; a missing price keeps its + and drops the note; whole pieces wrap")
+
+print("ALL FOREVER TESTS PASS (145)")

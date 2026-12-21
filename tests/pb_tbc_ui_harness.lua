@@ -2736,7 +2736,8 @@ print("  PASS " .. TAG .. "51 2.2.9 TEST-B on TBC Anniversary: the Materials fil
 
     local MD, VD = TSF.materialsDropdown, TSF.viewDropdown
     local mw, vw = rawget(MD, "_size")[1], rawget(VD, "_size")[1]
-    EXPECT(mw == 151 and vw == 139, "widths " .. mw .. " " .. vw)
+    local sw = rawget(TSF.sortDropdown, "_size")[1]
+    EXPECT(mw == 151 and vw == 160 and sw == 119, "widths " .. mw .. " " .. vw .. " " .. sw)
     rawset(GameFontNormalSmall, "GetFont", function() return "Fonts\\FRIZQT__.TTF", 10, "" end)
     local function fit(dd, label, w)
         local size
@@ -2748,12 +2749,87 @@ print("  PASS " .. TAG .. "51 2.2.9 TEST-B on TBC Anniversary: the Materials fil
     end
     EXPECT(fit(MD, "Bags + bank + alts", 140) == 9, "Materials did not shrink")
     EXPECT(fit(MD, "Bags", 75) == 10, "Materials shrank when it fit")
-    EXPECT(fit(VD, "Learnable now (888)", 125) == 9, "View did not shrink")
+    EXPECT(fit(VD, "Learnable now (888)", 125) == nil, "View changed its font")
     rawset(GameFontNormalSmall, "GetFont", nil)
     MD:SetValue("All"); VD:SetValue("Known")
     st.selected = nil
     TSF.frame:Hide(); FLUSH(); CLOSE_TRADE()
 end)()
-print("  PASS " .. TAG .. "52 2.2.9 TEST-C on TBC Anniversary: the train-the-next-rank hint on a known colored recipe at 150/150, never at 375/375, below the cap or on a grey recipe; Materials and View drop one font size only when the label does not fit")
+print("  PASS " .. TAG .. "52 2.2.9 TEST-C on TBC Anniversary: the train-the-next-rank hint on a known colored recipe at 150/150, never at 375/375, below the cap or on a grey recipe; Materials drops one font size only when the label does not fit, View never; Sort 119, Materials 151, View 160 wide")
 
-print("ALL TBC WINDOW TESTS PASS (" .. LOOK .. ", 52)")
+-- 53 (2.2.9 TEST-D): favorites and Show totals on TBC Anniversary. The
+-- detail panel's star puts a recipe in a Favorites group at the top, once;
+-- Show totals under the price line totals it for Can make, or for the
+-- Craft box when that is above 1 and below Can make.
+;(function()
+    local st = TSF.state
+    local P = PB.Prices
+    local function plain(t)
+        return ((t or ""):gsub("|T[^|]*|t", function(icon)
+            return icon:find("GoldIcon") and "g" or icon:find("SilverIcon") and "s" or "c"
+        end):gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", ""))
+    end
+    if TSF.frame and TSF.frame:IsShown() then TSF.frame:Hide() end
+    FLUSH()
+    if TBC.open == "trade" then CLOSE_TRADE() elseif TBC.open == "craft" then CLOSE_CRAFT() end
+    local keepS = { S.showPrices, S.priceAuctionator, S.priceVendorSell, S.priceBetterSale, S.showPriceTotals }
+    S.showPrices, S.priceAuctionator, S.priceVendorSell, S.priceBetterSale = true, true, true, false
+    Auctionator = { API = { v1 = {
+        GetAuctionPriceByItemID = function(_, id) return ({ [2934] = 10, [2318] = 50 })[id] end,
+        GetAuctionAgeByItemID = function() return 0 end,
+    } } }
+    OPEN_TRADE()
+    st.searchText, st.showTab, st.sortBy, st.collapsed = "", "all", "Category", {}
+    TSF:RefreshRecipeList()
+
+    -- favorites
+    local favs = PB:FavoriteRecipes()
+    st.selected = "Light Leather"
+    local rec = TSF:GetSelectedRecipe()
+    EXPECT(rec, "no Light Leather")
+    TSF:RefreshDetailPanel()
+    TSF.favBtn:GetScript("OnClick")(TSF.favBtn)
+    EXPECT(PB:IsFavoriteRecipe(rec.spellID, st.profName, rec.name), "TBC: the star did not save")
+    local n = 0
+    for _, e in ipairs(st.recipes) do if e.name == "Light Leather" then n = n + 1 end end
+    EXPECT(st.recipes[1].name == "Favorites" and st.recipes[2].name == "Light Leather" and n == 1,
+           "TBC: no Favorites group: " .. tostring(st.recipes[1].name))
+    TSF.favBtn:GetScript("OnClick")(TSF.favBtn)
+    EXPECT(next(favs) == nil and st.recipes[1].name ~= "Favorites", "TBC: unstar")
+
+    -- Show totals
+    local keepKnown = rec.isKnown
+    rec.isKnown = true
+    local cb, line, box = TSF.detTotalsCB, TSF.detTotals, TSF.qtyBox
+    -- a pick sets the Craft box to 1 (ResetQtyOnPick); st.selected does not
+    box:SetText("1")
+    TSF:RefreshDetailPanel()
+    local r = TSF.detPriceHover.result
+    EXPECT(r and cb:IsShown() and not line:IsShown(), "TBC: off")
+    rawset(cb, "GetChecked", function() return true end); cb:GetScript("OnClick")(cb)
+    local function want(k)
+        return "Total for " .. k .. " crafts: Cost " .. plain(P:Money(r.cost * k)) .. ", Auction " .. plain(P:Money(r.sell * k))
+            .. ", vendor " .. plain(P:Money(r.vendorSell * k)) .. ", Profit " .. plain(P:SignedMoney(r.profit * k))
+    end
+    -- the Can make the panel shows (the fixture's bags decide it)
+    local k = TSF._detAvail
+    EXPECT(k and k >= 3, "TBC Can make: " .. tostring(k))
+    EXPECT(S.showPriceTotals == true and line:IsShown() and plain(line:GetText()) == want(k),
+           "TBC x " .. k .. ": " .. plain(line:GetText()) .. " / " .. want(k))
+    box:SetText("2"); box:GetScript("OnTextChanged")(box)
+    EXPECT(plain(line:GetText()) == want(2), "TBC box 2: " .. plain(line:GetText()))
+    box:SetText("1"); box:GetScript("OnTextChanged")(box)
+    EXPECT(plain(line:GetText()) == want(k), "TBC box 1: " .. plain(line:GetText()))
+    rawset(cb, "GetChecked", function() return false end); cb:GetScript("OnClick")(cb)
+    rawset(cb, "GetChecked", nil)
+    EXPECT(S.showPriceTotals == false, "TBC: off again")
+    rec.isKnown = keepKnown
+    S.showPrices, S.priceAuctionator, S.priceVendorSell, S.priceBetterSale, S.showPriceTotals =
+        keepS[1], keepS[2], keepS[3], keepS[4], keepS[5]
+    Auctionator = nil
+    st.selected = nil
+    TSF.frame:Hide(); FLUSH(); CLOSE_TRADE()
+end)()
+print("  PASS " .. TAG .. "53 2.2.9 TEST-D on TBC Anniversary: the favorite star puts a recipe in a Favorites group on top, once, and unstar takes it out; Show totals under the price line for Can make, the Craft box above 1 counts, 1 does not, saved")
+
+print("ALL TBC WINDOW TESTS PASS (" .. LOOK .. ", 53)")

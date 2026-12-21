@@ -284,6 +284,46 @@ function addon:FavoriteItemList()
     return out
 end
 
+-- Recipe favorites (2.2.9, Hircus): a star on a recipe, account wide and
+-- LOCAL only, like contacts. Keyed by the recipe's spell ID; a recipe with
+-- no spell ID keys by "profession|name" instead. Either key counts, so a
+-- recipe starred where PB had no spell ID stays starred where it has one.
+function addon:FavoriteRecipes()
+    self.db = self.db or {}
+    self.db.favorites = self.db.favorites or {}
+    self.db.favorites.recipes = self.db.favorites.recipes or {}
+    return self.db.favorites.recipes
+end
+
+local function favRecipeNameKey(prof, name)
+    if type(prof) ~= "string" or type(name) ~= "string" or name == "" then return nil end
+    return prof .. "|" .. name
+end
+
+function addon:IsFavoriteRecipe(spellID, prof, name)
+    local favs = self:FavoriteRecipes()
+    if type(spellID) == "number" and favs[spellID] then return true end
+    local nk = favRecipeNameKey(prof, name)
+    return nk ~= nil and favs[nk] == true
+end
+
+function addon:SetFavoriteRecipe(spellID, prof, name, on)
+    local favs = self:FavoriteRecipes()
+    local nk = favRecipeNameKey(prof, name)
+    local id = type(spellID) == "number" and spellID or nil
+    if on then
+        if id then favs[id] = true elseif nk then favs[nk] = true end
+    else
+        if id then favs[id] = nil end
+        if nk then favs[nk] = nil end
+    end
+end
+
+function addon:ToggleFavoriteRecipe(spellID, prof, name)
+    self:SetFavoriteRecipe(spellID, prof, name, not self:IsFavoriteRecipe(spellID, prof, name))
+    return self:IsFavoriteRecipe(spellID, prof, name)
+end
+
 -- Relationship of an order's counterparty, derived live (no storage) so a mixed
 -- orders list reads at a glance: a saved contact is "friend"; a guildmate who is
 -- not a contact is "guild" (a contact who is also a guildmate reads as friend);
@@ -703,6 +743,7 @@ addon:RegisterEvent("ADDON_LOADED", function(_, loadedName)
         gatherLootUnlearned = false, -- that loot (and node loot) for professions you have not learned
         campBenefitTooltip  = true,  -- WoW: Forever: a placed camp item's benefit on its tooltip
         skipVendorReagents  = false, -- Can make leaves out vendor-sold materials (the profession window's checkbox)
+        showPriceTotals     = false, -- the detail panel's Show totals: the price line for every craft
         skillReqNotify      = false, -- dev-only: chat alert when a trainer learn-level correction is found
         tooltipMaxOwn       = 16,   -- 16 = "All" (uncapped)
         tooltipMaxAlt       = 16,   -- 16 = "All" (uncapped)

@@ -677,8 +677,7 @@ end
 -- fits(text), when given, says whether text fits on one line of the panel:
 -- a piece that doesn't fit starts a new line, so a price never splits
 -- across two lines (TEST-a4: "Profit: +7g 83s" above "3c").
-function P:DetailText(r, fits)
-    local pieces = self:DetailPieces(r)
+local function JoinPieces(pieces, fits)
     local out, cur = pieces[1].text, pieces[1].text
     for i = 2, #pieces do
         local p = pieces[i]
@@ -692,16 +691,45 @@ function P:DetailText(r, fits)
     return out
 end
 
+function P:DetailText(r, fits)
+    return JoinPieces(self:DetailPieces(r), fits)
+end
+
+-- "Show totals" (Kluga 2026-12-16): the price line for n crafts, from the
+-- same pieces so the two lines never disagree, without the colons and the
+-- no-price note: "Total for 41 crafts: Cost 12g 3s, Auction 50g 1s,
+-- vendor 47g 49s 85c, Profit +35g". "(82 items)" after crafts when a
+-- craft makes more than one. fits as DetailText.
+function P:TotalsText(r, n, fits)
+    local scaled = setmetatable({
+        cost = r.cost and r.cost * n,
+        profit = r.profit and r.profit * n,
+        yield = r.yield * n,
+    }, { __index = r })
+    local head = "Total for " .. n .. (n == 1 and " craft" or " crafts")
+    if r.yieldMin then
+        head = head .. " (" .. r.yieldMin * n .. "-" .. r.yieldMax * n .. " items)"
+    elseif r.yield > 1 then
+        head = head .. " (" .. r.yield * n .. " items)"
+    end
+    local pieces = self:DetailPieces(scaled, true)
+    pieces[1].sep = " "
+    table.insert(pieces, 1, { text = head .. ":", sep = "" })
+    return JoinPieces(pieces, fits)
+end
+
 -- DetailText's pieces, in order: { text, sep }, sep being what joins the
--- piece to the one before it on the same line
-function P:DetailPieces(r)
+-- piece to the one before it on the same line. plain: the totals line's
+-- "Cost 12g" with commas between and no no-price note (TotalsText).
+function P:DetailPieces(r, plain)
     local pieces = {}
-    local function add(text, sep) pieces[#pieces + 1] = { text = text, sep = sep or "   " } end
+    local function add(text, sep) pieces[#pieces + 1] = { text = text, sep = sep or (plain and ", " or "   ") } end
+    local function label(name) return name .. (plain and " " or ": ") end
     local cost = (r.missing > 0 and r.total == 0) and "?" or self:Money(r.cost)
     if r.missing > 0 and r.total > 0 then cost = cost .. "+" end
     if r.stale then cost = GREY .. cost .. "|r" end
-    local line = "Cost: " .. cost
-    if r.missing > 0 then line = line .. " " .. GREY .. "(" .. self:MissingText(r.missing, r.bopMissing) .. ")|r" end
+    local line = label("Cost") .. cost
+    if r.missing > 0 and not plain then line = line .. " " .. GREY .. "(" .. self:MissingText(r.missing, r.bopMissing) .. ")|r" end
     add(line)
     -- a random amount: the sale and profit are for the middle of the range;
     -- the Category line above says so ("Makes 1-3 (priced as 2)"), so this
@@ -710,18 +738,18 @@ function P:DetailPieces(r)
     if auction and r.sellStale then auction = GREY .. auction .. "|r" end
     local vendor = r.vendorSell and self:Money(r.vendorSell * r.yield)
     if r.bop then
-        add(vendor and ("Vendor: " .. vendor .. " (BoP)") or "BoP")
+        add(vendor and (label("Vendor") .. vendor .. " (BoP)") or "BoP")
     elseif r.better and auction and vendor then
         -- only the better sale price, labeled
-        add(r.profitFrom == "vendor" and ("Vendor: " .. vendor) or ("Auction: " .. auction))
+        add(r.profitFrom == "vendor" and (label("Vendor") .. vendor) or (label("Auction") .. auction))
     elseif auction then
-        add("Auction: " .. auction)
+        add(label("Auction") .. auction)
         if vendor then add("vendor " .. vendor, ", ") end
     elseif vendor then
-        add("Vendor: " .. vendor)
+        add(label("Vendor") .. vendor)
     end
     if r.profit and r.missing == 0 then
-        add("Profit: " .. self:SignedMoney(r.profit))
+        add(label("Profit") .. self:SignedMoney(r.profit))
     end
     return pieces
 end
