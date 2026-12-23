@@ -605,9 +605,11 @@ def baked_build(out_dir=OUT_DIR):
 
 def pick_latest_forever(builds):
     """The newest Forever build (version 1.60 or later in the 1.x line)
-    in a wago.tools /api/builds payload, whatever product carries it."""
+    in a wago.tools /api/builds payload. The live game is product wowf.
+    The beta product can run a build ahead of it, so other products count
+    only when the payload has no wowf build."""
     best = None
-    for rows in builds.values():
+    for rows in ([builds["wowf"]] if builds.get("wowf") else builds.values()):
         for b in rows or []:
             v = str(b.get("version", ""))
             parts = v.split(".")

@@ -2,9 +2,9 @@
 
 Every ProfessionBuddy release, newest first. Each entry lists what is new, what changed and what was fixed, and whether it works with older versions.
 
-## 2.2.9 - 2026-12-14
+## 2.2.9 - 2026-12-22
 
-The recipe list has favorites and a Materials filter and keeps its colors at a skill cap on WoW: Forever, the detail panel can total its prices, and the Shuffle tab's per hour counts crafted materials' casts.
+The recipe list has favorites and a Materials filter, and the detail panel can total its prices. The Shuffle tab's per hour counts the casts for crafted materials. On WoW: Forever, recipes keep their colors at a skill cap, and there are six more recipes.
 
 <!-- more -->
 
@@ -13,6 +13,11 @@ The recipe list has favorites and a Materials filter and keeps its colors at a s
 - Recipe list: a Materials filter on the Known and Vendor shuffle views shows only the recipes you have the materials for. Pick Bags, Bags + bank, or Bags + bank + alts. It counts from what ProfessionBuddy saved: your bank as of your last bank visit, and your alts as of their last login. Alts count only on your realm and faction, and friends never count.
 - Recipe favorites: the star next to Share in the detail panel pins a recipe in a Favorites group at the top of the recipe list, in every sort, and puts a small gold star on its icon. Favorites are shared by all your characters, and you can star a recipe you don't know yet. Asked for by Hircus.
 - Detail panel: a Show totals checkbox under the price line adds a line with the cost, sale prices, and profit for every craft you can make, or for the number in the Craft box when it is above 1. Asked for by Kluga.
+
+**Changes**
+
+- WoW: Forever recipe data is from game build 1.60.1.71619 with Blizzard's hotfixes up to 2026-12-22. It adds six recipes at skill 300, each taught by a recipe item: Blessed Moonwell Water (Alchemy), Dark Iron Brazier (Blacksmithing), Wisplight Lantern (Enchanting), Moongazer's Lens (Engineering), Drums of Glory (Leatherworking), and Shroud of Stars (Tailoring). The game files don't say where those recipe items come from. Might of the Timbermaw moves from Leather Chestguards to Leather Belts in Leatherworking.
+- WoW: Forever gathering, vendor, and disenchant data come from VMaNGOS 89a0aef. The disenchant estimates cover 61 more items.
 
 **Fixes**
 

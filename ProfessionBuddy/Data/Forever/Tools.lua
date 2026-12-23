@@ -3,7 +3,7 @@
 -- Tools a recipe requires, other than Enchanting rods (the recipe's
 -- `rod` field), and the crafting station it needs. From WoW: Forever's SpellTotems, TotemCategory, ItemSparse,
 -- SpellCastingRequirements and SpellFocusObject,
--- build 1.60.1.71346.
+-- build 1.60.1.71619.
 --   RecipeTools[spellID]  = { category ID, or -item ID for one item }
 --   ToolCategories[ID]    = { name, items = { items that satisfy it } }
 --   ToolItemNames[itemID] = name of a specific required item
@@ -679,6 +679,7 @@ ProfBuddy.Stations = {
     [543] = "Black Forge",
     [623] = "Black Anvil",
     [663] = "Alchemy Lab",
+    [843] = "the Jaedenar Corrupt Moonwell",
     [883] = "Moonwell",
     [1362] = "Icebellow Anvil",
     [2230] = "Crusader's Loom",
@@ -693,6 +694,7 @@ ProfBuddy.Stations = {
     [2265] = "Loom",
     [2266] = "Arcane Forge",
     [2267] = "Anarchist's Workbench",
+    [2284] = "Sacred Moonstone",
 }
 ProfBuddy.RecipeStations = {
     [2538] = 4,
@@ -1566,6 +1568,9 @@ ProfBuddy.RecipeStations = {
     [1266943] = 2267,
     [1270633] = 4,
     [1270635] = 4,
+    [1277779] = 843,
+    [1277780] = 1,
+    [1277781] = 2284,
     [1286792] = 1,
     [1292920] = 2264,
     [1292921] = 2264,

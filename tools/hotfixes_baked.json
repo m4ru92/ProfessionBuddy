@@ -1,12 +1,12 @@
 {
- "1.60.1.71346": {
+ "1.60.1.71619": {
   "FactionTemplate": [
    0,
    "4f53cda18c2baa0c"
   ],
   "Item": [
-   18,
-   "5ca79b4286756481"
+   0,
+   "4f53cda18c2baa0c"
   ],
   "ItemDisenchantLoot": [
    0,
@@ -17,8 +17,8 @@
    "4f53cda18c2baa0c"
   ],
   "ItemSparse": [
-   6785,
-   "1c3574b6ad739c47"
+   6710,
+   "2659b8f8afdbb932"
   ],
   "ItemXBonusTree": [
    0,
@@ -33,40 +33,40 @@
    "4f53cda18c2baa0c"
   ],
   "SkillLineAbility": [
-   0,
-   "4f53cda18c2baa0c"
+   7,
+   "210dfa4924117faa"
   ],
   "SpellCastingRequirements": [
    0,
    "4f53cda18c2baa0c"
   ],
   "SpellCategories": [
-   13,
-   "2331b51d68c52458"
+   0,
+   "4f53cda18c2baa0c"
   ],
   "SpellCategory": [
    0,
    "4f53cda18c2baa0c"
   ],
   "SpellCooldowns": [
-   3,
-   "468c643c3eabfe33"
+   0,
+   "4f53cda18c2baa0c"
   ],
   "SpellEffect": [
-   223,
-   "9eff5e5bbfe2471a"
+   48,
+   "80bd8038bcc596be"
   ],
   "SpellFocusObject": [
    0,
    "4f53cda18c2baa0c"
   ],
   "SpellName": [
-   24,
-   "9e32c2ecd36ca675"
+   1,
+   "b2dbac357e6ec8d0"
   ],
   "SpellReagents": [
-   217,
-   "ddbd2db8471b5280"
+   0,
+   "4f53cda18c2baa0c"
   ],
   "SpellTotems": [
    0,
