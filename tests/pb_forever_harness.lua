@@ -12816,4 +12816,108 @@ print("  PASS F145 2.2.9 TEST-E: grey recipes by learn level, highest first (low
 end)()
 print("  PASS F146 2.2.10 CD-G: Find a Crafter shows Ready or the time left after each crafter, ready first, then soonest, then old syncs in gray (never synced too); a shared timer counts for all its recipes; the hover, the 30 s countdown, the days setting; the order view says when a friend synced, not an alt; a recipe without a cooldown as before")
 
-print("ALL FOREVER TESTS PASS (147)")
+-- F147 2.2.10 TEST-B: Blizzard's profession window first loads in combat (K
+-- as the session's first press). m4ru's 2026-12-23 BugSack: ProfessionsFrame:
+-- SetPoint() blocked in AdoptSharedFrame, and K dead until a reload
+;(function()
+    local keepICL = InCombatLockdown
+    local create = CreateFrame
+    local function fight(on)
+        if on then FIRE("PLAYER_REGEN_DISABLED"); InCombatLockdown = function() return true end
+        else InCombatLockdown = keepICL; FIRE("PLAYER_REGEN_ENABLED"); FLUSH() end
+    end
+    -- a session where the window has not loaded yet; the game protects it
+    local function fresh()
+        if TSF.frame and TSF.frame:IsShown() then TSF.frame:Hide() end
+        C_TradeSkillUI.CloseTradeSkill(); FLUSH()
+        if rawget(_G, "ProfessionsFrame") then rawset(ProfessionsFrame, "_shown", false) end
+        ProfessionsFrame = nil
+        TSF._killedFrames.ProfessionsFrame = nil
+        UIPanelWindows.ProfessionsFrame, PANEL_SLOT = nil, false
+        BLOCKED, BLOCKED_TRACE, TS_CALLS = {}, {}, {}
+        CreateFrame = function(t, name, ...)
+            local f = create(t, name, ...)
+            if name == "ProfessionsFrame" then rawset(f, "_secure", true) end
+            return f
+        end
+    end
+    local function clean(what)
+        EXPECT(#BLOCKED == 0, what .. ": blocked " .. table.concat(BLOCKED, ", "))
+    end
+    local function adopted(what)
+        local PF = ProfessionsFrame
+        EXPECT(type(rawget(PF, "Show")) == "function", what .. ": no gate after combat")
+        EXPECT(UIPanelWindows.ProfessionsFrame == nil and not PF:GetAttribute("UIPanelLayout-defined"),
+               what .. ": the panel manager still has the window")
+        EXPECT(PANEL_SLOT == false, what .. ": the panel slot is still taken")
+        EXPECT(PF:GetNumPoints() == 1, what .. ": the window has no position")
+        EXPECT((rawget(PF, "_lastPoint") or {})[4] == 51, what .. ": the window is not in Blizzard's spot")
+        EXPECT(TSF._killedFrames.ProfessionsFrame and not next(TSF._gateWaits), what .. ": still waiting")
+    end
+    BLOCK_RECORD = true
+
+    -- K in combat, the book left open: Blizzard's own code runs alone, and
+    -- the book is still up on its page when combat ends
+    fresh(); fight(true)
+    ToggleProfessionsBook(); FLUSH()
+    clean("first K")
+    EXPECT(ProfessionsFrame:IsShown() and PANEL_MANAGED[#PANEL_MANAGED] == true, "first K in combat did not open Blizzard's book")
+    EXPECT(rawget(ProfessionsFrame, "Show") == nil and TSF._gateWaits.ProfessionsFrame, "PB touched the book in combat")
+    local shows = 0
+    EventRegistry:RegisterCallback("ProfessionsFrame.Show", function() shows = shows + 1 end, { order = 99 })
+    TS_CALLS = {}
+    fight(false)
+    clean("combat end"); adopted("book open")
+    EXPECT(ProfessionsFrame:IsShown() and ProfessionsFrame.BookPage:IsShown(), "the book closed when combat ended")
+    EXPECT(shows == 0 and #TS_CALLS == 0, "putting the book back ran its OnShow or OnHide: " .. table.concat(TS_CALLS, ", "))
+    ToggleProfessionsBook()
+    EXPECT(not ProfessionsFrame:IsShown(), "K did not close the book after combat")
+    ToggleProfessionsBook()
+    EXPECT(ProfessionsFrame:IsShown() and PANEL_MANAGED[#PANEL_MANAGED] == false, "K after combat did not open the book in PB's way")
+    ToggleProfessionsBook()
+
+    -- the next fight: K still works, as it did for a window loaded earlier
+    fight(true)
+    EXPECT(rawget(ProfessionsFrame, "Show") == nil, "the gate stayed on in the next fight")
+    fight(false)
+    EXPECT(type(rawget(ProfessionsFrame, "Show")) == "function", "the gate did not come back")
+
+    -- K twice in combat (open, close): nothing reopens at the end
+    fresh(); fight(true)
+    ToggleProfessionsBook(); ToggleProfessionsBook(); FLUSH()
+    clean("K twice")
+    EXPECT(not ProfessionsFrame:IsShown(), "the second K did not close the book")
+    fight(false)
+    clean("K twice, end"); adopted("book closed")
+    EXPECT(not ProfessionsFrame:IsShown(), "a closed book reopened when combat ended")
+    ToggleProfessionsBook()
+    EXPECT(ProfessionsFrame:IsShown() and ProfessionsFrame.BookPage:IsShown(), "K dead after the fight")
+    ToggleProfessionsBook()
+
+    -- a profession opened in combat as the first load: Blizzard's window
+    -- shows it, and PB takes it over when combat ends without closing it
+    fresh(); fight(true)
+    C_TradeSkillUI.OpenTradeSkill(165); TS_LIST_READY(); FLUSH()
+    clean("profession")
+    EXPECT(ProfessionsFrame:IsShown(), "Blizzard's window did not open the profession")
+    TS_CALLS = {}
+    fight(false)
+    clean("profession, end"); adopted("profession")
+    EXPECT(not ProfessionsFrame:IsShown() and TSF.frame:IsShown() and st.profName == "Leatherworking",
+           "PB did not take the profession when combat ended")
+    EXPECT(TS.open == "Leatherworking", "taking it over closed the profession")
+    TSF.frame:Hide(); FLUSH()
+
+    -- first load out of combat: at once, as before
+    fresh()
+    ToggleProfessionsBook(); FLUSH()
+    clean("no combat"); adopted("no combat")
+    EXPECT(ProfessionsFrame:IsShown() and PANEL_MANAGED[#PANEL_MANAGED] == false, "K out of combat went to the panel manager")
+    ToggleProfessionsBook()
+
+    BLOCK_RECORD = false
+    CreateFrame, InCombatLockdown = create, keepICL
+end)()
+print("  PASS F147 2.2.10 TEST-B: the profession window first loaded in combat: K and a profession run Blizzard's code alone, nothing blocked; PB takes over when combat ends, an open book stays up, K works after")
+
+print("ALL FOREVER TESTS PASS (148)")

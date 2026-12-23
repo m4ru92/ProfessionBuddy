@@ -1990,6 +1990,7 @@ function TSF:SuppressDefaultFrames()
     -- one ADDON_LOADED handler per target) happen exactly once: neither can
     -- ever be removed, so a second copy would live for the session.
     self._killedFrames = self._killedFrames or {}
+    self._gateWaits = self._gateWaits or {}   -- frames that loaded in combat
     local killed = self._killedFrames
 
     local function DoKill(frame, frameName)
@@ -2027,10 +2028,28 @@ function TSF:SuppressDefaultFrames()
     -- Escape closing it.
     local function DoGate(frame, frameName)
         if not frame or killed[frameName] then return end
-        killed[frameName] = true
         local S = addon.Source
+        -- Blizzard's window first loaded in combat (WoW: Forever's K, 2.2.10):
+        -- the game blocks moving, hiding, or showing it from addon code, so
+        -- it stays Blizzard's until combat ends (gateWaits, below).
+        if S.AdoptSharedFrame and InCombatLockdown() then
+            self._gateWaits[frameName] = true
+            return
+        end
+        killed[frameName] = true
+        local reopen
         if frame:IsShown() and not SharedFrameAllowed(frameName) then
             QuietHide(frame)
+        end
+        -- Blizzard's panel manager keeps a frame it has shown as its own: it
+        -- copies the layout to the frame's attributes and holds its slot, so
+        -- clearing UIPanelWindows alone does not let go. Close it through the
+        -- manager, clear the mark, and put an open book back quietly.
+        if S.AdoptSharedFrame and frame:GetAttribute("UIPanelLayout-defined") then
+            reopen = frame:IsShown()
+            if reopen then QuietHide(frame) end
+            frame:SetAttribute("UIPanelLayout-defined", nil)
+            frame:ClearAllPoints()   -- AdoptSharedFrame places it
         end
         if S.AdoptSharedFrame then
             S:AdoptSharedFrame(frame, UIPanelWindows and UIPanelWindows[frameName], function()
@@ -2072,6 +2091,13 @@ function TSF:SuppressDefaultFrames()
             end
         end)
         table.insert(UISpecialFrames, frameName)
+        if reopen then
+            -- without OnShow, which can cast the last profession picked
+            local onShow = frame:GetScript("OnShow")
+            frame:SetScript("OnShow", nil)
+            frame:Show()
+            frame:SetScript("OnShow", onShow)
+        end
     end
 
     local shared = addon.Source.SHARED_FRAMES or {}
@@ -2099,6 +2125,13 @@ function TSF:SuppressDefaultFrames()
 
     if self._suppressed then return end
     self._suppressed = true
+
+    addon:RegisterEvent("PLAYER_REGEN_ENABLED", function()
+        for frameName in pairs(self._gateWaits) do
+            self._gateWaits[frameName] = nil
+            DoGate(_G[frameName], frameName)
+        end
+    end)
 
     -- Safety net: if WoW dispatches TRADE_SKILL_SHOW to the default
     -- frame BEFORE our ADDON_LOADED handler fires, ShowUIPanel will

@@ -266,7 +266,7 @@ end
 -- only recorded (COMBAT_SWEEP lists them all); otherwise it errors.
 BLOCK_RECORD = false
 local function Guard(f, op)
-    if secureCall == f and op == "Hide" then secureCall = nil; return false end
+    if secureCall == f and (op == "Hide" or op == "Show") then secureCall = nil; return false end
     if InCombatLockdown() and f:IsProtected() then
         local what = tostring(rawget(f, "_name") or "frame") .. ":" .. op .. "()"
         BLOCKED[#BLOCKED + 1] = what
@@ -402,15 +402,40 @@ UIPanelWindows = {}
 -- Blizzard's panel manager, reduced to the branch PB depends on: a frame
 -- with a UIPanelWindows entry is laid out by the (secure) manager, any
 -- other frame is simply shown. PANEL_MANAGED records which branch ran.
+-- The manager copies the entry to the frame's attributes the first time and
+-- reads only those afterwards (GetUIPanelAttribute), so removing the entry
+-- later does not release the frame. It shows and hides from secure code,
+-- unless the frame's own Show was replaced by an addon. PANEL_SLOT is the
+-- frame holding the left slot, taken even if that Show does nothing.
 PANEL_MANAGED = {}
+PANEL_SLOT = false
+local function Managed(f)
+    if not f._attr["UIPanelLayout-defined"] then
+        if not UIPanelWindows[f:GetName()] then return false end
+        f._attr["UIPanelLayout-defined"] = true
+    end
+    return true
+end
 function ShowUIPanel(f)
     if not f or f:IsShown() then return end
-    PANEL_MANAGED[#PANEL_MANAGED + 1] = UIPanelWindows[f:GetName()] ~= nil
+    local managed = Managed(f)
+    PANEL_MANAGED[#PANEL_MANAGED + 1] = managed
+    if managed then
+        PANEL_SLOT = f
+        if f:GetNumPoints() == 0 then rawset(f, "_points", 1) end
+        if not rawget(f, "Show") then secureCall = f end
+    end
     f:Show()
+    secureCall = nil
 end
 function HideUIPanel(f)
     if not f or not f:IsShown() then return end
+    if Managed(f) then
+        if PANEL_SLOT == f then PANEL_SLOT = false end
+        secureCall = f
+    end
     f:Hide()
+    secureCall = nil
 end
 
 -- Blizzard_UIParentPanelManager/Shared/UIPanelLayoutFrame.lua values.
