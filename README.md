@@ -19,7 +19,7 @@
 
 ## Screenshots
 
-The screenshots are from WoW: Forever. TBC Classic Anniversary uses the same windows, without the Forever-only options.
+The screenshots are from WoW: Forever, except the Classic look, which is from TBC Classic Anniversary. TBC Classic Anniversary uses the same windows, without the Forever-only options.
 
 ### Window style
 
@@ -30,16 +30,16 @@ The screenshots are from WoW: Forever. TBC Classic Anniversary uses the same win
 
 ProfessionBuddy asks once which look to use, and Settings, Window style changes it later. The other screenshots show Modern.
 
+![The question that asks which look to use](media/LookPicker.png)
+
 ### Profession window
 
 |  |  |
 | :---: | :---: |
-| ![Material Calculator](media/MaterialCalc.png) | ![A missing recipe](media/MissingRecipe_TrainerLearnable.png) |
-| Material calculator: full reagent tree and shopping list | A missing recipe with its learn level and trainer |
-| ![Learnable now](media/MainWindow_LearnableNow_Trainer.png) | ![Search by material](media/MainWindow_SearchByMaterial.png) |
-| Learnable now, filtered to trainer recipes | Search by material finds every recipe that uses it |
-| ![Share a recipe](media/MainWindow_ShareSelection.png) |  |
-| Share a recipe's link to guild, party, raid, or say |  |
+| ![Material Calculator](media/MaterialCalc.png) | ![Search by material](media/MainWindow_SearchByMaterial.png) |
+| Material calculator: full reagent tree and shopping list | Search by material finds every recipe that uses it |
+| ![Learnable now](media/MainWindow_LearnableNow_Trainer.png) | ![Trainer window](media/TrainerSkillUps.png) |
+| Learnable now, filtered to trainer recipes | Skill-up levels on every recipe at a trainer |
 
 ### WoW: Forever
 
@@ -63,7 +63,20 @@ The first time a profession opens, ProfessionBuddy asks how to show the recipes 
 | ![Crafting orders and history](media/OrdersHistory.png) | ![Guild board and Find a Crafter](media/OrdersTab_GuildBoard_FindACrafter.png) |
 | Friend-to-friend crafting orders and order history | Guild order board and Find a Crafter |
 
+### Shuffle and cooldowns
+
+|  |  |
+| :---: | :---: |
+| ![Vendor shuffle](media/ShuffleTab.png) | ![Crates and writs](media/Shuffle_CratesWrits.png) |
+| Crafts a vendor pays more for than their materials cost | WoW: Forever crates and writs, and what each costs to fill |
+| ![Cooldowns](media/CooldownsTab.png) |  |
+| Crafts with a cooldown, and when each is ready |  |
+
 ### Tooltips
+
+![Item tooltip](media/ItemTooltip.png)
+
+An item's tooltip lists the recipes that use it, who can craft it, and who holds it.
 
 |  |  |  |
 | :---: | :---: | :---: |
