@@ -89,6 +89,46 @@ local function AgoText(age)
     return Fmt(age) .. " ago"
 end
 
+-- "synced 4h ago" / "synced just now" / "never synced", after a time in Find
+-- a Crafter and in a friend's or guildmate's recipe details (2.2.10)
+function CDP:SyncedText(age)
+    if not age then return "never synced" end
+    return "synced " .. (AgoText(age):gsub("^Just now", "just now"))
+end
+
+-- How long since a friend's or guildmate's recipes came (recipesSync;
+-- before 2.2.6 only lastSync was kept), or nil when they never did
+function CDP:SyncAge(charData, now)
+    local at = tonumber(charData.recipesSync) or tonumber(charData.lastSync) or 0
+    return at > 0 and math.max(0, (now or time()) - at) or nil
+end
+
+-- When a character's saved recipe is ready: 0 for a cooldown craft with no
+-- cooldown running, nil for a recipe without one. The game locks every
+-- recipe on a shared timer for the same time, so the latest one saved
+-- stands for it, as in BuildGroups. timers: a table kept for one character
+-- over many calls, so each shared timer is looked up once.
+function CDP:ReadyAt(charData, rec, timers)
+    if type(rec) ~= "table" then return nil end
+    local C = addon.Cooldowns
+    local at = tonumber(rec.cooldownReadyAt) or 0
+    local cd = C and rec.spellID and C[rec.spellID]
+    if not cd then return at > time() and at or nil end
+    local group = cd[2]
+    if not group then return at end
+    if timers and timers[group] then return timers[group] end
+    for _, prof in pairs(charData.professions or {}) do
+        for _, r in pairs(type(prof) == "table" and prof.recipes or {}) do
+            local other = type(r) == "table" and r.spellID and C[r.spellID]
+            if other and other[2] == group then
+                at = math.max(at, tonumber(r.cooldownReadyAt) or 0)
+            end
+        end
+    end
+    if timers then timers[group] = at end
+    return at
+end
+
 -- Settings > Friend data > "Cooldowns turn gray after" (1, 3 or 7 days)
 function CDP:StaleDays()
     local d = tonumber(addon.db and addon.db.settings and addon.db.settings.cooldownStaleDays)
@@ -99,7 +139,11 @@ end
 -- never: they may have used a cooldown since
 function CDP:IsOld(x)
     if not REMOTE[x.rel] then return false end
-    return not x.age or x.age > self:StaleDays() * 86400
+    return self:IsOldAge(x.age)
+end
+
+function CDP:IsOldAge(age)
+    return not age or age > self:StaleDays() * 86400
 end
 
 -- The characters opened or closed, saved across /reload and relog by
@@ -218,12 +262,8 @@ function CDP:BuildGroups()
         if rel and charData.professions
            and (rel == "you" or addon:ShowsFaction(charData, key)) then
             -- a friend's or guildmate's recipes came when they last synced
-            -- (recipesSync; before 2.2.6 only lastSync was kept)
             local age
-            if REMOTE[rel] then
-                local at = tonumber(charData.recipesSync) or tonumber(charData.lastSync) or 0
-                age = at > 0 and math.max(0, now - at) or nil
-            end
+            if REMOTE[rel] then age = self:SyncAge(charData, now) end
             local byTimer, rows = {}, {}
             for profName, prof in pairs(charData.professions) do
                 for name, rec in pairs(type(prof) == "table" and prof.recipes or {}) do
@@ -330,7 +370,7 @@ function CDP:Summary(g)
     local parts = {}
     if g.ready > 0 then parts[#parts + 1] = g.ready .. " ready" end
     if g.nextLeft then parts[#parts + 1] = "next in " .. Fmt(g.nextLeft) end
-    if self:IsOld(g) then parts[#parts + 1] = g.age and ("synced " .. AgoText(g.age)) or "never synced" end
+    if self:IsOld(g) then parts[#parts + 1] = self:SyncedText(g.age) end
     return table.concat(parts, ", ")
 end
 

@@ -12692,4 +12692,128 @@ print("  PASS F144 2.2.9 TEST-D: Show totals: off by default and saved; the chec
 end)()
 print("  PASS F145 2.2.9 TEST-E: grey recipes by learn level, highest first (lowest for v), in the Category and Skill-ups sorts, same level A to Z; a row name stops at any right-hand text with list prices off; Source 151 wide like Materials, ending 4 short of View")
 
-print("ALL FOREVER TESTS PASS (146)")
+-- F146 2.2.10 CD-G: Find a Crafter shows each crafter's cooldown, ready
+-- first, and the order view says when a friend or guildmate synced
+;(function()
+    local PB = ProfBuddy
+    local OP, TSF, CDP, Comm = PB.OrdersPanel, PB.TradeSkillFrame, PB.CooldownsPanel, PB.Comm
+    local st = TSF.state
+    local me = PB:PlayerKey()
+    local realm = me:match("%-(.*)$")
+    local chars = PB.db.characters
+    local keepChars, keepContacts, keepTime, keepDays = {}, PB.db.contacts, time, PB.db.settings.cooldownStaleDays
+    for k, v in pairs(chars) do keepChars[k] = v end
+    local now = 5000000
+    time = function() return now end
+    PB.db.settings.cooldownStaleDays = nil   -- 3 days
+    local H, D = 3600, 86400
+    local function key(n) return n .. "-" .. realm end
+    local fac = chars[me] and chars[me].faction
+    local PROF, SA, SB, SO, SP = "Alchemy", 17187, 17559, 11479, 3753
+    -- two recipes on one shared timer, one on its own, one plain
+    local function mk(remote, synced, readyA, readyB, readyOwn)
+        return { isRemote = remote, class = "MAGE", faction = fac, recipesSync = synced, lastSync = synced,
+            professions = { [PROF] = { skillLevel = 300, maxSkill = 300, recipes = {
+                ["Zzcd Shared A"] = { isKnown = true, spellID = SA, cooldownReadyAt = readyA },
+                ["Zzcd Shared B"] = { isKnown = true, spellID = SB, cooldownReadyAt = readyB },
+                ["Zzcd Own"]      = { isKnown = true, spellID = SO, cooldownReadyAt = readyOwn },
+                ["Zzcd Plain"]    = { isKnown = true, spellID = SP } } } } }
+    end
+    EXPECT(PB.Cooldowns[SA] and PB.Cooldowns[SB] and PB.Cooldowns[SA][2] and PB.Cooldowns[SA][2] == PB.Cooldowns[SB][2]
+           and PB.Cooldowns[SO] and not PB.Cooldowns[SO][2] and not PB.Cooldowns[SP], "the test's spells")
+    local ALT, F1, F2, F3, F4 = key("Zzalt"), key("Zzfa"), key("Zzfb"), key("Zzfc"), key("Zzfd")
+    chars[ALT] = mk(nil, nil, now + 9 * H, nil, now - 5)
+    chars[F1]  = mk(true, now - 2 * H, nil, nil, now + 2 * D)
+    chars[F2]  = mk(true, now - 4 * D, nil, nil, nil)          -- old, said ready
+    chars[F3]  = mk(true, now - 60 * 5, nil, now + 5 * H + 12 * 60, nil)   -- only B saved
+    chars[F4]  = mk(true, nil, now + H, nil, nil)              -- never synced
+    PB.db.contacts = { [F1] = {}, [F2] = {}, [F3] = {}, [F4] = {} }
+
+    local function order(q)
+        local out = {}
+        for _, m in ipairs((OP:FindCrafters(q))) do out[#out + 1] = m.short end
+        return table.concat(out, " ")
+    end
+    -- ready, then soonest, then old syncs by the usual order
+    EXPECT(order("zzcd shared a") == "Zzfa Zzfc Zzalt Zzfb Zzfd", "shared: " .. order("zzcd shared a"))
+    EXPECT(order("zzcd own") == "Zzalt Zzfc Zzfa Zzfb Zzfd", "own: " .. order("zzcd own"))
+    EXPECT(order("zzcd plain") == "Zzalt Zzfa Zzfb Zzfc Zzfd", "plain: " .. order("zzcd plain"))
+
+    if not OP.findFrame then OP:BuildFindPanel() end
+    OP.findFrame:Show()
+    OP.findBox:SetText("zzcd shared a"); OP:RefreshFind()
+    local rows = OP.findCtx.rows
+    local function who(i) return rows[i].whoText:GetText() or "" end
+    local function ends(i, s) local w = who(i); return w:sub(-#s) == s end
+    EXPECT(ends(1, "300|r  |cff00ff00Ready|r"), "ready: " .. who(1))
+    EXPECT(ends(2, "300|r  |cffff8800Ready in 5h 12m|r"), "shared timer: " .. who(2))
+    EXPECT(ends(3, "300|r  |cffff8800Ready in 9h 0m|r"), "alt: " .. who(3))
+    EXPECT(ends(4, "300|r  |cff808080Ready, synced 4d ago|r"), "old: " .. who(4))
+    EXPECT(ends(5, "300|r  |cff808080Ready in 1h 0m, never synced|r"), "never: " .. who(5))
+
+    -- the hover adds a fresh sync's age; none for an alt
+    local tip, keepAdd = {}, GameTooltip.AddLine
+    GameTooltip.AddLine = function(_, s) tip[#tip + 1] = s end
+    rows[2]:GetScript("OnEnter")(rows[2])
+    EXPECT(tip[2] == "Cooldown: |cffff8800Ready in 5h 12m|r|cffb3b3b3, synced 5m ago|r", "hover: " .. tostring(tip[2]))
+    tip = {}
+    rows[3]:GetScript("OnEnter")(rows[3])
+    EXPECT(tip[2] == "Cooldown: |cffff8800Ready in 9h 0m|r", "alt hover: " .. tostring(tip[2]))
+
+    -- the times count down while it shows, and a cast shows with no search
+    now = now + 12 * 60
+    local tick = OP.findCtx.listFrame:GetScript("OnUpdate")
+    tick(OP.findCtx.listFrame, 10)
+    EXPECT(ends(2, "Ready in 5h 12m|r"), "repainted too soon: " .. who(2))
+    tick(OP.findCtx.listFrame, 21)
+    EXPECT(ends(2, "Ready in 5h 0m|r"), "no countdown: " .. who(2))
+    chars[ALT].professions[PROF].recipes["Zzcd Shared B"].cooldownReadyAt = now + 20 * H
+    OP:PaintFind()
+    EXPECT(ends(3, "Ready in 20h 0m|r"), "a cast: " .. who(3))
+
+    -- the setting: at 7 days the 4 day old sync counts, so it is ready
+    PB.db.settings.cooldownStaleDays = 7
+    OP:RefreshFind()
+    EXPECT(rows[2]._match.short == "Zzfb" and ends(2, "|cff00ff00Ready|r"), "7 days: " .. who(2))
+    PB.db.settings.cooldownStaleDays = nil
+
+    -- a plain recipe: the line as before, no hover line
+    OP.findBox:SetText("zzcd plain"); OP:RefreshFind()
+    EXPECT(ends(1, PROF .. " 300|r"), "plain: " .. who(1))
+    tip = {}
+    rows[1]:GetScript("OnEnter")(rows[1])
+    EXPECT(#tip == 2 and tip[2]:find("^Open "), "plain hover: " .. tostring(tip[2]))
+    GameTooltip.AddLine = keepAdd
+
+    -- the order view, opened from the row: the cooldown line says the sync
+    OP.findBox:SetText("zzcd shared b"); OP:RefreshFind()
+    local function open(short, name)
+        TSF:OpenWithCharacter(key(short), PROF); FLUSH()
+        st.selected = name; TSF:RefreshDetailPanel()
+        return TSF.detCanMake:GetText() or ""
+    end
+    local t = open("Zzfc", "Zzcd Shared B")
+    EXPECT(t:find("\n|cffff8800On cooldown: ready in 5h 0m|r |cffb3b3b3(synced 17m ago)|r", 1, true), "order, running: " .. t)
+    t = open("Zzfa", "Zzcd Shared A")
+    EXPECT(t:find("\n|cff00ff00Cooldown ready|r |cffb3b3b3(synced 2h ago)|r", 1, true), "order, ready: " .. t)
+    t = open("Zzfb", "Zzcd Shared A")
+    EXPECT(t:find("\n|cff808080Cooldown ready|r |cff808080(synced 4d ago)|r", 1, true), "order, old: " .. t)
+    t = open("Zzfd", "Zzcd Shared A")
+    EXPECT(t:find("\n|cff808080On cooldown: ready in 48m|r |cff808080(never synced)|r", 1, true), "order, never: " .. t)
+    t = open("Zzalt", "Zzcd Own")
+    EXPECT(t:find("\n|cff00ff00Cooldown ready|r", 1, true) and not t:find("synced", 1, true), "order, alt: " .. t)
+    t = open("Zzfa", "Zzcd Plain")
+    EXPECT(not t:find("synced", 1, true), "order, plain: " .. t)
+    -- the composer is there for a cooldown craft too
+    open("Zzfa", "Zzcd Shared A")
+    EXPECT(st._viewCharKey == key("Zzfa"), "not viewing the friend")
+
+    TSF.frame:Hide(); FLUSH()
+    OP.findBox:SetText(""); OP.findFrame:Hide()
+    time = keepTime
+    PB.db.contacts, PB.db.settings.cooldownStaleDays = keepContacts, keepDays
+    for k in pairs(chars) do if keepChars[k] == nil then chars[k] = nil end end
+end)()
+print("  PASS F146 2.2.10 CD-G: Find a Crafter shows Ready or the time left after each crafter, ready first, then soonest, then old syncs in gray (never synced too); a shared timer counts for all its recipes; the hover, the 30 s countdown, the days setting; the order view says when a friend synced, not an alt; a recipe without a cooldown as before")
+
+print("ALL FOREVER TESTS PASS (147)")

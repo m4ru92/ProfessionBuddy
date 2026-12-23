@@ -4024,16 +4024,31 @@ TSF.FormatCooldown = fmtCooldown
 -- (self or a scanned alt), or "" if none active. Uses the absolute readyAt from
 -- scan time so it stays correct across relog. Appended to the detail "Can make"
 -- line: the \n grows that FontString and its BOTTOMLEFT-anchored dependents shift
--- down on their own, so no layout re-anchoring is needed.
+-- down on their own, so no layout re-anchoring is needed. For a friend or
+-- guildmate it ends with when they synced, and turns gray when that is old.
 function TSF:CooldownSuffix(recipe)
     local viewChar = state._viewCharKey or addon:PlayerKey()
     local prof = DS and DS:GetProfession(viewChar, state.profName)
     local rr = prof and prof.recipes and prof.recipes[recipe.name]
     local readyAt = rr and rr.cooldownReadyAt
     if readyAt and readyAt > time() then
-        return "\n|cffff8800On cooldown: ready in " .. fmtCooldown(readyAt - time()) .. "|r"
+        local note, old = self:CooldownSynced()
+        return "\n" .. (old and "|cff808080" or "|cffff8800") .. "On cooldown: ready in "
+            .. fmtCooldown(readyAt - time()) .. "|r" .. note
     end
     return ""
+end
+
+-- " (synced 4h ago)" when the window shows a friend's or guildmate's
+-- recipes, and whether that is past Settings > Friend data > "Cooldowns
+-- turn gray after" (2.2.10). "" and false for you and your alts.
+function TSF:CooldownSynced()
+    local CDP = addon.CooldownsPanel
+    local char = CDP and state._viewCharKey and DS and DS:GetCharacter(state._viewCharKey)
+    if not (char and char.isRemote) then return "", false end
+    local age = CDP:SyncAge(char)
+    local old = CDP:IsOldAge(age)
+    return " " .. (old and "|cff808080" or "|cffb3b3b3") .. "(" .. CDP:SyncedText(age) .. ")|r", old
 end
 
 -- Green "\nCooldown ready" for a known cooldown craft (the baked
@@ -4047,7 +4062,8 @@ function TSF:CooldownReadySuffix(recipe)
        or state._isLinkedView or self:CooldownSuffix(recipe) ~= "" then
         return ""
     end
-    return "\n|cff00ff00Cooldown ready|r"
+    local note, old = self:CooldownSynced()
+    return "\n" .. (old and "|cff808080" or "|cff00ff00") .. "Cooldown ready|r" .. note
 end
 
 function TSF:BuildDetailPanel(parent)

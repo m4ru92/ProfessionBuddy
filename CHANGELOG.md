@@ -2,6 +2,17 @@
 
 Every ProfessionBuddy release, newest first. Each entry lists what is new, what changed and what was fixed, and whether it works with older versions.
 
+## 2.2.10 - 2026-12-23
+
+Find a Crafter shows whose cooldowns are ready.
+
+<!-- more -->
+
+**New**
+
+- Find a Crafter: a recipe with a cooldown shows Ready in green, or the time left in orange, after each crafter's name. Crafters who are ready list first, then the ones ready soonest. A friend's or guildmate's times turn gray and say when they synced once the sync is older than "Cooldowns turn gray after" in Settings, as on the Cooldowns tab.
+- Recipe details: on a friend's or guildmate's recipe, the cooldown line says how long ago they synced, so you know how recent it is before you order. It turns gray when the sync is old.
+
 ## 2.2.9 - 2026-12-22
 
 The recipe list has favorites and a Materials filter, and the detail panel can total its prices. The Shuffle tab's per hour counts the casts for crafted materials. On WoW: Forever, recipes keep their colors at a skill cap, and there are six more recipes.
