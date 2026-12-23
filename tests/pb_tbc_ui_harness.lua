@@ -874,6 +874,35 @@ local function U19()
     local v = P:VendorShuffle({ name = "Light Leather" }, "Leatherworking")
     EXPECT(v and v.cost == 3 and v.sell == 5 and v.profit == 2 and v.seconds == 3.5,
            "Light Leather: " .. tostring(v and v.cost) .. " " .. tostring(v and v.sell) .. " " .. tostring(v and v.seconds))
+    -- 2.2.9 (Kluga): an alt makes Coarse Dynamite's 3 Coarse Blasting
+    -- Powder cheaper than buying it, so per hour counts 4 casts
+    do
+        local chars = PB.db.characters
+        local keepGII, keepAPI = GetItemInfo, Auctionator.API.v1.GetAuctionPriceByItemID
+        chars["Altie-Realm"] = { professions = { Engineering = { recipes = {
+            ["Coarse Dynamite"] = {}, ["Coarse Blasting Powder"] = {} } } } }
+        Auctionator.API.v1.GetAuctionPriceByItemID = function(_, id) return ({ [2836] = 5, [4364] = 100, [2589] = 10 })[id] end
+        GetItemInfo = function(id)
+            if id == 4365 then return "Coarse Dynamite", nil, 1, 5, 1, "Trade Goods", "x", 20, "", 1, 75 end
+            return keepGII(id)
+        end
+        GetSpellInfo = function(id)
+            if id == 3931 then return "Coarse Dynamite", nil, "icon", 5000 end
+            if id == 3929 then return "Coarse Blasting Powder", nil, "icon", 2000 end
+            return keepSpell(id)
+        end
+        P:ResetListCache()
+        local cd = P:VendorShuffle({ name = "Coarse Dynamite" }, "Engineering")
+        EXPECT(cd and math.abs(cd.seconds - 13) < 1e-9 and math.abs(cd.casts - 4) < 1e-9,
+               "Coarse Dynamite with crafted powder: " .. tostring(cd and cd.seconds) .. " " .. tostring(cd and cd.casts))
+        chars["Altie-Realm"] = nil
+        GetItemInfo, Auctionator.API.v1.GetAuctionPriceByItemID = keepGII, keepAPI
+        GetSpellInfo = function(id)
+            if id == 2881 then return "Light Leather", nil, "icon", 3000 end
+            return keepSpell(id)
+        end
+        P:ResetListCache()
+    end
     -- the tab
     if TSF.frame and TSF.frame:IsShown() then TSF.frame:Hide(); FLUSH() end
     UI:Show()
@@ -911,7 +940,7 @@ local function U19()
     P:ResetListCache()
 end
 U19()
-print("  PASS " .. TAG .. "19 2.2.0 TEST-a: vendor shuffle on TBC Anniversary: cast time from GetSpellInfo, the Shuffle tab, the Vendor shuffle View, both swept in combat with rows")
+print("  PASS " .. TAG .. "19 2.2.0 TEST-a: vendor shuffle on TBC Anniversary: cast time from GetSpellInfo, a crafted material's casts counted (2.2.9, Kluga), the Shuffle tab, the Vendor shuffle View, both swept in combat with rows")
 
 -- U20 2.2.0 TEST-a5 (m4ru): your own recipe from the Shuffle tab on TBC
 -- Anniversary: the live window when the profession is open; with it
@@ -1289,11 +1318,12 @@ local function U27()
     EXPECT(list():find("|cff3fc7ff[6]|r", 1, true) and not list():find("cff00ff00[", 1, true), "bank only list: " .. list())
     EXPECT(can():find("|cffff4444Can make: 0|r|cff3fc7ff, 6 with bank|r", 1, true) and not can():find("missing", 1, true),
            "bank only Can make: " .. can())
-    -- the bank adds nothing: no azure, the name back at its own edge
+    -- the bank adds nothing: no azure; the name still stops at the
+    -- count (2.2.9 TEST-E: at any right-hand text, Sushi)
     ITEM_COUNT[2318], kit.numAvail, inv.bank[2318] = 4, 4, nil
     draw()
     EXPECT(not list():find("3fc7ff", 1, true) and not can():find("with bank", 1, true), "no bank part: " .. list() .. " / " .. can())
-    EXPECT(not nameAtCounts() or PB.Prices:ListProfitOn(), "the name stops at the counts with no bank count")
+    EXPECT(nameAtCounts(), "the name does not stop at the count with no bank count")
     -- two of a material: the bank's 3 make 1 more, a leftover 1 makes none
     kit.reagents = { { itemID = 2318, count = 2, name = "Light Leather" } }
     ITEM_COUNT[2318], kit.numAvail, inv.bank[2318] = 4, 2, 3
@@ -2594,4 +2624,279 @@ print("  PASS " .. TAG .. "49 2.2.8 on TBC Anniversary: the Guild tab built with
 end)()
 print("  PASS " .. TAG .. "50 2.2.8 TEST-B on TBC Anniversary: the Guild Board filter text kept across a reload per character, cleared by Reset window layout")
 
-print("ALL TBC WINDOW TESTS PASS (" .. LOOK .. ", 50)")
+-- 51 (2.2.9 TEST-B): the Materials filter on TBC Anniversary, a trade skill
+-- (Leatherworking) and the Craft API (Enchanting): counts from saved bags,
+-- bank and alts on this realm only, in Source's spot on Known only.
+;(function()
+    local st = TSF.state
+    local chars = PB.db.characters
+    local me = PB:PlayerKey()
+    local function close()
+        if TSF.frame and TSF.frame:IsShown() then TSF.frame:Hide() end
+        FLUSH()
+        if TBC.open == "trade" then CLOSE_TRADE() elseif TBC.open == "craft" then CLOSE_CRAFT() end
+    end
+    local function opt(dd, v)
+        for _, o in ipairs(dd.optionBtns) do if o.value == v then o:GetScript("OnClick")(o); return end end
+        error("no option " .. v)
+    end
+    local function view(v)
+        for _, o in ipairs(TSF.viewDropdown.optionBtns) do
+            if o.value:match("^" .. v) then o:GetScript("OnClick")(o); return end
+        end
+        error("no view " .. v)
+    end
+    local function names()
+        local t = {}
+        for _, r in ipairs(st.recipes) do if not r.isHeader then t[#t + 1] = r.name end end
+        table.sort(t)
+        return table.concat(t, ",")
+    end
+    local keepMine = chars[me].inventory
+    -- Ruined Leather Scraps 2934 (Light Leather needs 3), Strange Dust 10940
+    chars[me].inventory = { bags = { [2934] = 2 }, bank = { [2934] = 1 } }
+    chars["Nearalt-Realm"] = { faction = "Alliance", inventory = { bags = {}, bank = { [10940] = 1 } } }
+    chars["Faralt-OtherRealm"] = { faction = "Alliance", inventory = { bags = { [10940] = 5 }, bank = {} } }
+    chars["Hordealt-Realm"] = { faction = "Horde", inventory = { bags = { [10940] = 5 }, bank = {} } }
+    chars["Pal-Realm"] = { isRemote = true, faction = "Alliance", inventory = { bags = { [10940] = 5 }, bank = {} } }
+
+    close(); OPEN_TRADE()
+    st.searchText = ""
+    view("Known")
+    local MD = TSF.materialsDropdown
+    EXPECT(MD and MD:IsShown() and not TSF.sourceDropdown:IsShown(), "Known: Materials not in place of Source")
+    local lp, sp = rawget(MD, "_lastPoint"), rawget(TSF.sourceDropdown, "_lastPoint")
+    EXPECT(lp and sp and lp[2] == sp[2] and lp[4] == sp[4] and lp[5] == sp[5], "Materials not in Source's spot")
+    view("Missing")
+    EXPECT(not MD:IsShown() and TSF.sourceDropdown:IsShown(), "Missing showed Materials")
+    view("Known")
+    EXPECT(names() == "Handstitched Leather Boots,Light Leather", "Leatherworking to start: " .. names())
+    opt(MD, "Bags")
+    EXPECT(names() == "", "Bags, 2 scraps of 3: " .. names())
+    opt(MD, "Bags + bank")
+    -- the Boots' row has no materials, so PB cannot confirm them
+    EXPECT(names() == "Light Leather", "Bags + bank: " .. names())
+    opt(MD, "All")
+    close()
+
+    OPEN_CRAFT()
+    view("Known")
+    EXPECT(st.isCraftWindow and names() == "Enchant Bracer - Minor Health", "Enchanting to start: " .. names())
+    opt(MD, "Bags + bank")
+    EXPECT(names() == "", "Bags + bank counted dust: " .. names())
+    opt(MD, "Bags + bank + alts")
+    EXPECT(names() == "Enchant Bracer - Minor Health", "the alt's banked dust not counted: " .. names())
+    -- without the same-realm alt: another realm's alt, a Horde alt and a friend do not count
+    chars["Nearalt-Realm"] = nil
+    TSF:RefreshRecipeList()
+    EXPECT(names() == "", "another realm, faction or a friend counted: " .. names())
+    opt(MD, "All")
+    close()
+
+    chars[me].inventory = keepMine
+    chars["Faralt-OtherRealm"], chars["Hordealt-Realm"], chars["Pal-Realm"] = nil, nil, nil
+end)()
+print("  PASS " .. TAG .. "51 2.2.9 TEST-B on TBC Anniversary: the Materials filter in Source's spot on Known only; Leatherworking from bags, then bags and bank, a row with no materials left out; Enchanting (the Craft API) from a same-realm alt's bank, never another realm's alt, a Horde alt or a friend")
+
+-- 52 (2.2.9 TEST-C): on TBC Anniversary the game keeps real colors at a
+-- cap, so only the hint is new: "train the next rank" after a known,
+-- colored recipe's Difficulty at a cap below 375, never at 375. Materials
+-- and View drop one font size only when the label does not fit.
+;(function()
+    local st = TSF.state
+    if TSF.frame and TSF.frame:IsShown() then TSF.frame:Hide() end
+    FLUSH()
+    if TBC.open == "trade" then CLOSE_TRADE() elseif TBC.open == "craft" then CLOSE_CRAFT() end
+    OPEN_TRADE()
+    st.searchText, st.showTab = "", "known"
+    TSF:RefreshRecipeList()
+    local rec
+    for _, r in ipairs(st.recipes) do if not rec and not r.isHeader and r.isKnown then rec = r end end
+    EXPECT(rec, "no known recipe")
+    local keepDiff, keepSkill, keepMax = rec.difficulty, st.skillLevel, st.maxSkill
+    rec.difficulty = "optimal"
+    local said
+    rawset(TSF.detDiff, "SetText", function(_, t) said = t end)
+    local hint = "(train the next rank to gain skill)"
+    st.selected = rec.name
+    st.skillLevel, st.maxSkill = 150, 150
+    TSF:RefreshDetailPanel()
+    EXPECT(said and said:find("Difficulty: Orange", 1, true) and said:find(hint, 1, true), "no hint at 150/150: " .. tostring(said))
+    st.skillLevel, st.maxSkill = 375, 375
+    TSF:RefreshDetailPanel()
+    EXPECT(said and not said:find(hint, 1, true), "hint at 375/375: " .. tostring(said))
+    st.skillLevel, st.maxSkill = 149, 150
+    TSF:RefreshDetailPanel()
+    EXPECT(said and not said:find(hint, 1, true), "hint below the cap: " .. tostring(said))
+    rec.difficulty = "trivial"
+    st.skillLevel, st.maxSkill = 150, 150
+    TSF:RefreshDetailPanel()
+    EXPECT(said and not said:find(hint, 1, true), "hint on a grey recipe: " .. tostring(said))
+    rawset(TSF.detDiff, "SetText", nil)
+    rec.difficulty, st.skillLevel, st.maxSkill = keepDiff, keepSkill, keepMax
+
+    local MD, VD = TSF.materialsDropdown, TSF.viewDropdown
+    local mw, vw = rawget(MD, "_size")[1], rawget(VD, "_size")[1]
+    local sw = rawget(TSF.sortDropdown, "_size")[1]
+    EXPECT(mw == 151 and vw == 160 and sw == 119, "widths " .. mw .. " " .. vw .. " " .. sw)
+    rawset(GameFontNormalSmall, "GetFont", function() return "Fonts\\FRIZQT__.TTF", 10, "" end)
+    local function fit(dd, label, w)
+        local size
+        rawset(dd.btnText, "SetFont", function(_, _, s) size = s end)
+        rawset(dd.btnText, "GetUnboundedStringWidth", function() return w end)
+        dd:SetValue(label)
+        rawset(dd.btnText, "SetFont", nil); rawset(dd.btnText, "GetUnboundedStringWidth", nil)
+        return size
+    end
+    EXPECT(fit(MD, "Bags + bank + alts", 140) == 9, "Materials did not shrink")
+    EXPECT(fit(MD, "Bags", 75) == 10, "Materials shrank when it fit")
+    EXPECT(fit(VD, "Learnable now (888)", 125) == nil, "View changed its font")
+    rawset(GameFontNormalSmall, "GetFont", nil)
+    MD:SetValue("All"); VD:SetValue("Known")
+    st.selected = nil
+    TSF.frame:Hide(); FLUSH(); CLOSE_TRADE()
+end)()
+print("  PASS " .. TAG .. "52 2.2.9 TEST-C on TBC Anniversary: the train-the-next-rank hint on a known colored recipe at 150/150, never at 375/375, below the cap or on a grey recipe; Materials drops one font size only when the label does not fit, View never; Sort 119, Materials 151, View 160 wide")
+
+-- 53 (2.2.9 TEST-D): favorites and Show totals on TBC Anniversary. The
+-- detail panel's star puts a recipe in a Favorites group at the top, once;
+-- Show totals under the price line totals it for Can make, or for the
+-- Craft box when that is above 1 and below Can make.
+;(function()
+    local st = TSF.state
+    local P = PB.Prices
+    local function plain(t)
+        return ((t or ""):gsub("|T[^|]*|t", function(icon)
+            return icon:find("GoldIcon") and "g" or icon:find("SilverIcon") and "s" or "c"
+        end):gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", ""))
+    end
+    if TSF.frame and TSF.frame:IsShown() then TSF.frame:Hide() end
+    FLUSH()
+    if TBC.open == "trade" then CLOSE_TRADE() elseif TBC.open == "craft" then CLOSE_CRAFT() end
+    local keepS = { S.showPrices, S.priceAuctionator, S.priceVendorSell, S.priceBetterSale, S.showPriceTotals }
+    S.showPrices, S.priceAuctionator, S.priceVendorSell, S.priceBetterSale = true, true, true, false
+    Auctionator = { API = { v1 = {
+        GetAuctionPriceByItemID = function(_, id) return ({ [2934] = 10, [2318] = 50 })[id] end,
+        GetAuctionAgeByItemID = function() return 0 end,
+    } } }
+    OPEN_TRADE()
+    st.searchText, st.showTab, st.sortBy, st.collapsed = "", "all", "Category", {}
+    TSF:RefreshRecipeList()
+
+    -- favorites
+    local favs = PB:FavoriteRecipes()
+    st.selected = "Light Leather"
+    local rec = TSF:GetSelectedRecipe()
+    EXPECT(rec, "no Light Leather")
+    TSF:RefreshDetailPanel()
+    TSF.favBtn:GetScript("OnClick")(TSF.favBtn)
+    EXPECT(PB:IsFavoriteRecipe(rec.spellID, st.profName, rec.name), "TBC: the star did not save")
+    local n = 0
+    for _, e in ipairs(st.recipes) do if e.name == "Light Leather" then n = n + 1 end end
+    EXPECT(st.recipes[1].name == "Favorites" and st.recipes[2].name == "Light Leather" and n == 1,
+           "TBC: no Favorites group: " .. tostring(st.recipes[1].name))
+    TSF.favBtn:GetScript("OnClick")(TSF.favBtn)
+    EXPECT(next(favs) == nil and st.recipes[1].name ~= "Favorites", "TBC: unstar")
+
+    -- Show totals
+    local keepKnown = rec.isKnown
+    rec.isKnown = true
+    local cb, line, box = TSF.detTotalsCB, TSF.detTotals, TSF.qtyBox
+    -- a pick sets the Craft box to 1 (ResetQtyOnPick); st.selected does not
+    box:SetText("1")
+    TSF:RefreshDetailPanel()
+    local r = TSF.detPriceHover.result
+    EXPECT(r and cb:IsShown() and not line:IsShown(), "TBC: off")
+    rawset(cb, "GetChecked", function() return true end); cb:GetScript("OnClick")(cb)
+    local function want(k)
+        return "Total for " .. k .. " crafts: Cost " .. plain(P:Money(r.cost * k)) .. ", Auction " .. plain(P:Money(r.sell * k))
+            .. ", vendor " .. plain(P:Money(r.vendorSell * k)) .. ", Profit " .. plain(P:SignedMoney(r.profit * k))
+    end
+    -- the Can make the panel shows (the fixture's bags decide it)
+    local k = TSF._detAvail
+    EXPECT(k and k >= 3, "TBC Can make: " .. tostring(k))
+    EXPECT(S.showPriceTotals == true and line:IsShown() and plain(line:GetText()) == want(k),
+           "TBC x " .. k .. ": " .. plain(line:GetText()) .. " / " .. want(k))
+    box:SetText("2"); box:GetScript("OnTextChanged")(box)
+    EXPECT(plain(line:GetText()) == want(2), "TBC box 2: " .. plain(line:GetText()))
+    box:SetText("1"); box:GetScript("OnTextChanged")(box)
+    EXPECT(plain(line:GetText()) == want(k), "TBC box 1: " .. plain(line:GetText()))
+    rawset(cb, "GetChecked", function() return false end); cb:GetScript("OnClick")(cb)
+    rawset(cb, "GetChecked", nil)
+    EXPECT(S.showPriceTotals == false, "TBC: off again")
+    rec.isKnown = keepKnown
+    S.showPrices, S.priceAuctionator, S.priceVendorSell, S.priceBetterSale, S.showPriceTotals =
+        keepS[1], keepS[2], keepS[3], keepS[4], keepS[5]
+    Auctionator = nil
+    st.selected = nil
+    TSF.frame:Hide(); FLUSH(); CLOSE_TRADE()
+end)()
+print("  PASS " .. TAG .. "53 2.2.9 TEST-D on TBC Anniversary: the favorite star puts a recipe in a Favorites group on top, once, and unstar takes it out; Show totals under the price line for Can make, the Craft box above 1 counts, 1 does not, saved")
+
+-- 54 (2.2.9 TEST-E): grey recipes by learn level, highest first, a row
+-- name stopping at any right-hand text, and Source 151 wide like
+-- Materials, on TBC Anniversary.
+;(function()
+    local st = TSF.state
+    local P = PB.Prices
+    if TSF.frame and TSF.frame:IsShown() then TSF.frame:Hide() end
+    FLUSH()
+    if TBC.open == "trade" then CLOSE_TRADE() elseif TBC.open == "craft" then CLOSE_CRAFT() end
+    OPEN_TRADE()
+    local fakes = { { "PB Grey Low", 50 }, { "PB Grey Top B", 200 }, { "PB Grey Mid", 120 }, { "PB Grey Top A", 200 } }
+    for i, f in ipairs(fakes) do
+        st.allRecipes[f[1]] = { name = f[1], difficulty = "trivial", skillReq = f[2], category = "PB Test Greys",
+                                spellID = 999100 + i, numAvail = 0 }
+        table.insert(st.recipeOrder, f[1])
+    end
+    local function order(sortBy, asc)
+        st.searchText, st.showTab, st.sortBy, st.sortAsc, st.collapsed = "", "known", sortBy, asc, {}
+        TSF:RefreshRecipeList()
+        local got = {}
+        for _, e in ipairs(st.recipes) do
+            if not e.isHeader and e.category == "PB Test Greys" then got[#got + 1] = e.name end
+        end
+        return table.concat(got, ", ")
+    end
+    local high = "PB Grey Top A, PB Grey Top B, PB Grey Mid, PB Grey Low"
+    EXPECT(order("Category", true) == high, "TBC Category ^: " .. order("Category", true))
+    EXPECT(order("Category", false) == high, "TBC Category v: " .. order("Category", false))
+    EXPECT(order("Skill-ups", true) == high, "TBC Skill-ups ^: " .. order("Skill-ups", true))
+    EXPECT(order("Skill-ups", false) == "PB Grey Low, PB Grey Mid, PB Grey Top A, PB Grey Top B",
+           "TBC Skill-ups v: " .. order("Skill-ups", false))
+    for _, f in ipairs(fakes) do
+        st.allRecipes[f[1]] = nil
+        for i = #st.recipeOrder, 1, -1 do
+            if st.recipeOrder[i] == f[1] then table.remove(st.recipeOrder, i) end
+        end
+    end
+
+    local keepShows = rawget(P, "ListShows")
+    P.ListShows = function() return "none" end
+    local checked = 0
+    for _, tab in ipairs({ "known", "missing" }) do
+        st.showTab, st.sortBy, st.sortAsc = tab, "Skill-ups", true
+        TSF:RefreshRecipeList()
+        for _, row in ipairs(TSF.listRows) do
+            local rt = row:IsShown() and row.rightText:GetText()
+            local lp = rawget(row.nameText, "_lastPoint")
+            if rt and rt ~= "" and lp and lp[1] == "RIGHT" then
+                checked = checked + 1
+                EXPECT(lp[2] == row.rightText and lp[3] == "LEFT", "TBC " .. tab .. ": name runs under \"" .. rt .. "\"")
+            end
+        end
+    end
+    EXPECT(checked >= 2, "TBC: no rows with right-hand text checked: " .. checked)
+    P.ListShows = keepShows
+
+    EXPECT(rawget(TSF.sourceDropdown, "_size")[1] == 151, "TBC Source " .. rawget(TSF.sourceDropdown, "_size")[1])
+    local used = 12 + rawget(TSF.sortDropdown, "_size")[1] + 4 + rawget(TSF.catDropdown, "_size")[1] + 4
+        + rawget(TSF.diffDropdown, "_size")[1] + 4 + rawget(TSF.sourceDropdown, "_size")[1] + 4
+        + rawget(TSF.viewDropdown, "_size")[1] + 12
+    EXPECT(used == rawget(TSF.frame, "_size")[1], "TBC toolbar adds up to " .. used)
+    st.showTab, st.sortBy, st.sortAsc = "all", "Category", true
+    TSF.frame:Hide(); FLUSH(); CLOSE_TRADE()
+end)()
+print("  PASS " .. TAG .. "54 2.2.9 TEST-E on TBC Anniversary: grey recipes by learn level, highest first (lowest for Skill-ups v), same level A to Z; a row name stops at any right-hand text; Source 151 wide, ending 4 short of View")
+
+print("ALL TBC WINDOW TESTS PASS (" .. LOOK .. ", 54)")

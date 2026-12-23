@@ -122,8 +122,19 @@ local DIFFICULTY = { [0] = "optimal", [1] = "medium", [2] = "easy", [3] = "trivi
 -- A recipe that cannot give a skill-up is grey, whatever its tier says.
 -- This also covers the recipes with no skill-up range at all (the camp
 -- abilities and the Adaptive gear), which would otherwise have no color.
-local function Difficulty(info)
-    if not info.canSkillUp then return "trivial" end
+-- At a skill cap the game says no recipe can skill up, so a known recipe
+-- with a range takes its color from that range instead, the way TBCCA
+-- keeps its colors at a cap (Hircus 2026-12-15). skill and maxSkill come
+-- from OpenInfo; without them the recipe stays grey as before.
+local function Difficulty(info, recipeID, skill, maxSkill)
+    if not info.canSkillUp then
+        local SR = addon.SkillRange
+        if SR and skill and maxSkill and maxSkill > 0 and skill >= maxSkill then
+            local sr = SR.Get({ name = info.name, spellID = recipeID })
+            if sr then return SR.Diff(sr, skill) end
+        end
+        return "trivial"
+    end
     return DIFFICULTY[info.relativeDifficulty] or "trivial"
 end
 
@@ -311,7 +322,8 @@ end
 -- wins, so a name is never listed twice.
 function Source:ReadOpenWindow(isCraft)
     local win = { rows = {}, collapsedHeader = false }
-    if isCraft or not self:OpenInfo() then return win end
+    local open = not isCraft and self:OpenInfo()
+    if not open then return win end
 
     local T = C_TradeSkillUI
     local categoryName = {}
@@ -344,7 +356,7 @@ function Source:ReadOpenWindow(isCraft)
                 name       = info.name,
                 index      = recipeID,
                 recipeID   = recipeID,
-                difficulty = Difficulty(info),
+                difficulty = Difficulty(info, recipeID, open.skillLevel, open.maxSkillLevel),
                 numAvail   = T.GetCraftableCount and T.GetCraftableCount(recipeID) or 0,
                 itemLink   = itemLink,
                 recipeLink = (T.GetRecipeLink and T.GetRecipeLink(recipeID)) or ("enchant:" .. recipeID),
@@ -363,7 +375,9 @@ function Source:GetRowState(index, isCraft)
     local T = C_TradeSkillUI
     local info = T.GetRecipeInfo(index)
     if not info then return nil end
-    return Difficulty(info), T.GetCraftableCount and T.GetCraftableCount(index) or 0
+    local open = self:OpenInfo()
+    return Difficulty(info, index, open and open.skillLevel, open and open.maxSkillLevel),
+        T.GetCraftableCount and T.GetCraftableCount(index) or 0
 end
 
 -- The game repeats the cast qty times itself, as DoTradeSkill does on

@@ -19,7 +19,7 @@
 
 ## Screenshots
 
-The screenshots are from WoW: Forever. TBC Classic Anniversary uses the same windows, without the Forever-only options.
+The screenshots are from WoW: Forever, except the Classic look, which is from TBC Classic Anniversary. TBC Classic Anniversary uses the same windows, without the Forever-only options.
 
 ### Window style
 
@@ -30,16 +30,16 @@ The screenshots are from WoW: Forever. TBC Classic Anniversary uses the same win
 
 ProfessionBuddy asks once which look to use, and Settings, Window style changes it later. The other screenshots show Modern.
 
+![The question that asks which look to use](media/LookPicker.png)
+
 ### Profession window
 
 |  |  |
 | :---: | :---: |
-| ![Material Calculator](media/MaterialCalc.png) | ![A missing recipe](media/MissingRecipe_TrainerLearnable.png) |
-| Material calculator: full reagent tree and shopping list | A missing recipe with its learn level and trainer |
-| ![Learnable now](media/MainWindow_LearnableNow_Trainer.png) | ![Search by material](media/MainWindow_SearchByMaterial.png) |
-| Learnable now, filtered to trainer recipes | Search by material finds every recipe that uses it |
-| ![Share a recipe](media/MainWindow_ShareSelection.png) |  |
-| Share a recipe's link to guild, party, raid, or say |  |
+| ![Material Calculator](media/MaterialCalc.png) | ![Search by material](media/MainWindow_SearchByMaterial.png) |
+| Material calculator: full reagent tree and shopping list | Search by material finds every recipe that uses it |
+| ![Learnable now](media/MainWindow_LearnableNow_Trainer.png) | ![Trainer window](media/TrainerSkillUps.png) |
+| Learnable now, filtered to trainer recipes | Skill-up levels on every recipe at a trainer |
 
 ### WoW: Forever
 
@@ -63,7 +63,20 @@ The first time a profession opens, ProfessionBuddy asks how to show the recipes 
 | ![Crafting orders and history](media/OrdersHistory.png) | ![Guild board and Find a Crafter](media/OrdersTab_GuildBoard_FindACrafter.png) |
 | Friend-to-friend crafting orders and order history | Guild order board and Find a Crafter |
 
+### Shuffle and cooldowns
+
+|  |  |
+| :---: | :---: |
+| ![Vendor shuffle](media/ShuffleTab.png) | ![Crates and writs](media/Shuffle_CratesWrits.png) |
+| Crafts a vendor pays more for than their materials cost | WoW: Forever crates and writs, and what each costs to fill |
+| ![Cooldowns](media/CooldownsTab.png) |  |
+| Crafts with a cooldown, and when each is ready |  |
+
 ### Tooltips
+
+![Item tooltip](media/ItemTooltip.png)
+
+An item's tooltip lists the recipes that use it, who can craft it, and who holds it.
 
 |  |  |  |
 | :---: | :---: | :---: |
@@ -78,12 +91,14 @@ The first time a profession opens, ProfessionBuddy asks how to show the recipes 
 
 - **Cross-character view.** See every character's professions, known recipes, and bag and bank inventory in one place, without logging in and out.
 - **Material calculator.** Resolves the full reagent tree, including intermediate crafts, subtracts what you already own across your characters, and produces a shopping list.
-- **Prices and profit.** What a craft costs, what it sells for, and the profit, from Auctionator, TSM, the auction prices ProfessionBuddy records while you browse, and vendor prices. The recipe list can show the cost or the profit beside each recipe and sort by either, and the Material Calculator prices what you still need to buy.
+- **Prices and profit.** What a craft costs, what it sells for, and the profit, from Auctionator, TSM, the auction prices ProfessionBuddy records while you browse, and vendor prices. Tick Show totals to see the same figures for every craft you can make. The recipe list can show the cost or the profit beside each recipe and sort by either, and the Material Calculator prices what you still need to buy.
 - **Vendor shuffle.** The Shuffle tab lists the crafts a vendor pays more for than their materials cost, for you, your alts, your friends and your guildmates, with the profit and about how much an hour.
 - **Crafting orders.** Request a craft from a friend or guildmate running ProfessionBuddy. The request, accept, crafted, and received steps run with chat notifications, a queue, and history. If a friend is offline, the order queues and sends the next time you are both online.
 - **Guild board.** Post an order to your whole guild, claim what others post, and get a chat line when someone posts a recipe you know. Find a crafter searches your guild by recipe or item.
 - **Friends and guild data sharing.** See your contacts', group members' and guildmates' professions, recipes, and materials. On TBC Classic Anniversary, your Battle.net friends' characters can join your contacts as they log in.
 - **Search by name or material.** The Search box finds recipes by name or by any material they use. Learnable now lists what you can learn at your current skill.
+- **Recipe favorites.** Click the star next to Share to pin a recipe in a Favorites group at the top of the recipe list. All your characters share the same favorites.
+- **Materials filter.** On the Known and Vendor shuffle views, show only the recipes you have the materials for, from your bags, your bank, or your alts.
 - **Sort the recipe list.** Sort by category, skill-ups, name, profit, cost, or rarity. Rarity keeps the categories and puts the best items first in each.
 - **Tooltips.** "Craftable by" shows who can make an item, "Used in" shows which recipes use a reagent, and gathering nodes and skinnable mobs show the skill they need and what they drop.
 - **Recipe tools.** Every tool a recipe needs shows in the detail panel, from Enchanting rods to a Blacksmith Hammer, green when a character has one and red when not, with the crafting station it needs, such as a Tanning Rack or an Anvil.

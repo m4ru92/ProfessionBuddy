@@ -208,6 +208,17 @@ local function DiffColor(diff)
     return DIFF_COLORS[diff] or DIFF_COLORS.trivial
 end
 
+-- After a known recipe's Difficulty line when the skill sits at a cap
+-- below the client's highest one: the color says what the recipe gives
+-- once the next rank is trained (Hircus 2026-12-15, m4ru 12-16).
+local CAP_RANK_HINT = " |cff888888(train the next rank to gain skill)|r"
+
+-- A favorite recipe's star before its name when the row has no icon.
+local FAV_STAR_INLINE = "|TInterface\\Common\\FavoritesIcon:12:12|t "
+-- The Favorites group's header key; no category is named this.
+local FAV_GROUP_KEY = "__favorites__"
+local REST_GROUP_KEY = "__recipes__"
+
 -- Compute difficulty tier from a skillRange array + character skill level
 -- sr[1] <= sr[2] holds for every skillRange in Data/*.lua, so a separate
 -- "below sr[1]" test could never be the one that fires; sr[2] covers it.
@@ -305,6 +316,11 @@ local SKILLUP_NOGREY = "No Gray"
 local SKILLUP_OPTIONS = { "All", SKILLUP_NOGREY, "Orange", "Yellow", "Green", "Gray" }
 local SOURCE_OPTIONS  = { "All", "Trainer", "Vendor", "Drop", "Quest", "Reputation",
                           "Discovery", "Automatic", "Undetermined" }
+-- Materials (2.2.9) keeps the recipes you have the materials for, counted
+-- from PB's saved bags and bank. It shows in the Known and Vendor shuffle
+-- views, in Source's spot.
+local MATERIALS_OPTIONS = { "All", "Bags", "Bags + bank", "Bags + bank + alts" }
+local MATERIALS_TIP = "Show only recipes you have the materials for. Bank counts are from your last bank visit. Alts' counts are from their last login. Friends and opposite-faction alts are not counted."
 
 -- Professions whose static skillRange NUMBERS are known-unreliable, so we
 -- suppress the threshold-number DISPLAY for them (difficulty COLOR/tier
@@ -404,6 +420,7 @@ local state = {
     searchText   = "",
     filterDiff   = "All",   -- Skill Up: color of a known recipe
     filterSource = "All",   -- Source: where a missing recipe comes from
+    filterMaterials = "All", -- Materials: recipes you have the materials for
     filterCat    = "All",
     sortBy       = "Category",
     sortAsc      = true,
@@ -2203,7 +2220,7 @@ local function AddQtyStepButtons(parent, box, x, y, width, height)
     return x + height + 2, width - 2 * height - 4, minus, plus
 end
 
-local function CreateDropdown(parent, width, options, defaultVal, onChange, prefix)
+local function CreateDropdown(parent, width, options, defaultVal, onChange, prefix, tooltip)
     local container = CreateFrame("Frame", nil, parent)
     container:SetSize(width, 20)
     container.prefix = prefix or ""
@@ -2261,7 +2278,34 @@ local function CreateDropdown(parent, width, options, defaultVal, onChange, pref
         return val
     end
 
+    -- A button with shrinkToFit set drops its label one font size when the
+    -- label is wider than the button's text area (20 px of the width goes
+    -- to the padding and the arrow); still too wide, it wraps as before.
+    -- Materials sets it (m4ru 2026-12-20).
+    local textW = width - 20
+    function container:SetLabel(text)
+        self.btnText:SetText(text)
+        if self.shrinkToFit ~= true then return end
+        local font, size, flags = GameFontNormalSmall:GetFont()
+        if type(size) ~= "number" then return end
+        local fs = self.btnText
+        fs:SetFont(font, size, flags)
+        local w = fs.GetUnboundedStringWidth and fs:GetUnboundedStringWidth() or fs:GetStringWidth()
+        if type(w) == "number" and w > textW then fs:SetFont(font, size - 1, flags) end
+    end
+
     btnText:SetText(DisplayText(defaultVal))
+
+    -- An optional tooltip on the button, titled with the label (Materials)
+    if tooltip then
+        btn:SetScript("OnEnter", function(b)
+            GameTooltip:SetOwner(b, "ANCHOR_RIGHT")
+            GameTooltip:SetText((container.prefix:gsub(":%s*$", "")))
+            GameTooltip:AddLine(tooltip, 1, 1, 1, true)
+            GameTooltip:Show()
+        end)
+        btn:SetScript("OnLeave", function() GameTooltip:Hide() end)
+    end
 
     -- Option buttons are POOLED. WoW frames are never garbage collected, so
     -- creating a fresh set per call (this runs three times per recipe-list
@@ -2297,7 +2341,7 @@ local function CreateDropdown(parent, width, options, defaultVal, onChange, pref
                     local val = b.value
                     if self.disabledOpts[val] then return end
                     self.selectedValue = val
-                    self.btnText:SetText(DisplayText(val))
+                    self:SetLabel(DisplayText(val))
                     self.listFrame:Hide()
                     if onChange then onChange(val) end
                 end)
@@ -2349,7 +2393,7 @@ local function CreateDropdown(parent, width, options, defaultVal, onChange, pref
 
     function container:SetValue(displayVal, rawVal)
         self.selectedValue = rawVal or displayVal
-        self.btnText:SetText(DisplayText(displayVal))
+        self:SetLabel(DisplayText(displayVal))
     end
 
     local function PositionList()
@@ -3267,7 +3311,9 @@ function TSF:BuildToolbar(parent)
         local arrow = state.sortAsc and " ^" or " v"
         return "Sort: " .. state.sortBy .. arrow
     end
-    self.sortDropdown = CreateDropdown(parent, 140,
+    -- 119 wide (2.2.9; was 140): its 21 px went to Materials, and the
+    -- longest label, "Sort: Skill-ups ^", still fits at full size
+    self.sortDropdown = CreateDropdown(parent, 119,
         {"Category", "Skill-ups", "Name", "Profit", "Cost", "Rarity"}, "Category",
         function(val)
             if state.sortBy == val then
@@ -3308,8 +3354,9 @@ function TSF:BuildToolbar(parent)
 
     -- Source dropdown. Anchored to Skill Up even while that one is hidden,
     -- so neither moves when the View changes.
-    -- 130 wide: the View dropdown starts 14 past its right edge.
-    self.sourceDropdown = CreateDropdown(parent, 130,
+    -- 151 wide like Materials, which shares its spot: both end 4 short of
+    -- View, as Source did in 2.2.8 before Sort gave up 21 (m4ru 2026-12-20).
+    self.sourceDropdown = CreateDropdown(parent, 151,
         SOURCE_OPTIONS, "All",
         function(val)
             state.filterSource = val
@@ -3318,6 +3365,21 @@ function TSF:BuildToolbar(parent)
         "Source: "
     )
     self.sourceDropdown:SetPoint("LEFT", self.diffDropdown, "RIGHT", 4, 0)
+
+    -- Materials dropdown (2.2.9), in Source's spot: Source hides in the
+    -- Known and Vendor shuffle views, the only two that show this one.
+    -- 151 wide with shrinkToFit: "Bags + bank + alts" fits on one line one
+    -- font size down (m4ru 2026-12-20). The 21 px came from Sort.
+    self.materialsDropdown = CreateDropdown(parent, 151,
+        MATERIALS_OPTIONS, "All",
+        function(val)
+            state.filterMaterials = val
+            self:RefreshRecipeList()
+        end,
+        "Materials: ", MATERIALS_TIP
+    )
+    self.materialsDropdown:SetPoint("LEFT", self.diffDropdown, "RIGHT", 4, 0)
+    self.materialsDropdown.shrinkToFit = true
 
     -- View dropdown (right-aligned)
     self.viewDropdown = CreateDropdown(parent, 160,
@@ -3444,6 +3506,14 @@ function TSF:BuildRecipeList(parent)
         icon:SetSize(ROW_H - 4, ROW_H - 4)
         icon:SetPoint("LEFT", 2, 0)
         row.icon = icon
+
+        -- a favorite's small gold star on the icon's top-left corner
+        local favStar = row:CreateTexture(nil, "OVERLAY")
+        favStar:SetSize(11, 11)
+        favStar:SetPoint("TOPLEFT", icon, "TOPLEFT", -3, 3)
+        favStar:SetTexture("Interface\\Common\\FavoritesIcon")
+        favStar:Hide()
+        row.favStar = favStar
 
         local nameText = row:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
         nameText:SetPoint("LEFT", icon, "RIGHT", 4, 0)
@@ -3672,6 +3742,7 @@ function TSF:UpdateListRows()
 
         row.selectedBg:Hide()
         row.headerBg:Hide()
+        row.favStar:Hide()
 
         if entry then
             row:Show()
@@ -3706,7 +3777,12 @@ function TSF:UpdateListRows()
                 -- more under a subcategory. Only a list with headers
                 -- (Category and Rarity sort, not the Vendor view) indents.
                 local recipeIndent = 0
-                if self._listGrouped then recipeIndent = entry.subcategory and 28 or 14 end
+                if self._listGrouped then
+                    -- a subcategory's extra step only under its own header
+                    recipeIndent = (entry.subcategory and self._listByCategory
+                        and not entry.inFavorites) and 28 or 14
+                end
+                local fav = self:IsFavoriteEntry(entry)
 
                 -- Icons resolve lazily, HERE, for the ~20 rows actually on
                 -- screen: the item icon for a missing recipe (LoadRecipes used
@@ -3721,6 +3797,7 @@ function TSF:UpdateListRows()
                     row.icon:SetPoint("LEFT", 2 + recipeIndent, 0)
                     row.icon:Show()
                     row.nameText:SetPoint("LEFT", row.icon, "RIGHT", 4, 0)
+                    if fav then row.favStar:Show() end
                 else
                     row.icon:Hide()
                     row.nameText:SetPoint("LEFT", 4 + recipeIndent, 0)
@@ -3734,10 +3811,11 @@ function TSF:UpdateListRows()
                     rowDiff = LearnedDiff(entry, state.skillLevel)
                     dc = rowDiff and DiffColor(rowDiff) or NO_DIFF_COLOR
                 end
-                row.nameText:SetText(addon:DiffMarker(rowDiff) .. entry.name)
+                -- no icon to put the star on: it goes before the name
+                local favMark = (fav and not rowIcon) and FAV_STAR_INLINE or ""
+                row.nameText:SetText(favMark .. addon:DiffMarker(rowDiff) .. entry.name)
                 row.nameText:SetTextColor(dc.r, dc.g, dc.b)
 
-                local longRight = false   -- a bank count after the count
                 if entry.isKnown then
                     local avail = entry.numAvail or 0
                     -- Enchants (itemID 0) report no numAvail, so the list
@@ -3789,11 +3867,10 @@ function TSF:UpdateListRows()
                     local bankAvail = self:BankCraftCount(entry, avail, skipped)
                     local bankStr = bankAvail and ("|cff3fc7ff[" .. bankAvail
                         .. (addon:ColorblindMarkers() and " bank" or "") .. "]|r") or ""
-                    longRight = bankAvail ~= nil
                     -- on cooldown: the pocket watch after the counts
                     local cdMark = ""
                     if self:CooldownSuffix(entry) ~= "" then
-                        cdMark, longRight = COOLDOWN_MARK, true
+                        cdMark = COOLDOWN_MARK
                     end
                     if avail > 0 then
                         row.rightText:SetText(ProfitPrefix(entry) .. rangeStr .. "|cff00ff00[" .. avail .. "]|r"
@@ -3823,9 +3900,12 @@ function TSF:UpdateListRows()
                     end
                     row.rightText:SetText(ProfitPrefix(entry) .. c .. displaySrc .. "|r" .. skillText)
                 end
-                -- the name stops short of the right-hand text when the
-                -- Profit or Cost column or a bank count makes it longer
-                if longRight or addon.Prices and (addon.Prices:ListShows() ~= "none" or state.showTab == "vendor") then
+                -- the name stops short of the right-hand text whenever there
+                -- is any: "320 to yellow" or "Vendor+ [70]" is wider than the
+                -- old 40 inset, and long enchant names ran under it (Sushi
+                -- 2026-12-20)
+                local rt = row.rightText:GetText()
+                if rt and rt ~= "" then
                     row.nameText:SetPoint("RIGHT", row.rightText, "LEFT", -4, 0)
                 else
                     row.nameText:SetPoint("RIGHT", -40, 0)
@@ -4053,9 +4133,28 @@ function TSF:BuildDetailPanel(parent)
     shareBtn:SetScript("OnLeave", function() GameTooltip:Hide() end)
     self.shareBtn = shareBtn
 
+    -- Favorite (2.2.9, Hircus): the Cooldowns tab's star, gold when the
+    -- recipe is a favorite. Favorites list first, in their own group.
+    local favBtn = CreateFrame("Button", nil, sc)
+    favBtn:SetSize(20, 20)
+    favBtn:SetPoint("RIGHT", shareBtn, "LEFT", -4, 0)
+    local favTex = favBtn:CreateTexture(nil, "ARTWORK")
+    favTex:SetAllPoints()
+    favTex:SetTexture("Interface\\Common\\FavoritesIcon")
+    favBtn.icon = favTex
+    favBtn:SetScript("OnClick", function() TSF:ToggleSelectedFavorite() end)
+    favBtn:SetScript("OnEnter", function(btn)
+        GameTooltip:SetOwner(btn, "ANCHOR_RIGHT")
+        GameTooltip:SetText("Favorite", 1, 1, 1)
+        GameTooltip:AddLine("Pin this recipe in a Favorites group at the top of the recipe list, on all your characters.", nil, nil, nil, true)
+        GameTooltip:Show()
+    end)
+    favBtn:SetScript("OnLeave", function() GameTooltip:Hide() end)
+    self.favBtn = favBtn
+
     local detName = sc:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
     detName:SetPoint("LEFT", detIcon, "RIGHT", 6, 0)
-    detName:SetPoint("RIGHT", shareBtn, "LEFT", -6, 0)
+    detName:SetPoint("RIGHT", favBtn, "LEFT", -6, 0)
     detName:SetJustifyH("LEFT")
     self.detName = detName
 
@@ -4067,6 +4166,8 @@ function TSF:BuildDetailPanel(parent)
 
     local detDiff = sc:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
     detDiff:SetPoint("TOPLEFT", nameDivider, "BOTTOMLEFT", 0, -6)
+    detDiff:SetWidth(DETAIL_W - 40)
+    detDiff:SetJustifyH("LEFT")
     self.detDiff = detDiff
 
     local detRange = sc:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
@@ -4136,6 +4237,30 @@ function TSF:BuildDetailPanel(parent)
     priceHover:SetScript("OnLeave", function() GameTooltip:Hide() end)
     priceHover:Hide()
     self.detPriceHover = priceHover
+
+    -- "Show totals" (Kluga 2026-12-16) under the price line, and when it is
+    -- on, the price line for every craft under it (TSF:ShowPriceTotals).
+    -- One switch for every profession, kept between opens.
+    local totalsCB = CreateFrame("CheckButton", nil, sc, "UICheckButtonTemplate")
+    totalsCB:SetSize(18, 18)
+    totalsCB:SetPoint("TOPLEFT", detPrice, "BOTTOMLEFT", -3, -1)
+    local totalsText = totalsCB:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+    totalsText:SetPoint("LEFT", totalsCB, "RIGHT", 1, 0)
+    totalsText:SetText("Show totals")
+    totalsText:SetTextColor(0.9, 0.9, 0.9)
+    totalsCB.text = totalsText
+    totalsCB:SetScript("OnClick", function(cb)
+        addon.db.settings.showPriceTotals = cb:GetChecked() and true or false
+        if state.selected then self:RefreshDetailPanel(true) end
+    end)
+    totalsCB:Hide()
+    self.detTotalsCB = totalsCB
+    local detTotals = sc:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+    detTotals:SetPoint("TOPLEFT", totalsCB, "BOTTOMLEFT", 3, -1)
+    detTotals:SetWidth(DETAIL_W - 40)
+    detTotals:SetJustifyH("LEFT")
+    detTotals:Hide()
+    self.detTotals = detTotals
 
     -- v6: Embedded item tooltip (shows item stats/effects)
     local itemTooltipHeader = sc:CreateFontString(nil, "OVERLAY", "GameFontNormal")
@@ -4372,6 +4497,8 @@ function TSF:UpdateScrollChildHeight()
     checkRegion(self.nameDivider)
     checkRegion(self.detCanMake)
     checkRegion(self.detPrice)
+    checkRegion(self.detTotalsCB)
+    checkRegion(self.detTotals)
     checkRegion(self.detTools)
     checkRegion(self.itemTooltipHeader)
     checkRegion(self.embeddedTip)
@@ -4414,6 +4541,9 @@ function TSF:ClearDetailPanel(preserveScroll)
     self.detPrice:Hide()
     self.detPriceHover.result = nil
     self.detPriceHover:Hide()
+    self.detTotalsCB:Hide()
+    self.detTotals:Hide()
+    self._detAvail = nil
     self.nameDivider:Hide()
     self.itemTooltipHeader:Hide()
     self.itemTooltipDivider:Hide()
@@ -4457,6 +4587,7 @@ function TSF:RefreshDetailPanel(preserveScroll)
     self.detPlaceholder:Hide()
     if self.detScrollFrame then self.detScrollFrame:Show() end
     self.nameDivider:Show()
+    self:UpdateFavButton(recipe)
 
     -- Item icon in detail header
     local iconTex = recipe.icon
@@ -4482,7 +4613,8 @@ function TSF:RefreshDetailPanel(preserveScroll)
     local dc
     if recipe.isKnown then
         dc = DiffColor(recipe.difficulty)
-        self.detDiff:SetText("Difficulty: " .. (diffLabels[recipe.difficulty] or recipe.difficulty or "unknown"))
+        self.detDiff:SetText("Difficulty: " .. (diffLabels[recipe.difficulty] or recipe.difficulty or "unknown")
+            .. (self:CapRankHint(recipe) and CAP_RANK_HINT or ""))
     else
         local ld = LearnedDiff(recipe, state.skillLevel)
         dc = ld and DiffColor(ld) or NO_DIFF_COLOR
@@ -4585,6 +4717,7 @@ function TSF:RefreshDetailPanel(preserveScroll)
         self.detSource:SetText("")
     end
 
+    self._detAvail = nil
     if recipe.isKnown and recipe.numAvail ~= nil then
         local avail = recipe.numAvail
         -- Enchants produce no item, so the game reports 0 available even
@@ -4598,6 +4731,8 @@ function TSF:RefreshDetailPanel(preserveScroll)
         end
         local skipped
         avail, skipped = self:ShownCount(recipe, avail)
+        -- the bags number shown, for Show totals (m4ru 12-20)
+        self._detAvail = avail
         -- Skip vendor items on: said at the end of the line, only on a
         -- recipe that uses a vendor item (m4ru 11-23)
         local skipNote = skipped and " (vendor items skipped)" or ""
@@ -4828,6 +4963,8 @@ end
 -- The lowest line of the Can make block: the price line when it shows
 function TSF:CanMakeBottom()
     if self.detTools and self.detTools:IsShown() then return self.detTools end
+    if self.detTotals and self.detTotals:IsShown() then return self.detTotals end
+    if self.detTotalsCB and self.detTotalsCB:IsShown() then return self.detTotalsCB end
     if self.detPrice and self.detPrice:IsShown() then return self.detPrice end
     return self.detCanMake
 end
@@ -4841,6 +4978,8 @@ function TSF:ShowPriceLine(recipe, retry)
     line:Hide()
     hover.result = nil
     hover:Hide()
+    self.detTotalsCB:Hide()
+    self.detTotals:Hide()
     local P = addon.Prices
     if not (P and P:Enabled()) then return end
     P._unloaded = nil
@@ -4872,6 +5011,42 @@ function TSF:ShowPriceLine(recipe, retry)
     line:Show()
     hover.result = result
     hover:Show()
+    self:ShowPriceTotals()
+end
+
+-- Show totals (Kluga 2026-12-16): the checkbox shows with the price line;
+-- when it is on, the totals line under it is the price line for the Craft
+-- box number when that is above 1 and below Can make, otherwise for Can
+-- make (m4ru 12-17, 12-20). No line when Can make is 0 or the recipe
+-- isn't known. Enchants and another character's window have no Craft box
+-- (UpdateCraftBar): Can make. The box's own shown state can still be the
+-- last recipe's here, so it is not asked.
+function TSF:ShowPriceTotals()
+    local cb, line = self.detTotalsCB, self.detTotals
+    local r, avail = self.detPriceHover.result, self._detAvail
+    line:SetText("")
+    line:Hide()
+    if not r then
+        cb:Hide()
+        return
+    end
+    local on = addon.db.settings.showPriceTotals == true
+    cb:SetChecked(on)
+    cb:Show()
+    if not (on and avail and avail > 0) then return end
+    local n = avail
+    local recipe = self:GetSelectedRecipe()
+    local hasBox = recipe and recipe.itemID and recipe.itemID ~= 0 and not state._viewCharKey
+    local q = hasBox and self.qtyBox and tonumber(self.qtyBox:GetText())
+    if q and q > 1 and q < avail then n = q end
+    local function fits(text)
+        line:SetText(text)
+        local width = tonumber(line:GetWidth())
+        local used = tonumber(line.GetUnboundedStringWidth and line:GetUnboundedStringWidth() or line:GetStringWidth())
+        return not (width and used) or used <= width
+    end
+    line:SetText(addon.Prices:TotalsText(r, n, fits))
+    line:Show()
 end
 
 function TSF:ShowEmbeddedTooltip(recipe)
@@ -5833,6 +6008,11 @@ function TSF:BuildCraftBar(parent)
             self:RefreshCalcPanel()
         end
         self:UpdateCraftEstimate()
+        -- the totals line follows the Craft box (m4ru 12-20)
+        if self.detTotals and self.detTotals:IsShown() then
+            self:ShowPriceTotals()
+            self:UpdateScrollChildHeight()
+        end
     end)
     qtyBox:SetScript("OnEditFocusGained", function(eb)
         eb:HighlightText()
@@ -6590,6 +6770,79 @@ function TSF:VendorSkipCount(reagents, have)
     end
     if skipped and minMake then return minMake end
     return nil
+end
+
+-- Recipe favorites (2.2.9, Hircus), saved by Core.lua's FavoriteRecipes.
+function TSF:IsFavoriteEntry(entry)
+    if not entry or entry.isHeader then return false end
+    return addon:IsFavoriteRecipe(entry.spellID, state.profName, entry.name)
+end
+
+-- The detail panel's star: gold on a favorite, dim otherwise.
+function TSF:UpdateFavButton(recipe)
+    local btn = self.favBtn
+    if not btn then return end
+    local fav = self:IsFavoriteEntry(recipe)
+    btn.icon:SetDesaturated(not fav)
+    btn.icon:SetAlpha(fav and 1 or 0.28)
+end
+
+function TSF:ToggleSelectedFavorite()
+    local recipe = self:GetSelectedRecipe()
+    if not recipe then return end
+    addon:ToggleFavoriteRecipe(recipe.spellID, state.profName, recipe.name)
+    self:RefreshRecipeList()
+    self:UpdateFavButton(recipe)
+end
+
+-- True when a known recipe that is not grey sits at a skill cap below the
+-- client's highest (Forever 300, TBCCA 375): it gives no point until the
+-- next rank is trained. A window with no cap read (0) never shows it.
+function TSF:CapRankHint(recipe)
+    if not (recipe and recipe.isKnown) or recipe.difficulty == "trivial" then return false end
+    local skill, maxSkill = state.skillLevel or 0, state.maxSkill or 0
+    return maxSkill > 0 and skill >= maxSkill and maxSkill < addon:SkillCap()
+end
+
+-- How many of a recipe `have(itemID)` makes: the fewest of have / needed
+-- across its materials. 0 when it lists none, or one whose item PB cannot
+-- read, since PB cannot confirm those. A live row's material may carry
+-- only its link.
+function TSF:MaterialsCanMake(reagents, have)
+    if not (reagents and #reagents > 0) then return 0 end
+    local made
+    for _, r in ipairs(reagents) do
+        local id = r.itemID or addon:ItemIDFromLink(r.link)
+        if not (id and r.count and r.count > 0) then return 0 end
+        local n = math.floor((have(id) or 0) / r.count)
+        if made == nil or n < made then made = n end
+    end
+    return made
+end
+
+-- The Materials filter's counts: the logged-in character's (on any
+-- character's or a linked window too), from PB's saved bags and bank
+function TSF:MaterialCounts(option)
+    local bank = option == "Bags + bank" or option == "Bags + bank + alts"
+    return addon.DataStore:GetFilterItemCounts(bank, option == "Bags + bank + alts")
+end
+
+-- Scanner, after it saves the bags or the bank: a Materials filter
+-- recounts, once at most per half second, while the window shows it.
+-- The refresh moves no item, so it cannot call itself again.
+function TSF:OnInventoryChanged()
+    if self._matsRefreshQueued then return end
+    local function wanted()
+        return self.frame and self.frame:IsShown()
+            and (state.filterMaterials or "All") ~= "All"
+            and (state.showTab == "known" or state.showTab == "vendor")
+    end
+    if not wanted() then return end
+    self._matsRefreshQueued = true
+    C_Timer.After(0.5, function()
+        self._matsRefreshQueued = nil
+        if wanted() then self:RefreshRecipeList() end
+    end)
 end
 
 local function BagCount(itemID) return GetItemCount(itemID) end
@@ -8472,7 +8725,7 @@ function TSF:RestoreContentPanels()
 end
 
 -- Skill Up shows in the Known and All views, Source in Missing, Learnable
--- now and All.
+-- now and All, Materials in Known and Vendor shuffle.
 function TSF:UpdateFilterVisibility()
     if self.diffDropdown then
         if state.showTab == "missing" or state.showTab == "learnable" then
@@ -8483,6 +8736,9 @@ function TSF:UpdateFilterVisibility()
     end
     if self.sourceDropdown then
         if state.showTab == "known" or state.showTab == "vendor" then self.sourceDropdown:Hide() else self.sourceDropdown:Show() end
+    end
+    if self.materialsDropdown then
+        if state.showTab == "known" or state.showTab == "vendor" then self.materialsDropdown:Show() else self.materialsDropdown:Hide() end
     end
 end
 
@@ -8500,6 +8756,7 @@ function TSF:HideContentPanels()
     if self.catDropdown then self.catDropdown:Hide() end
     if self.diffDropdown then self.diffDropdown:Hide() end
     if self.sourceDropdown then self.sourceDropdown:Hide() end
+    if self.materialsDropdown then self.materialsDropdown:Hide() end
     if self.sortDropdown then self.sortDropdown:Hide() end
     if self.viewDropdown then self.viewDropdown:Hide() end
     if self.calcPanel then self.calcPanel:Hide() end
@@ -8848,11 +9105,19 @@ function TSF:LoadRecipes(unknown)
         state.filterSource = "All"
         if self.sourceDropdown then self.sourceDropdown:SetValue("All") end
     end
+    if not known(MATERIALS_OPTIONS, state.filterMaterials or "All") then
+        state.filterMaterials = "All"
+        if self.materialsDropdown then self.materialsDropdown:SetValue("All") end
+    end
     if self.listPanel and self.listPanel:IsShown() then self:UpdateFilterVisibility() end
     -- A filter counts only in the views that show its dropdown.
     local useDiff = state.showTab ~= "missing" and state.showTab ~= "learnable"
         and state.filterDiff ~= "All"
     local useSrc  = state.showTab ~= "known" and state.showTab ~= "vendor" and (state.filterSource or "All") ~= "All"
+    local useMats = (state.showTab == "known" or state.showTab == "vendor")
+        and (state.filterMaterials or "All") ~= "All"
+    -- counted once per refresh, not per recipe
+    local matCounts = useMats and self:MaterialCounts(state.filterMaterials)
 
     -- Filter
     local filtered = {}
@@ -8922,13 +9187,21 @@ function TSF:LoadRecipes(unknown)
             passLoss = not (profit and profit < 0)
         end
 
+        -- Materials: at least one craft from the counted materials
+        local passMats = true
+        if useMats then
+            passMats = r.isKnown and self:MaterialsCanMake(r.reagents, function(id)
+                return matCounts[id]
+            end) >= 1 or false
+        end
+
         local passVendor = true
         if vendorView then
             local v = PR:ShuffleCached(r, state.profName)
             passVendor = (v and v.profit and v.profit >= shuffleMin) and true or false
         end
 
-        if passSearch and passDiff and passCat and passFaction and passLoss and passVendor then
+        if passSearch and passDiff and passCat and passFaction and passLoss and passVendor and passMats then
             table.insert(filtered, r)
         end
     end
@@ -8939,8 +9212,6 @@ function TSF:LoadRecipes(unknown)
     -- Rarity keeps the category headers and sorts inside each one
     local byRarity = (sortBy == "Rarity") and not vendorView
     local useCategories = (sortBy == "Category" or byRarity) and not vendorView
-    -- the list has headers: UpdateListRows indents the recipes under them
-    self._listGrouped = useCategories
 
     -- Skill Ups duration helper (shared by Category and Skill Ups sorts)
     local sk = state.skillLevel or 0
@@ -9018,6 +9289,11 @@ function TSF:LoadRecipes(unknown)
             local durA = getSkillUpDuration(a)
             local durB = getSkillUpDuration(b)
             if durA ~= durB then return durA > durB end
+            -- Grey recipes all tie above: highest learn level first, so a
+            -- stronger enchant sits above a weaker one (Hircus 2026-12-20)
+            if da == 4 and (a.skillReq or 0) ~= (b.skillReq or 0) then
+                return (a.skillReq or 0) > (b.skillReq or 0)
+            end
             return a.name < b.name
         end)
     else
@@ -9052,10 +9328,15 @@ function TSF:LoadRecipes(unknown)
                 if durA ~= durB then
                     if asc then return durA > durB else return durA < durB end
                 end
-                -- Tertiary for grey: category sort
+                -- Tertiary for grey: category sort, then highest learn
+                -- level first (lowest first for v) (Hircus 2026-12-20)
                 if (DIFF_ORDER[a.difficulty] or 5) == 4 then
                     if (a.category or "") ~= (b.category or "") then
                         return (a.category or "") < (b.category or "")
+                    end
+                    local reqA, reqB = a.skillReq or 0, b.skillReq or 0
+                    if reqA ~= reqB then
+                        if asc then return reqA > reqB else return reqA < reqB end
                     end
                 end
                 return a.name < b.name
@@ -9095,7 +9376,54 @@ function TSF:LoadRecipes(unknown)
     -- Category/subcategory headers with collapse support
     state.collapsed = state.collapsed or {}
 
+    -- Favorites (2.2.9, Hircus): their own group at the top in every sort,
+    -- in the sort's order. A favorite leaves its category, so it never
+    -- shows twice. The Vendor shuffle view stays one most-profit-first list.
+    local favs = {}
+    if vendorView then
+        for _, r in ipairs(filtered) do r.inFavorites = nil end
+    else
+        local rest = {}
+        for _, r in ipairs(filtered) do
+            r.inFavorites = nil
+            if self:IsFavoriteEntry(r) then
+                r.inFavorites = true
+                favs[#favs + 1] = r
+            else
+                rest[#rest + 1] = r
+            end
+        end
+        filtered = rest
+    end
+    -- the list has headers: UpdateListRows indents the recipes under them
+    self._listGrouped = useCategories or #favs > 0
+    self._listByCategory = useCategories
+
     local displayList = {}
+    if #favs > 0 then
+        table.insert(displayList, {
+            isHeader = true,
+            headerType = "category",
+            headerKey = FAV_GROUP_KEY,
+            name = "Favorites",
+            count = #favs,
+            isCollapsed = state.collapsed[FAV_GROUP_KEY] or false,
+        })
+        if not state.collapsed[FAV_GROUP_KEY] then
+            for _, r in ipairs(favs) do table.insert(displayList, r) end
+        end
+        -- a sort without categories puts the rest under one header
+        if not useCategories and #filtered > 0 then
+            table.insert(displayList, {
+                isHeader = true,
+                headerType = "category",
+                headerKey = REST_GROUP_KEY,
+                name = "Recipes",
+                count = #filtered,
+                isCollapsed = state.collapsed[REST_GROUP_KEY] or false,
+            })
+        end
+    end
     if useCategories then
         local lastCat = nil
         local lastSubCat = "__NONE__"
@@ -9168,8 +9496,8 @@ function TSF:LoadRecipes(unknown)
                 end
             end
         end
-    else
-        displayList = filtered
+    elseif not (#favs > 0 and state.collapsed[REST_GROUP_KEY]) then
+        for _, r in ipairs(filtered) do table.insert(displayList, r) end
     end
 
     state.recipes = displayList
@@ -9241,11 +9569,13 @@ function TSF:RebuildAndRefresh()
     state.filterCat = "All"
     state.filterDiff = "All"
     state.filterSource = "All"
+    state.filterMaterials = "All"
     state.sortBy = "Category"
     state.sortAsc = true
     if self.catDropdown then self.catDropdown:SetValue("All") end
     if self.diffDropdown then self.diffDropdown:SetValue("All") end
     if self.sourceDropdown then self.sourceDropdown:SetValue("All") end
+    if self.materialsDropdown then self.materialsDropdown:SetValue("All") end
     if self.sortDropdown then self.sortDropdown:SetValue("Sort: Category ^", "Category") end
     self:RefreshRecipeList()
 end
@@ -9327,6 +9657,7 @@ function TSF:SaveWindowState()
         filterCat    = state.filterCat,
         filterDiff   = state.filterDiff,
         filterSource = state.filterSource,
+        filterMaterials = state.filterMaterials,
         sortBy       = state.sortBy,
         sortAsc      = state.sortAsc,
         searchText   = state.searchText,
@@ -9340,6 +9671,7 @@ function TSF:DefaultFilters()
     state.filterCat    = "All"
     state.filterDiff   = "All"
     state.filterSource = "All"
+    state.filterMaterials = "All"
     state.sortBy       = "Category"
     state.sortAsc      = true
     state.searchText   = ""
@@ -9351,6 +9683,7 @@ function TSF:SyncFilterWidgets()
     if self.catDropdown then self.catDropdown:SetValue(state.filterCat or "All") end
     if self.diffDropdown then self.diffDropdown:SetValue(state.filterDiff or "All") end
     if self.sourceDropdown then self.sourceDropdown:SetValue(state.filterSource or "All") end
+    if self.materialsDropdown then self.materialsDropdown:SetValue(state.filterMaterials or "All") end
     if self.sortDropdown then
         local arrow = state.sortAsc and " ^" or " v"
         self.sortDropdown:SetValue("Sort: " .. (state.sortBy or "Category") .. arrow, state.sortBy or "Category")
@@ -9385,6 +9718,7 @@ function TSF:RestoreWindowState(profName)
     state.filterCat    = saved.filterCat
     state.filterDiff   = saved.filterDiff
     state.filterSource = saved.filterSource or "All"
+    state.filterMaterials = saved.filterMaterials or "All"
     state.sortBy       = saved.sortBy
     -- Migrate removed sort options from older versions
     if state.sortBy == "Skill Req" or state.sortBy == "Craftable" or state.sortBy == "Difficulty" then
@@ -9648,6 +9982,7 @@ function TSF:OpenWithStatic(profName)
     state.filterCat     = "All"
     state.filterDiff    = "All"
     state.filterSource  = "All"
+    state.filterMaterials = "All"
     state.sortBy        = "Category"
     state.sortAsc       = true
     state.searchText    = ""
@@ -9671,6 +10006,7 @@ function TSF:OpenWithStatic(profName)
     if self.catDropdown then self.catDropdown:SetValue("All") end
     if self.diffDropdown then self.diffDropdown:SetValue("All") end
     if self.sourceDropdown then self.sourceDropdown:SetValue("All") end
+    if self.materialsDropdown then self.materialsDropdown:SetValue("All") end
     if self.sortDropdown then
         self.sortDropdown:SetValue("Sort: Category ^", "Category")
     end
@@ -9796,6 +10132,7 @@ function TSF:OpenWithCharacter(charKey, profName)
     state.filterCat     = "All"
     state.filterDiff    = "All"
     state.filterSource  = "All"
+    state.filterMaterials = "All"
     state.sortBy        = "Category"
     state.sortAsc       = true
     state.searchText    = ""
@@ -9847,21 +10184,9 @@ function TSF:OpenWithCharacter(charKey, profName)
 
             -- Compute craftable count from their inventory
             local reagents = staticEntry and staticEntry.reagents or {}
-            local numAvail = 999999
-            if #reagents == 0 then
-                numAvail = 0
-            else
-                for _, r in ipairs(reagents) do
-                    if r.itemID and r.count and r.count > 0 then
-                        local have = (charBags[r.itemID] or 0) + (charBank[r.itemID] or 0)
-                        local canMake = math.floor(have / r.count)
-                        if canMake < numAvail then numAvail = canMake end
-                    else
-                        numAvail = 0
-                    end
-                end
-            end
-            if numAvail == 999999 then numAvail = 0 end
+            local numAvail = TSF:MaterialsCanMake(reagents, function(id)
+                return (charBags[id] or 0) + (charBank[id] or 0)
+            end)
             -- Skip vendor items: the same count with the vendor items left out
             local numAvailSkip = TSF:VendorSkipCount(reagents, function(id)
                 return (charBags[id] or 0) + (charBank[id] or 0)
@@ -9904,6 +10229,7 @@ function TSF:OpenWithCharacter(charKey, profName)
     if self.catDropdown then self.catDropdown:SetValue("All") end
     if self.diffDropdown then self.diffDropdown:SetValue("All") end
     if self.sourceDropdown then self.sourceDropdown:SetValue("All") end
+    if self.materialsDropdown then self.materialsDropdown:SetValue("All") end
     if self.sortDropdown then
         self.sortDropdown:SetValue("Sort: Category ^", "Category")
     end

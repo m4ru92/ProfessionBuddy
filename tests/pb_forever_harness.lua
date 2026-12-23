@@ -471,8 +471,10 @@ end
 -- Leather Boots as its own recipe); 13 and 2348 without Comprehension (the
 -- mage's spellbook skill, 7 entries), which has no profession window;
 -- 2348 from build 1.60.1.71139 (Centaur Hoofwarmers); 2350 with the
--- hotfixes to 2026-12-14 (Ez-Thro and High-Yield Radiation Bomb)
-EXPECT(nProf == 13 and nRec == 2350, "expected 13 professions / 2350 recipes, got " .. nProf .. " / " .. nRec)
+-- hotfixes to 2026-12-14 (Ez-Thro and High-Yield Radiation Bomb);
+-- 2356 from build 1.60.1.71619 (Blessed Moonwell Water, Dark Iron Brazier,
+-- Wisplight Lantern, Moongazer's Lens, Drums of Glory, Shroud of Stars)
+EXPECT(nProf == 13 and nRec == 2356, "expected 13 professions / 2356 recipes, got " .. nProf .. " / " .. nRec)
 -- Tanning and Gardening open the Skinning and Herbalism windows; they are
 -- not recipes (the game does not list them)
 EXPECT(RDB.data.Skinning.Tanning == nil and RDB.data.Herbalism.Gardening == nil, "a profession window spell baked as a recipe")
@@ -6801,6 +6803,126 @@ end
 F97()
 print("  PASS F97 2.2.0 TEST-a: vendor shuffle: cost, vendor sale, profit, per hour from the cast time plus 0.5 s; the Shuffle tab after Orders lists crafts over the minimum for you, alts, friends and guildmates, nearest person first; Who, Prof, Vendor materials, minimum, Per hour sort; loading items; prices off; a click opens the recipe in the Vendor shuffle View; Settings' minimum follows")
 
+-- F97k 2.2.9 (Kluga): per hour counts the casts for the materials PB
+-- prices as crafted. Coarse Dynamite needs 3 Coarse Blasting Powder; made
+-- cheaper than bought, that is 4 casts, not 1. The row and column tooltips
+-- say so.
+local function F97k()
+    local PB = ProfBuddy
+    local P, SP, S = PB.Prices, PB.ShufflePanel, PB.db.settings
+    local RDB = PB.RecipeDB
+    local chars = PB.db.characters
+    local keepChars = {}
+    for k, v in pairs(chars) do keepChars[k] = v end
+    local keepGII, keepSpell, keepAuc = C_Item.GetItemInfo, C_Spell.GetSpellInfo, Auctionator
+    local keepAucOn, keepShow = S.priceAuctionator, S.showPrices
+    S.priceAuctionator, S.showPrices = true, true
+    chars["Altie-Realm"] = { professions = { Engineering = { recipes = {
+        ["Coarse Dynamite"] = {}, ["Coarse Blasting Powder"] = {} } } } }
+    -- Coarse Stone 5c, the powder 100c (so it is crafted), Linen 10c
+    local AUC = { [2836] = 5, [4364] = 100, [2589] = 10 }
+    Auctionator = { API = { v1 = { GetAuctionPriceByItemID = function(_, id) return AUC[id] end,
+                                   GetAuctionAgeByItemID = function() return 0 end } } }
+    C_Item.GetItemInfo = function(id)
+        return "item" .. id, nil, 1, 5, 1, "Trade Goods", "x", 20, "", 1, (id == 4365) and 75 or 0, 7, 0, 0
+    end
+    -- the dynamite 5 s, the powder 2 s
+    C_Spell.GetSpellInfo = function(id)
+        if id == 3931 then return { name = "Dynamite", castTime = 5000 } end
+        if id == 3929 then return { name = "Powder", castTime = 2000 } end
+    end
+    P:ResetListCache()
+    local v = P:VendorShuffle({ name = "Coarse Dynamite" }, "Engineering")
+    EXPECT(v and v.parts[1].price.used == "craft", "the powder is not priced as crafted")
+    EXPECT(v and math.abs(v.seconds - (5.5 + 3 * 2.5)) < 1e-9 and math.abs(v.casts - 4) < 1e-9,
+           "Coarse Dynamite with crafted powder: " .. tostring(v and v.seconds) .. " s, " .. tostring(v and v.casts) .. " casts")
+    EXPECT(v and math.abs(v.perHour - v.profit * 3600 / 13) < 1e-6, "per hour not over 13 s")
+    -- bought powder: the dynamite's own cast only, as before
+    AUC[4364] = 1
+    P:ResetListCache()
+    v = P:VendorShuffle({ name = "Coarse Dynamite" }, "Engineering")
+    EXPECT(v and v.parts[1].price.used == "buy" and v.seconds == 5.5 and v.casts == 1,
+           "bought powder: " .. tostring(v and v.seconds) .. " " .. tostring(v and v.casts))
+    AUC[4364] = 100
+    -- a material made 3 per cast: 3 needed is one cast
+    local cbp = RDB.data.Engineering["Coarse Blasting Powder"]
+    local keepYield = cbp.yield
+    cbp.yield = 3
+    P:ResetListCache()
+    v = P:VendorShuffle({ name = "Coarse Dynamite" }, "Engineering")
+    EXPECT(v and math.abs(v.seconds - 8) < 1e-9 and math.abs(v.casts - 2) < 1e-9,
+           "yield 3: " .. tostring(v and v.seconds) .. " " .. tostring(v and v.casts))
+    -- made 2 per cast: 3 needed is 1.5 casts
+    cbp.yield = 2
+    P:ResetListCache()
+    v = P:VendorShuffle({ name = "Coarse Dynamite" }, "Engineering")
+    EXPECT(v and math.abs(v.casts - 2.5) < 1e-9 and math.abs(v.seconds - (5.5 + 1.5 * 2.5)) < 1e-9,
+           "yield 2: " .. tostring(v and v.seconds) .. " " .. tostring(v and v.casts))
+    cbp.yield = keepYield
+
+    -- a 3-deep chain and the cap, through ReagentsCost's parts
+    local keepRC = P.ReagentsCost
+    local function crafted(count, spell, yield, parts)
+        return { count = count, name = "m", price = { used = "craft", unit = 1, craftSpellID = spell, craftYield = yield, craftParts = parts } }
+    end
+    -- 2 of A per craft (1 cast each); each A needs 2 of B (yield 2, so 1
+    -- cast); each B needs 3 of C (1 cast each): 2 + 2 + 6 = 10 casts
+    local chain = { crafted(2, 3929, 1, { crafted(2, 3929, 2, { crafted(3, 3929, 1, {}) }) }) }
+    P.ReagentsCost = function() return { total = 1, missing = 0, parts = chain } end
+    P:ResetListCache()
+    v = P:VendorShuffle({ name = "Coarse Dynamite" }, "Engineering")
+    EXPECT(v and math.abs(v.casts - 11) < 1e-9 and math.abs(v.seconds - (5.5 + 10 * 2.5)) < 1e-9,
+           "3-deep chain: " .. tostring(v and v.seconds) .. " " .. tostring(v and v.casts))
+    -- 300 crafted parts: the walk stops at its cap of 200
+    local wide = {}
+    for i = 1, 300 do wide[i] = crafted(1, 3929, 1, {}) end
+    P.ReagentsCost = function() return { total = 1, missing = 0, parts = wide } end
+    v = P:VendorShuffle({ name = "Coarse Dynamite" }, "Engineering")
+    EXPECT(v and v.casts == 201, "the cap: " .. tostring(v and v.casts))
+    P.ReagentsCost = keepRC
+
+    -- the row tooltip
+    local function timeLine(vv)
+        local tipLines = {}
+        rawset(GameTooltip, "_lines", tipLines)
+        SP:ShowRowTip({ _entry = { name = "x", prof = "Engineering", v = vv, who = {} } })
+        rawset(GameTooltip, "_lines", nil)
+        for _, l in ipairs(tipLines) do if l:find("^About") then return l end end
+    end
+    local row = { cost = 10, sell = 150, profit = 140, perHour = 1, seconds = 1.5, casts = 1, yield = 1, parts = {} }
+    EXPECT(timeLine(row) == "About 1.5 s a craft: the cast time plus 0.5 s between casts.", "one cast: " .. tostring(timeLine(row)))
+    row.casts = nil
+    EXPECT(timeLine(row) == "About 1.5 s a craft: the cast time plus 0.5 s between casts.", "no casts field: " .. tostring(timeLine(row)))
+    row.seconds, row.casts = 7.5, 3
+    EXPECT(timeLine(row) == "About 7.5 s a craft: 3 casts (2 for materials), each plus 0.5 s between casts.",
+           "3 casts: " .. tostring(timeLine(row)))
+    row.seconds, row.casts = 9.25, 2.5
+    EXPECT(timeLine(row) == "About 9.2 s a craft: 2.5 casts (1.5 for materials), each plus 0.5 s between casts.",
+           "2.5 casts: " .. tostring(timeLine(row)))
+
+    -- the Per hour column's tooltip
+    PB.UI:Show()
+    local idx
+    for i, tab in ipairs(PB.UI.frame.tabs) do if tab.name == "shuffle" then idx = i end end
+    PB.UI:SelectTab(idx); FLUSH()
+    SP:SetView("shuffle")
+    local hb = SP.headerBtns and SP.headerBtns.hour
+    local tipLines = {}
+    rawset(GameTooltip, "_lines", tipLines)
+    hb:GetScript("OnEnter")(hb)
+    rawset(GameTooltip, "_lines", nil)
+    EXPECT(table.concat(tipLines, "|"):find("Profit over each craft's cast time, and the casts for any material PB prices as crafted, plus 0.5 s between casts. Buying and selling time not counted.", 1, true),
+           "the column tooltip: " .. table.concat(tipLines, "|"))
+
+    for k in pairs(chars) do if keepChars[k] == nil then chars[k] = nil end end
+    C_Item.GetItemInfo, C_Spell.GetSpellInfo, Auctionator = keepGII, keepSpell, keepAuc
+    S.priceAuctionator, S.showPrices = keepAucOn, keepShow
+    if PB.UI.frame:IsShown() then PB.UI.frame:Hide() end
+    P:ResetListCache()
+end
+F97k()
+print("  PASS F97k 2.2.9 (Kluga): Shuffle per hour counts the casts for materials priced as crafted (Coarse Dynamite + 3 crafted powder = 4 casts), none when bought, yield 3 and 2 give 1 and 1.5 casts, a 3-deep chain, the cap of 200 parts; the row tooltip with and without material casts; the Per hour column tooltip")
+
 -- F98 2.2.0 TEST-a5 (m4ru): a Shuffle row of your own recipe opened your
 -- saved list, with a Request Craft box for yourself. Now: the live
 -- profession with the recipe selected, opened by skill line when it's
@@ -7974,11 +8096,12 @@ local function F110()
     EXPECT(list():find("|cff3fc7ff[6]|r", 1, true) and not list():find("cff00ff00[", 1, true), "bank only list: " .. list())
     EXPECT(can():find("|cffff4444Can make: 0|r|cff3fc7ff, 6 with bank|r", 1, true) and not can():find("missing", 1, true),
            "bank only Can make: " .. can())
-    -- the bank adds nothing: no azure, the name back at its own edge
+    -- the bank adds nothing: no azure; the name still stops at the
+    -- count (2.2.9 TEST-E: at any right-hand text, Sushi)
     ITEM_COUNT[2318], kit.numAvail, inv.bank[2318] = 4, 4, nil
     draw()
     EXPECT(not list():find("3fc7ff", 1, true) and not can():find("with bank", 1, true), "no bank part: " .. list() .. " / " .. can())
-    EXPECT(not nameAtCounts() or PB.Prices:ListProfitOn(), "the name stops at the counts with no bank count")
+    EXPECT(nameAtCounts(), "the name does not stop at the count with no bank count")
     -- two of a material: the bank's 3 make 1 more, a leftover 1 makes none
     kit.reagents = { { itemID = 2318, count = 2, name = "Light Leather" } }
     ITEM_COUNT[2318], kit.numAvail, inv.bank[2318] = 4, 2, 3
@@ -11930,4 +12053,643 @@ print("  PASS F139 2.2.8: every tab's filters, sort and search kept per characte
 end)()
 print("  PASS F140 2.2.8 TEST-B: the Guild Board filter text kept per character with the window state, back in the box in a new session and when the board is built, bad values left out, cleared by a post and by Reset window layout, none with keeping off")
 
-print("ALL FOREVER TESTS PASS (140)")
+-- F141 2.2.9 TEST-B: the Materials filter keeps the recipes you have the
+-- materials for, counted from PB's saved bags, bank and same-realm,
+-- same-faction alts (never friends, whatever the calculator settings say).
+-- It shows in Known and Vendor shuffle, in Source's spot; a reagent PB
+-- cannot read fails it; a bag or bank scan recounts it, once at a time.
+;(function()
+    local PB = ProfBuddy
+    local TSF, DS, S = PB.TradeSkillFrame, PB.DataStore, PB.db.settings
+    local st = TSF.state
+    local chars = PB.db.characters
+    local me = PB:PlayerKey()
+    local function opt(dd, v)
+        for _, o in ipairs(dd.optionBtns) do if o.value == v then o:GetScript("OnClick")(o); return end end
+        for _, o in ipairs(TSF.viewDropdown.optionBtns) do
+            if dd == TSF.viewDropdown and o.value:match("^" .. v) then o:GetScript("OnClick")(o); return end
+        end
+        error("no option " .. v)
+    end
+    local function names()
+        local t = {}
+        for _, r in ipairs(st.recipes) do if not r.isHeader then t[#t + 1] = r.name end end
+        table.sort(t)
+        return table.concat(t, ",")
+    end
+    if TSF.frame:IsShown() then TSF.frame:Hide(); FLUSH() end
+    C_TradeSkillUI.CloseTradeSkill(); FLUSH()
+    C_TradeSkillUI.OpenTradeSkill(165); TS_LIST_READY(); FLUSH()
+    st.searchText = ""
+    opt(TSF.viewDropdown, "Known")
+    local MD = TSF.materialsDropdown
+    local vals = {}
+    for _, o in ipairs(MD.optionBtns) do if o:IsShown() then vals[#vals + 1] = o.value end end
+    EXPECT(table.concat(vals, ",") == "All,Bags,Bags + bank,Bags + bank + alts", "Materials options: " .. table.concat(vals, ","))
+    EXPECT(MD.btnText:GetText() == "Materials: All", "Materials label: " .. tostring(MD.btnText:GetText()))
+
+    -- where it shows: Known and Vendor shuffle, never with Source
+    EXPECT(MD:IsShown() and not TSF.sourceDropdown:IsShown(), "Known view: Materials, not Source")
+    local lp, sp = rawget(MD, "_lastPoint"), rawget(TSF.sourceDropdown, "_lastPoint")
+    EXPECT(lp and sp and lp[1] == sp[1] and lp[2] == sp[2] and lp[3] == sp[3] and lp[4] == sp[4] and lp[5] == sp[5],
+           "Materials not in Source's spot")
+    for _, v in ipairs({ "Missing", "Learnable now", "All" }) do
+        opt(TSF.viewDropdown, v)
+        EXPECT(not MD:IsShown() and TSF.sourceDropdown:IsShown(), v .. " view showed Materials")
+    end
+    st.showTab = "vendor"; TSF:RefreshRecipeList()
+    EXPECT(MD:IsShown() and not TSF.sourceDropdown:IsShown(), "Vendor shuffle view: Materials, not Source")
+    TSF:HideContentPanels()
+    EXPECT(not MD:IsShown(), "the settings panel left Materials up")
+    TSF:RestoreContentPanels()
+    EXPECT(MD:IsShown(), "Materials not back after the settings panel")
+    opt(TSF.viewDropdown, "Known")
+
+    -- the tooltip
+    local tipTitle, tip = nil, {}
+    local keepSet, keepAdd, keepOwn, keepShow = rawget(GameTooltip, "SetText"), rawget(GameTooltip, "AddLine"),
+        rawget(GameTooltip, "SetOwner"), rawget(GameTooltip, "Show")
+    rawset(GameTooltip, "SetText", function(_, t) tipTitle = t end)
+    rawset(GameTooltip, "AddLine", function(_, l) tip[#tip + 1] = l end)
+    rawset(GameTooltip, "SetOwner", function() end)
+    rawset(GameTooltip, "Show", function() end)
+    MD.btn:GetScript("OnEnter")(MD.btn)
+    EXPECT(tipTitle == "Materials" and tip[1] == "Show only recipes you have the materials for. Bank counts are from your last bank visit. Alts' counts are from their last login. Friends and opposite-faction alts are not counted.",
+           "Materials tooltip: " .. tostring(tipTitle) .. " / " .. tostring(tip[1]))
+    EXPECT(TSF.sourceDropdown.btn:GetScript("OnEnter") == nil, "another dropdown got a tooltip")
+    rawset(GameTooltip, "SetText", keepSet); rawset(GameTooltip, "AddLine", keepAdd)
+    rawset(GameTooltip, "SetOwner", keepOwn); rawset(GameTooltip, "Show", keepShow)
+
+    -- the counts. Light Leather 2318, Coarse Thread 2320, Ruined Leather Scraps 2934.
+    local keepMine = chars[me].inventory
+    local keepCalc = S.includeAltsInCalc
+    chars[me].inventory = { bags = { [2318] = 2 }, bank = { [2318] = 1, [2320] = 1 } }
+    chars["Alty-Forever"] = { faction = "Horde", inventory = { bags = { [2320] = 5 }, bank = { [2318] = 10 } } }
+    chars["Ally-Forever"] = { faction = "Alliance", inventory = { bags = { [2318] = 99, [2320] = 99, [2934] = 99 }, bank = {} } }
+    local fr = chars["Friend-Forever"]
+    local keepFriend = fr.inventory
+    fr.inventory = { bags = { [2934] = 99 }, bank = { [2318] = 99, [2320] = 99 } }
+    S.includeAltsInCalc = false
+    local ALL = "Handstitched Leather Boots,Handstitched Leather Bracers,Handstitched Leather Cloak,Handstitched Leather Vest,Light Armor Kit,Light Leather"
+    EXPECT(names() == ALL, "Known list to start: " .. names())
+    opt(MD, "Bags")
+    EXPECT(st.filterMaterials == "Bags" and MD.btnText:GetText() == "Materials: Bags", "Bags not picked")
+    EXPECT(names() == "Light Armor Kit", "Bags: " .. names())
+    opt(MD, "Bags + bank")
+    -- the Bracers need 3 thread and there is 1
+    EXPECT(names() == "Handstitched Leather Boots,Handstitched Leather Cloak,Handstitched Leather Vest,Light Armor Kit",
+           "Bags + bank: " .. names())
+    opt(MD, "Bags + bank + alts")
+    -- Light Leather's scraps are only on the friend and the Alliance alt
+    EXPECT(names() == "Handstitched Leather Boots,Handstitched Leather Bracers,Handstitched Leather Cloak,Handstitched Leather Vest,Light Armor Kit",
+           "Bags + bank + alts: " .. names())
+    local c = DS:GetFilterItemCounts(true, true)
+    EXPECT(c[2318] == 13 and c[2320] == 6 and c[2934] == nil, "alts' counts: " .. tostring(c[2318]) .. " " .. tostring(c[2320]))
+    c = DS:GetFilterItemCounts(false, false)
+    EXPECT(c[2318] == 2 and c[2320] == nil, "bags only counted more")
+    -- a Missing view ignores it, Known applies it again
+    opt(TSF.viewDropdown, "Missing")
+    local missing = #st.recipes
+    EXPECT(missing > 10 and st.filterMaterials == "Bags + bank + alts", "Missing view filtered by Materials")
+    opt(TSF.viewDropdown, "Known")
+    EXPECT(not names():find("Light Leather,", 1, true) and names():find("Bracers", 1, true), "Materials not back in Known")
+    S.includeAltsInCalc = keepCalc
+
+    -- reagents PB cannot read, a link only, none at all
+    local function have(n) return function() return n end end
+    EXPECT(TSF:MaterialsCanMake({ { name = "x", count = 1 } }, have(5)) == 0, "a reagent with no item counted")
+    EXPECT(TSF:MaterialsCanMake({ { link = "item:2318:0:0", count = 2 } }, have(5)) == 2, "a reagent's link not read")
+    EXPECT(TSF:MaterialsCanMake({}, have(5)) == 0 and TSF:MaterialsCanMake(nil, have(5)) == 0, "no reagents counted as makeable")
+    EXPECT(TSF:MaterialsCanMake({ { itemID = 2318, count = 2 } }, have(1)) == 0, "2 needed, 1 on hand made one")
+    local kit = st.allRecipes["Light Armor Kit"]
+    local keepR = kit.reagents
+    kit.reagents = { { name = "Light Leather", count = 1 } }
+    TSF:RefreshRecipeList()
+    EXPECT(not names():find("Light Armor Kit", 1, true), "a recipe with an unreadable reagent passed")
+    kit.reagents = keepR
+
+    -- a bag or bank scan recounts, one refresh per half second, only when it is on
+    local refreshes = 0
+    local realRefresh = TSF.RefreshRecipeList
+    TSF.RefreshRecipeList = function(self, ...) refreshes = refreshes + 1; return realRefresh(self, ...) end
+    opt(MD, "Bags")
+    refreshes = 0
+    chars[me].inventory.bags = { [2318] = 2, [2320] = 1 }
+    TSF:OnInventoryChanged(); TSF:OnInventoryChanged()
+    EXPECT(refreshes == 0 and TSF._matsRefreshQueued, "no refresh queued")
+    FLUSH()
+    EXPECT(refreshes == 1 and not TSF._matsRefreshQueued, "a bag change refreshed " .. refreshes .. " times")
+    EXPECT(names() == "Handstitched Leather Boots,Handstitched Leather Cloak,Light Armor Kit", "after the bag change: " .. names())
+    local Scanner = PB.Scanner
+    local realOIC, scans = TSF.OnInventoryChanged, 0
+    TSF.OnInventoryChanged = function() scans = scans + 1 end
+    Scanner:ScanInventory()
+    EXPECT(scans == 1, "a bag scan did not tell the list: " .. scans)
+    Scanner._bankOpen = true; scans = 0
+    Scanner:ScanBank()
+    EXPECT(scans == 1, "a bank scan did not tell the list: " .. scans)
+    Scanner._bankOpen = false
+    TSF.OnInventoryChanged = realOIC
+    chars[me].inventory = { bags = { [2318] = 2, [2320] = 1 }, bank = {} }
+    opt(MD, "All")
+    refreshes = 0
+    TSF:OnInventoryChanged(); FLUSH()
+    EXPECT(refreshes == 0, "Materials All still refreshed on a bag change")
+    opt(MD, "Bags"); opt(TSF.viewDropdown, "Missing")
+    refreshes = 0
+    TSF:OnInventoryChanged(); FLUSH()
+    EXPECT(refreshes == 0, "the Missing view refreshed for Materials")
+    opt(TSF.viewDropdown, "Known")
+    TSF.RefreshRecipeList = realRefresh
+
+    -- another character's window counts the logged-in character's
+    TSF:OpenWithCharacter(me, "Leatherworking"); FLUSH()
+    st.showTab, st.filterMaterials = "known", "Bags"
+    TSF:RefreshRecipeList()
+    EXPECT(names() == "Handstitched Leather Boots,Handstitched Leather Cloak,Light Armor Kit", "a character's window: " .. names())
+    if TSF.frame:IsShown() then TSF.frame:Hide(); FLUSH() end
+
+    -- kept with the window state; a bad kept value goes back to All
+    local keepRemember, keepKeep = S.rememberWindowState, S.keepWindowState
+    S.rememberWindowState, S.keepWindowState = true, true
+    C_TradeSkillUI.OpenTradeSkill(165); TS_LIST_READY(); FLUSH()
+    st.showTab = "known"
+    opt(MD, "Bags + bank")
+    TSF.frame:Hide(); FLUSH()
+    C_TradeSkillUI.OpenTradeSkill(165); TS_LIST_READY(); FLUSH()
+    EXPECT(st.filterMaterials == "Bags + bank" and MD.btnText:GetText() == "Materials: Bags + bank",
+           "Materials not kept: " .. tostring(st.filterMaterials))
+    FIRE("PLAYER_LOGOUT")
+    local w = PB.db.windows[me]
+    EXPECT(w and w.states and w.states["Leatherworking|self"].filterMaterials == "Bags + bank", "Materials not kept at logout")
+    TSF.frame:Hide(); FLUSH()
+    TSF._savedStates["Leatherworking|self"].filterMaterials = "Pockets"
+    C_TradeSkillUI.OpenTradeSkill(165); TS_LIST_READY(); FLUSH()
+    EXPECT(st.filterMaterials == "All" and MD.btnText:GetText() == "Materials: All", "a bad kept value: " .. tostring(st.filterMaterials))
+    opt(MD, "Bags")
+    PB.UI:ResetWindowLayout()
+    EXPECT(st.filterMaterials == "All" and MD.btnText:GetText() == "Materials: All", "Reset window layout kept Materials")
+
+    S.rememberWindowState, S.keepWindowState = keepRemember, keepKeep
+    chars[me].inventory, fr.inventory = keepMine, keepFriend
+    chars["Alty-Forever"], chars["Ally-Forever"] = nil, nil
+    if TSF.frame:IsShown() then TSF.frame:Hide(); FLUSH() end
+end)()
+print("  PASS F141 2.2.9 TEST-B: the Materials filter: All / Bags / Bags + bank / Bags + bank + alts in Source's spot on Known and Vendor shuffle only; its tooltip; counts from saved bags, bank and same-faction alts, never friends or the Alliance alt, whatever the calculator setting; 3 needed with 1 on hand fails; an unreadable or missing reagent fails; a bag or bank scan recounts once, not with All or in Missing; another character's window counts yours; kept with the window state, a bad value and Reset window layout back to All")
+
+-- F142 2.2.9 TEST-C: at a skill cap Forever says no recipe can skill up,
+-- so a known recipe takes its color from its skill range (Hircus); one
+-- with no range, or below the cap, stays grey. The top cap (300) is
+-- colored too. The Skill-ups sort then follows color, not A to Z. The
+-- detail panel hints "train the next rank" at a cap below the top one
+-- only. The Materials and View buttons drop one font size only when
+-- their label does not fit.
+;(function()
+    local PB = ProfBuddy
+    local TSF, SR, S = PB.TradeSkillFrame, PB.SkillRange, PB.Source
+    local st = TSF.state
+    local T, FX = C_TradeSkillUI, FOREVER_FIXTURE
+    local lw = FX.professions["Leatherworking"]
+    local keepRank, keepMax = lw.rank, lw.maxRank
+    local realInfo = T.GetRecipeInfo
+    T.GetRecipeInfo = function(id)
+        local info = realInfo(id)
+        if info then info.canSkillUp = false end
+        if id == 999002 then
+            info = { recipeID = 999002, name = "PB No Range Test", learned = true,
+                     canSkillUp = false, relativeDifficulty = 0 }
+        end
+        return info
+    end
+    -- a cap of 45: Light Leather (grey at 40) is grey, the Handstitched
+    -- gear (yellow from 40) yellow and Light Armor Kit (green from 45) green
+    local cap = 45
+    if TSF.frame:IsShown() then TSF.frame:Hide(); FLUSH() end
+    T.CloseTradeSkill(); FLUSH()
+    T.OpenTradeSkill(165); TS_LIST_READY(); FLUSH()
+
+    local function check(rank, maxRank, label)
+        lw.rank, lw.maxRank = rank, maxRank
+        local tiers, n = {}, 0
+        for _, row in ipairs(S:ReadOpenWindow(false).rows) do
+            local sr = SR.Get({ name = row.name, spellID = row.recipeID })
+            local want = (rank >= maxRank and sr) and SR.Diff(sr, rank) or "trivial"
+            EXPECT(row.difficulty == want, label .. ": " .. row.name .. " " .. tostring(row.difficulty) .. ", wanted " .. want)
+            EXPECT(S:GetRowState(row.recipeID) == want, label .. ": row state " .. row.name)
+            if not tiers[want] then tiers[want] = true; n = n + 1 end
+        end
+        return n
+    end
+    EXPECT(check(cap, cap, "at cap") >= 2, "at cap: every recipe one color")
+    EXPECT(check(cap - 1, cap, "below cap") == 1, "below cap: not all grey")
+    EXPECT(check(300, 300, "top cap") >= 1, "top cap")
+    EXPECT(S:GetRowState(999002) == "trivial", "no range at cap not grey")
+    lw.rank, lw.maxRank = cap, 0
+    EXPECT(S:GetRowState(2881) == "trivial", "no cap read, not grey")
+
+    -- the Skill-ups sort at cap puts the best color first, not A to Z
+    lw.rank, lw.maxRank = cap, cap
+    T.CloseTradeSkill(); FLUSH()
+    T.OpenTradeSkill(165); TS_LIST_READY(); FLUSH()
+    local keepSort, keepAsc, keepTab, keepSearch = st.sortBy, st.sortAsc, st.showTab, st.searchText
+    st.sortBy, st.sortAsc, st.showTab, st.searchText = "Skill-ups", true, "known", ""
+    TSF:RefreshRecipeList()
+    local rank = { optimal = 1, medium = 2, easy = 3, trivial = 4 }
+    local last, first = 0, nil
+    for _, r in ipairs(st.recipes) do
+        if not r.isHeader then
+            first = first or r
+            EXPECT(rank[r.difficulty] >= last, "Skill-ups sort at cap out of color order at " .. r.name)
+            last = rank[r.difficulty]
+        end
+    end
+    EXPECT(first and first.difficulty ~= "trivial", "Skill-ups sort at cap starts grey")
+
+    -- the hint: a known, colored recipe at a cap below 300 only
+    local said
+    rawset(TSF.detDiff, "SetText", function(_, t) said = t end)
+    local hint = "(train the next rank to gain skill)"
+    st.selected = first.name
+    st.skillLevel, st.maxSkill = cap, cap
+    TSF:RefreshDetailPanel()
+    EXPECT(said and said:find(hint, 1, true), "no hint at cap: " .. tostring(said))
+    local function hintAt(skill, maxSkill, recipe)
+        st.skillLevel, st.maxSkill = skill, maxSkill
+        return TSF:CapRankHint(recipe)
+    end
+    EXPECT(hintAt(300, 300, first) == false, "hint at the top cap")
+    EXPECT(hintAt(cap - 1, cap, first) == false, "hint below the cap")
+    EXPECT(hintAt(cap, 0, first) == false, "hint with no cap read")
+    EXPECT(hintAt(cap, cap, { isKnown = true, difficulty = "trivial" }) == false, "hint on a grey recipe")
+    EXPECT(hintAt(cap, cap, { isKnown = false, difficulty = "optimal" }) == false, "hint on an unknown recipe")
+    EXPECT(hintAt(cap, cap, { isKnown = true, difficulty = "easy" }) == true, "no hint on a green recipe")
+    st.skillLevel, st.maxSkill = 300, 300
+    TSF:RefreshDetailPanel()
+    EXPECT(said and not said:find(hint, 1, true), "hint at the top cap: " .. tostring(said))
+    rawset(TSF.detDiff, "SetText", nil)
+
+    -- the label fit: one font size down only when it does not fit
+    local MD, VD = TSF.materialsDropdown, TSF.viewDropdown
+    -- TEST-D: Sort gave Materials its 21 px; View is back to 2.2.8's 160
+    local mw, vw = rawget(MD, "_size")[1], rawget(VD, "_size")[1]
+    local sw = rawget(TSF.sortDropdown, "_size")[1]
+    EXPECT(mw == 151 and vw == 160 and sw == 119, "widths " .. mw .. " " .. vw .. " " .. sw)
+    -- rawget: these stub frames make up a table for any missing field
+    EXPECT(rawget(MD, "shrinkToFit") == true and rawget(VD, "shrinkToFit") ~= true
+           and rawget(TSF.sortDropdown, "shrinkToFit") ~= true and rawget(TSF.catDropdown, "shrinkToFit") ~= true
+           and rawget(TSF.diffDropdown, "shrinkToFit") ~= true, "shrinkToFit set on the wrong buttons")
+    rawset(GameFontNormalSmall, "GetFont", function() return "Fonts\\ARIALN.TTF", 10, "" end)
+    local function fit(dd, label, w)
+        local size
+        rawset(dd.btnText, "SetFont", function(_, _, s) size = s end)
+        rawset(dd.btnText, "GetUnboundedStringWidth", function() return w end)
+        dd:SetValue(label)
+        rawset(dd.btnText, "SetFont", nil); rawset(dd.btnText, "GetUnboundedStringWidth", nil)
+        return size
+    end
+    EXPECT(fit(MD, "Bags + bank + alts", 140) == 9, "Materials did not shrink")
+    EXPECT(fit(MD, "Bags", 75) == 10, "Materials shrank when it fit")
+    EXPECT(fit(MD, "Bags + bank + alts", 131) == 10, "Materials shrank at exactly its width")
+    EXPECT(fit(VD, "Learnable now (888)", 125) == nil, "View changed its font")
+    local sortSize
+    rawset(TSF.sortDropdown.btnText, "SetFont", function(_, _, s) sortSize = s end)
+    TSF.sortDropdown:SetValue("Sort: Category ^", "Category")
+    rawset(TSF.sortDropdown.btnText, "SetFont", nil)
+    EXPECT(sortSize == nil, "Sort changed its font")
+    rawset(GameFontNormalSmall, "GetFont", nil)
+    MD:SetValue("All"); VD:SetValue("Known")
+
+    T.GetRecipeInfo = realInfo
+    lw.rank, lw.maxRank = keepRank, keepMax
+    st.sortBy, st.sortAsc, st.showTab, st.searchText = keepSort, keepAsc, keepTab, keepSearch
+    st.selected = nil
+    T.CloseTradeSkill(); FLUSH()
+    if TSF.frame:IsShown() then TSF.frame:Hide(); FLUSH() end
+end)()
+print("  PASS F142 2.2.9 TEST-C: at a cap a known recipe takes its range's color, top cap too; no range, no cap read or below the cap stays grey; the Skill-ups sort follows color at cap; the train-the-next-rank hint shows at a cap below 300 on known colored recipes only; Materials drops one font size only when the label does not fit, the other buttons never; Sort 119, Materials 151, View 160 wide")
+
+-- F143 2.2.9 TEST-D: recipe favorites (Hircus). The detail panel's star
+-- pins a recipe in a Favorites group at the top of the list in every sort,
+-- moved out of its category, never twice, still under every filter; the
+-- row gets a gold star on its icon. Sorts without categories put the rest
+-- under "Recipes"; the Vendor shuffle view has no group. Saved account
+-- wide by spell ID, or "profession|name" with none.
+;(function()
+    local PB = ProfBuddy
+    local TSF = PB.TradeSkillFrame
+    local st = TSF.state
+    if TSF.frame:IsShown() then TSF.frame:Hide(); FLUSH() end
+    C_TradeSkillUI.CloseTradeSkill(); FLUSH()
+    C_TradeSkillUI.OpenTradeSkill(165); TS_LIST_READY(); FLUSH()
+    local favs = PB:FavoriteRecipes()
+    local keepFavs = {}
+    for k, v in pairs(favs) do keepFavs[k] = v; favs[k] = nil end
+    local keep = { st.showTab, st.sortBy, st.sortAsc, st.searchText, st.selected, st.collapsed, st.scrollOffset }
+    st.showTab, st.searchText, st.sortBy, st.sortAsc, st.collapsed, st.scrollOffset = "known", "", "Category", true, {}, 0
+    TSF:RefreshRecipeList()
+    local function count(name)
+        local n = 0
+        for _, e in ipairs(st.recipes) do if e.name == name then n = n + 1 end end
+        return n
+    end
+    EXPECT(count("Favorites") == 0, "a Favorites group with nothing starred")
+    -- the last recipe in the list, so it visibly moves to the top
+    local target
+    for _, e in ipairs(st.recipes) do if not e.isHeader then target = e end end
+    EXPECT(target and target.spellID, "no recipe with a spell ID to star")
+    st.selected = target.name
+    TSF:RefreshDetailPanel()
+    local p = rawget(TSF.favBtn, "_lastPoint")
+    EXPECT(p and p[1] == "RIGHT" and p[3] == "LEFT", "the star is not left of Share")
+    TSF.favBtn:GetScript("OnClick")(TSF.favBtn)
+    EXPECT(PB:IsFavoriteRecipe(target.spellID, st.profName, target.name) and favs[target.spellID] == true,
+           "the star did not save by spell ID")
+    EXPECT(PB.db.favorites.recipes == favs, "not saved account wide")
+    local r1, r2 = st.recipes[1], st.recipes[2]
+    EXPECT(r1.isHeader and r1.name == "Favorites" and r1.count == 1 and r2.name == target.name,
+           "Category sort: no Favorites group on top: " .. tostring(r1.name) .. " / " .. tostring(r2.name))
+    EXPECT(count(target.name) == 1, "the favorite shows twice")
+    EXPECT(st.recipes[3].isHeader and st.recipes[3].name ~= "Recipes", "Category sort: a Recipes header")
+    -- the row's gold star, on that row only (before the name when the row
+    -- has no icon); the stub textures record Show and Hide here
+    for _, row in ipairs(TSF.listRows) do
+        rawset(row.favStar, "Show", function(t) rawset(t, "_on", true) end)
+        rawset(row.favStar, "Hide", function(t) rawset(t, "_on", false) end)
+    end
+    TSF:UpdateListRows()
+    local function starred(row)
+        return rawget(row.favStar, "_on") == true or (row.nameText:GetText() or ""):find("FavoritesIcon", 1, true) ~= nil
+    end
+    EXPECT(starred(TSF.listRows[2]) and not starred(TSF.listRows[4]), "the row star")
+    -- a sort without categories: the rest under Recipes
+    st.sortBy = "Name"
+    TSF:RefreshRecipeList()
+    EXPECT(st.recipes[1].name == "Favorites" and st.recipes[2].name == target.name
+           and st.recipes[3].isHeader and st.recipes[3].name == "Recipes", "Name sort: " .. tostring(st.recipes[3].name))
+    -- a filter that leaves it out leaves out the group
+    st.searchText = "zzzz no such recipe"
+    TSF:RefreshRecipeList()
+    EXPECT(count("Favorites") == 0, "the Favorites group ignores the search")
+    st.searchText = ""
+    -- the Vendor shuffle view (prices on, every recipe a profitable
+    -- shuffle here): one list, no group
+    local PR = PB.Prices
+    local keepShow, keepShuffle = PB.db.settings.showPrices, rawget(PR, "ShuffleCached")
+    PB.db.settings.showPrices = true
+    PR.ShuffleCached = function() return { profit = 100000 } end
+    st.showTab = "vendor"
+    TSF:RefreshRecipeList()
+    local onVendor
+    for _, e in ipairs(st.recipes) do
+        if not onVendor and not e.isHeader and e.name ~= target.name then onVendor = e end
+    end
+    EXPECT(onVendor, "nothing on the Vendor shuffle view")
+    PB:SetFavoriteRecipe(onVendor.spellID, st.profName, onVendor.name, true)
+    TSF:RefreshRecipeList()
+    EXPECT(count("Favorites") == 0 and count("Recipes") == 0 and count(onVendor.name) == 1,
+           "a group on the Vendor shuffle view")
+    PB:SetFavoriteRecipe(onVendor.spellID, st.profName, onVendor.name, false)
+    PB.db.settings.showPrices, PR.ShuffleCached = keepShow, keepShuffle
+    st.showTab, st.sortBy = "known", "Category"
+    TSF:RefreshRecipeList()
+    -- unstar: back in its category, the flag gone
+    TSF.favBtn:GetScript("OnClick")(TSF.favBtn)
+    EXPECT(not PB:IsFavoriteRecipe(target.spellID, st.profName, target.name) and next(favs) == nil, "unstar")
+    EXPECT(count("Favorites") == 0 and count(target.name) == 1, "unstar: still in a group")
+    for _, e in ipairs(st.recipes) do EXPECT(e.inFavorites ~= true, "inFavorites kept on " .. tostring(e.name)) end
+    -- no spell ID: keyed by profession and name, an unknown recipe too
+    PB:SetFavoriteRecipe(nil, "Leatherworking", "PB Unknown Recipe", true)
+    EXPECT(favs["Leatherworking|PB Unknown Recipe"] == true
+           and TSF:IsFavoriteEntry({ name = "PB Unknown Recipe" }), "the name key")
+    PB:SetFavoriteRecipe(nil, "Leatherworking", "PB Unknown Recipe", false)
+    EXPECT(next(favs) == nil, "the name key not removed")
+    for k, v in pairs(keepFavs) do favs[k] = v end
+    st.showTab, st.sortBy, st.sortAsc, st.searchText, st.selected, st.collapsed, st.scrollOffset =
+        keep[1], keep[2], keep[3], keep[4], keep[5], keep[6], keep[7]
+    TSF:RefreshRecipeList()
+end)()
+print("  PASS F143 2.2.9 TEST-D: recipe favorites: the star left of Share saves by spell ID, account wide; a Favorites group on top in every sort, moved not duplicated, a Recipes header in a sort without categories, none on the Vendor shuffle view or when a filter leaves the favorites out; the row star; unstar puts it back; a recipe with no spell ID keyed by profession and name")
+
+-- F144 2.2.9 TEST-D: Show totals (Kluga). A checkbox under the price line;
+-- on, the price line for every craft under it: the Craft box number when
+-- it is above 1 and below Can make, otherwise Can make (m4ru 12-20); no
+-- line at Can make 0. Saved account wide, off by default.
+;(function()
+    local PB = ProfBuddy
+    local P, S, TSF = PB.Prices, PB.db.settings, PB.TradeSkillFrame
+    local st = TSF.state
+    local function plain(t)
+        return ((t or ""):gsub("|T[^|]*|t", function(icon)
+            return icon:find("GoldIcon") and "g" or icon:find("SilverIcon") and "s" or "c"
+        end):gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", ""))
+    end
+    local keepS = { S.showPrices, S.priceAuctionator, S.priceVendorSell, S.priceBetterSale, S.showPriceTotals, S.skipVendorReagents }
+    local keepAuc, keepItem = Auctionator, C_Item.GetItemInfo
+    local keepSel, keepTab = st.selected, st.showTab
+    EXPECT(S.showPriceTotals == false, "default: " .. tostring(S.showPriceTotals))
+    S.showPrices, S.priceAuctionator, S.priceVendorSell, S.priceBetterSale, S.skipVendorReagents = true, true, true, false, false
+    P:ClearRecorded()
+    local AUC = { [2318] = 50, [2934] = 10, [7276] = 300, [2302] = 10, [2320] = 25 }
+    Auctionator = { API = { v1 = {
+        GetAuctionPriceByItemID = function(_, id) return AUC[id] end,
+        GetAuctionAgeByItemID = function() return 0 end,
+    } } }
+    local SELL = { [7276] = 400, [2318] = 5 }
+    C_Item.GetItemInfo = function(id)
+        if SELL[id] then return "x", nil, 1, 5, 1, "Armor", "Cloth", 1, "", 1, SELL[id], 4, 1, 2 end
+    end
+    if TSF.frame:IsShown() then TSF.frame:Hide(); FLUSH() end
+    C_TradeSkillUI.CloseTradeSkill(); FLUSH()
+    C_TradeSkillUI.OpenTradeSkill(165); TS_LIST_READY(); FLUSH()
+    st.showTab, st.searchText, st.sortBy, st.sortAsc = "known", "", "Category", true
+    TSF:RefreshRecipeList()
+    st.selected = "Handstitched Leather Cloak"
+    local cloak = TSF:GetSelectedRecipe()
+    local cb, line, box = TSF.detTotalsCB, TSF.detTotals, TSF.qtyBox
+    local function draw(avail)
+        cloak.numAvail = avail
+        TSF:RefreshDetailPanel()
+        return line:IsShown() and plain(line:GetText()) or nil
+    end
+    local function typed(q)
+        box:SetText(tostring(q))
+        box:GetScript("OnTextChanged")(box)
+        return line:IsShown() and plain(line:GetText()) or nil
+    end
+    local function click(on) rawset(cb, "GetChecked", function() return on end); cb:GetScript("OnClick")(cb) end
+    -- off: the checkbox under the price line, no totals
+    EXPECT(draw(41) == nil and cb:IsShown() and cb.text:GetText() == "Show totals", "off")
+    EXPECT(plain(TSF.detPrice:GetText()) == "Cost: 70c   Auction: 3s, vendor 4s   Profit: +2s 15c", "price line: " .. plain(TSF.detPrice:GetText()))
+    local p = rawget(cb, "_lastPoint")
+    EXPECT(p and p[2] == TSF.detPrice and p[3] == "BOTTOMLEFT", "the checkbox is not under the price line")
+    EXPECT(TSF:CanMakeBottom() == cb, "off: the panel goes on under the checkbox")
+    -- on: Kluga's x 41, from Can make with the Craft box at 1
+    click(true)
+    EXPECT(S.showPriceTotals == true, "the checkbox did not save")
+    local want41 = "Total for 41 crafts: Cost 28s 70c, Auction 1g 23s, vendor 1g 64s, Profit +88s 15c"
+    EXPECT(draw(41) == want41, "x 41: " .. tostring(draw(41)))
+    EXPECT(TSF:CanMakeBottom() == line, "on: the panel goes on under the totals")
+    -- the Craft box: above 1 and below Can make counts, otherwise Can make
+    EXPECT(typed(10) == "Total for 10 crafts: Cost 7s, Auction 30s, vendor 40s, Profit +21s 50c", "box 10: " .. tostring(typed(10)))
+    EXPECT(typed(1) == want41, "box 1: " .. tostring(typed(1)))
+    EXPECT(typed(50) == want41, "box above Can make: " .. tostring(typed(50)))
+    EXPECT(typed(41) == want41, "box at Can make: " .. tostring(typed(41)))
+    -- an enchant (no item) has no Craft box: Can make
+    typed(10)
+    local keepItemID = cloak.itemID
+    cloak.itemID = 0
+    TSF:ShowPriceTotals()
+    EXPECT(plain(line:GetText()) == want41, "an enchant counted the Craft box: " .. plain(line:GetText()))
+    cloak.itemID = keepItemID
+    typed(1)
+    -- one craft
+    EXPECT(draw(1) == "Total for 1 craft: Cost 70c, Auction 3s, vendor 4s, Profit +2s 15c", "x 1: " .. tostring(draw(1)))
+    -- Can make 0: no line, the checkbox stays
+    EXPECT(draw(0) == nil and cb:IsShown() and TSF:CanMakeBottom() == cb, "Can make 0")
+    -- an unknown recipe: no line
+    cloak.isKnown = false
+    EXPECT(draw(41) == nil, "unknown recipe")
+    cloak.isKnown = true
+    -- the better sale price only: the totals follow the price line
+    S.priceBetterSale = true
+    EXPECT(draw(3) == "Total for 3 crafts: Cost 2s 10c, Vendor 12s, Profit +9s 90c", "better: " .. tostring(draw(3)))
+    S.priceBetterSale = false
+    -- Show prices off: no checkbox
+    S.showPrices = false
+    EXPECT(draw(41) == nil and not cb:IsShown(), "Show prices off")
+    S.showPrices = true
+    -- off again
+    click(false)
+    EXPECT(S.showPriceTotals == false and draw(41) == nil, "off again")
+    -- the formatter: items for a yield, a range, a missing price
+    local r = { missing = 0, total = 100, cost = 100, sell = 60, yield = 2, profit = 14 }
+    EXPECT(plain(P:TotalsText(r, 3)) == "Total for 3 crafts (6 items): Cost 3s, Auction 3s 60c, Profit +42c", "yield: " .. plain(P:TotalsText(r, 3)))
+    r.yieldMin, r.yieldMax = 1, 3
+    EXPECT(plain(P:TotalsText(r, 3)):find("(3-9 items):", 1, true), "range: " .. plain(P:TotalsText(r, 3)))
+    r = { missing = 1, total = 50, cost = 50, sell = 60, yield = 1, profit = 4 }
+    EXPECT(plain(P:TotalsText(r, 3)) == "Total for 3 crafts: Cost 1s 50c+, Auction 1s 80c", "missing: " .. plain(P:TotalsText(r, 3)))
+    -- too long for the panel: whole pieces move down
+    local n = 0
+    EXPECT(select(2, P:TotalsText({ missing = 0, total = 100, cost = 100, sell = 60, yield = 1, profit = 4 }, 3,
+        function(t) n = n + 1; return #plain(t) <= 30 end):gsub("\n", "")) >= 1 and n > 0, "no wrap")
+    S.showPrices, S.priceAuctionator, S.priceVendorSell, S.priceBetterSale, S.showPriceTotals, S.skipVendorReagents =
+        keepS[1], keepS[2], keepS[3], keepS[4], keepS[5], keepS[6]
+    Auctionator, C_Item.GetItemInfo = keepAuc, keepItem
+    st.selected, st.showTab = keepSel, keepTab
+    TSF:RefreshRecipeList()
+end)()
+print("  PASS F144 2.2.9 TEST-D: Show totals: off by default and saved; the checkbox under the price line with Show prices on; Kluga's x 41 from Can make; the Craft box above 1 and below Can make counts, 1 or above Can make does not; an enchant uses Can make; one craft; no line at Can make 0 or on an unknown recipe; follows the better sale price; items for a yield or a range; a missing price keeps its + and drops the note; whole pieces wrap")
+
+-- F145 2.2.9 TEST-E: grey recipes sort by learn level, highest first
+-- (Hircus: a weaker enchant sat above a stronger one); a row name stops at
+-- the right-hand text whenever there is any (Sushi: long enchant names ran
+-- under "320 to yellow"); Source is 151 wide like Materials, so both end
+-- 4 short of View as Source did in 2.2.8.
+;(function()
+    local PB = ProfBuddy
+    local TSF = PB.TradeSkillFrame
+    local st = TSF.state
+    local T, FX = C_TradeSkillUI, FOREVER_FIXTURE
+    local lw = FX.professions["Leatherworking"]
+    local keepRank, keepMax = lw.rank, lw.maxRank
+    local realInfo = T.GetRecipeInfo
+    -- at the top cap every fixture recipe is grey
+    T.GetRecipeInfo = function(id)
+        local info = realInfo(id)
+        if info then info.canSkillUp = false end
+        return info
+    end
+    lw.rank, lw.maxRank = 300, 300
+    if TSF.frame:IsShown() then TSF.frame:Hide(); FLUSH() end
+    T.CloseTradeSkill(); FLUSH()
+    T.OpenTradeSkill(165); TS_LIST_READY(); FLUSH()
+    local keepSort, keepAsc, keepTab, keepSearch = st.sortBy, st.sortAsc, st.showTab, st.searchText
+    -- the fixture has one recipe per category: four more greys in one
+    -- category, two at the same level
+    local fakes = { { "PB Grey Low", 50 }, { "PB Grey Top B", 200 }, { "PB Grey Mid", 120 }, { "PB Grey Top A", 200 } }
+    for i, f in ipairs(fakes) do
+        st.allRecipes[f[1]] = { name = f[1], difficulty = "trivial", skillReq = f[2], category = "PB Test Greys",
+                                spellID = 999100 + i, numAvail = 0 }
+        table.insert(st.recipeOrder, f[1])
+    end
+
+    -- consecutive known grey recipes in one category: level down (up for
+    -- Skill-ups v), then name; returns how many pairs differed in level
+    local function greys(sortBy, asc, label, highFirst)
+        st.sortBy, st.sortAsc, st.showTab, st.searchText = sortBy, asc, "known", ""
+        TSF:RefreshRecipeList()
+        local prev, n, greysSeen = nil, 0, 0
+        for _, r in ipairs(st.recipes) do
+            if r.isHeader then prev = nil
+            elseif r.isKnown and r.difficulty == "trivial" then
+                greysSeen = greysSeen + 1
+                if prev and prev.category == r.category then
+                    local a, b = prev.skillReq or 0, r.skillReq or 0
+                    if a ~= b then
+                        n = n + 1
+                        EXPECT((a > b) == highFirst, label .. ": " .. prev.name .. " (" .. a .. ") before "
+                               .. r.name .. " (" .. b .. ")")
+                    else
+                        EXPECT(prev.name < r.name, label .. ": same level not A to Z at " .. r.name)
+                    end
+                end
+                prev = r
+            else prev = nil end
+        end
+        EXPECT(greysSeen >= 3, label .. ": fixture not grey")
+        return n
+    end
+    EXPECT(greys("Category", true, "Category ^", true) > 0, "Category: no two greys with different levels")
+    EXPECT(greys("Category", false, "Category v", true) >= 0, "Category v")
+    EXPECT(greys("Skill-ups", true, "Skill-ups ^", true) > 0, "Skill-ups: no two greys with different levels")
+    EXPECT(greys("Skill-ups", false, "Skill-ups v", false) > 0, "Skill-ups v")
+
+    for _, f in ipairs(fakes) do
+        st.allRecipes[f[1]] = nil
+        for i = #st.recipeOrder, 1, -1 do
+            if st.recipeOrder[i] == f[1] then table.remove(st.recipeOrder, i) end
+        end
+    end
+
+    -- the row name stops at the right-hand text, list prices off too
+    local P = PB.Prices
+    local keepShows = rawget(P, "ListShows")
+    P.ListShows = function() return "none" end
+    lw.rank, lw.maxRank = keepRank, keepMax
+    T.GetRecipeInfo = realInfo
+    T.CloseTradeSkill(); FLUSH()
+    T.OpenTradeSkill(165); TS_LIST_READY(); FLUSH()
+    local checked = 0
+    for _, tab in ipairs({ "known", "missing" }) do
+        for _, sortBy in ipairs({ "Skill-ups", "Category" }) do
+            st.sortBy, st.sortAsc, st.showTab = sortBy, true, tab
+            TSF:RefreshRecipeList()
+            for _, row in ipairs(TSF.listRows) do
+                local rt = row:IsShown() and row.rightText:GetText()
+                if rt and rt ~= "" and not rawget(row, "isHeaderRow") then
+                    local lp = rawget(row.nameText, "_lastPoint")
+                    if lp and lp[1] == "RIGHT" then
+                        checked = checked + 1
+                        EXPECT(lp[2] == row.rightText and lp[3] == "LEFT",
+                               tab .. " " .. sortBy .. ": name runs under \"" .. rt .. "\"")
+                    end
+                end
+            end
+        end
+    end
+    EXPECT(checked >= 4, "no rows with right-hand text checked: " .. checked)
+    P.ListShows = keepShows
+
+    -- Source in Materials' spot and width, 4 short of View
+    local src, MD = TSF.sourceDropdown, TSF.materialsDropdown
+    EXPECT(rawget(src, "_size")[1] == 151 and rawget(MD, "_size")[1] == 151, "Source " .. rawget(src, "_size")[1])
+    local used = 12 + rawget(TSF.sortDropdown, "_size")[1] + 4 + rawget(TSF.catDropdown, "_size")[1] + 4
+        + rawget(TSF.diffDropdown, "_size")[1] + 4 + 151 + 4 + rawget(TSF.viewDropdown, "_size")[1] + 12
+    EXPECT(used == rawget(TSF.frame, "_size")[1], "toolbar adds up to " .. used)
+
+    st.sortBy, st.sortAsc, st.showTab, st.searchText = keepSort, keepAsc, keepTab, keepSearch
+    TSF:RefreshRecipeList()
+end)()
+print("  PASS F145 2.2.9 TEST-E: grey recipes by learn level, highest first (lowest for v), in the Category and Skill-ups sorts, same level A to Z; a row name stops at any right-hand text with list prices off; Source 151 wide like Materials, ending 4 short of View")
+
+print("ALL FOREVER TESTS PASS (146)")

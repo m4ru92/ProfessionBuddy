@@ -314,6 +314,16 @@ function COMBAT_SWEEP(roots, events)
     InCombatLockdown = function() return true end
     BLOCK_RECORD = true
     BLOCKED, BLOCKED_TRACE = {}, {}
+    -- the sweep clicks the detail panel's Favorite star (2.2.9): put the
+    -- recipe favorites back afterwards, so later tests start as before
+    local PBa = rawget(_G, "ProfBuddy")
+    local favs = PBa and PBa.db and type(PBa.db.favorites) == "table" and PBa.db.favorites
+    local keepFavs = favs and favs.recipes
+    if type(keepFavs) == "table" then
+        local copy = {}
+        for k, v in pairs(keepFavs) do copy[k] = v end
+        keepFavs = copy
+    end
     local errors = {}
     for _, e in ipairs(events or {}) do
         local ok, err = pcall(FIRE, e); if not ok then errors[#errors + 1] = e .. ": " .. tostring(err) end
@@ -340,6 +350,7 @@ function COMBAT_SWEEP(roots, events)
     for _, e in ipairs(events or {}) do pcall(FIRE, e); pcall(FLUSH) end
     InCombatLockdown = keepICL
     BLOCK_RECORD = false
+    if favs then favs.recipes = keepFavs end
     local sites, seen = {}, {}
     for _, t in ipairs(BLOCKED_TRACE) do
         local site = BLOCKED_SITE(t)

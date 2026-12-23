@@ -2,6 +2,30 @@
 
 Every ProfessionBuddy release, newest first. Each entry lists what is new, what changed and what was fixed, and whether it works with older versions.
 
+## 2.2.9 - 2026-12-22
+
+The recipe list has favorites and a Materials filter, and the detail panel can total its prices. The Shuffle tab's per hour counts the casts for crafted materials. On WoW: Forever, recipes keep their colors at a skill cap, and there are six more recipes.
+
+<!-- more -->
+
+**New**
+
+- Recipe list: a Materials filter on the Known and Vendor shuffle views shows only the recipes you have the materials for. Pick Bags, Bags + bank, or Bags + bank + alts. It counts from what ProfessionBuddy saved: your bank as of your last bank visit, and your alts as of their last login. Alts count only on your realm and faction, and friends never count.
+- Recipe favorites: the star next to Share in the detail panel pins a recipe in a Favorites group at the top of the recipe list, in every sort, and puts a small gold star on its icon. Favorites are shared by all your characters, and you can star a recipe you don't know yet. Asked for by Hircus.
+- Detail panel: a Show totals checkbox under the price line adds a line with the cost, sale prices, and profit for every craft you can make, or for the number in the Craft box when it is above 1. Asked for by Kluga.
+
+**Changes**
+
+- WoW: Forever recipe data is from game build 1.60.1.71619 with Blizzard's hotfixes up to 2026-12-22. It adds six recipes at skill 300, each taught by a recipe item: Blessed Moonwell Water (Alchemy), Dark Iron Brazier (Blacksmithing), Wisplight Lantern (Enchanting), Moongazer's Lens (Engineering), Drums of Glory (Leatherworking), and Shroud of Stars (Tailoring). The game files don't say where those recipe items come from. Might of the Timbermaw moves from Leather Chestguards to Leather Belts in Leatherworking.
+- WoW: Forever gathering, vendor, and disenchant data come from VMaNGOS 89a0aef. The disenchant estimates cover 61 more items.
+
+**Fixes**
+
+- Recipe list (WoW: Forever): at a skill cap, such as 150/150 or 300/300, your known recipes keep their orange, yellow, and green colors instead of all turning gray, so the Skill-ups sort and the Skill-up filter work at a cap again. Reported by Hircus. On both games, the detail panel adds "(train the next rank to gain skill)" to a colored recipe's difficulty when you are at a cap below the highest one.
+- Recipe list: gray recipes now sort by recipe level, highest first, so a stronger enchant sits above a weaker one in the Category and Skill-ups sorts. Reported by Hircus.
+- Recipe list: a long recipe name stops before the text on the right, such as "320 to yellow", instead of running under it. Reported by Sushicats.
+- Shuffle tab: per hour now counts the casts for materials PB prices as crafted, such as the Heavy Blasting Powder in Heavy Dynamite, asked for by Kluga. It counted only the last craft's cast.
+
 ## 2.2.8 - 2026-12-13
 
 ProfessionBuddy keeps every tab's filters after a reload, Settings has a Reset window layout button, and WoW: Forever recipes have the materials from Blizzard's latest hotfixes.
