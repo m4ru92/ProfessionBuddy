@@ -223,6 +223,31 @@ function Source:AdoptSharedFrame(frame, layout, onToggle)
     end
 end
 
+-- A key addon code set to nil stays in its table, and the game blames the
+-- addon for whatever Blizzard's code does after reading it: in combat, K was
+-- blocked (2.2.10). Lua drops such a key only when the table is rebuilt, so
+-- set unused keys to nil until that happens. 47 were needed in game; the
+-- limit only keeps a client that never drops the key from looping.
+local CLEAN_TRIES = 2000
+local function DropEmptied(tbl, key)
+    tbl[key] = nil
+    for i = 1, CLEAN_TRIES do
+        if issecurevariable(tbl, key) then return end
+        if rawget(tbl, i) == nil then tbl[i] = nil end
+    end
+end
+
+-- Just before combat (PLAYER_REGEN_DISABLED), so K runs Blizzard's code
+-- alone: the panel entry PB removed, which ShowUIPanel and HideUIPanel read,
+-- and the selected profession, which SelectBookPage empties when PB calls
+-- it. The window's OnShow reads that one, and shows the book page when it
+-- is empty.
+function Source:CleanSharedFrame(frame, frameName)
+    if not issecurevariable then return end
+    if UIPanelWindows then DropEmptied(UIPanelWindows, frameName) end
+    DropEmptied(frame, "selectedSkillLine")
+end
+
 -- Always the book page. Once Blizzard_Professions is loaded, Blizzard's
 -- ToggleProfessionsBook shows the frame on whatever page it last had,
 -- which after any profession window is an empty recipe page.

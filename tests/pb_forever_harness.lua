@@ -12834,6 +12834,8 @@ print("  PASS F146 2.2.10 CD-G: Find a Crafter shows Ready or the time left afte
         ProfessionsFrame = nil
         TSF._killedFrames.ProfessionsFrame = nil
         UIPanelWindows.ProfessionsFrame, PANEL_SLOT = nil, false
+        MARK(UIPanelWindows, "ProfessionsFrame", false)
+        BOOK_PROTECTED = true
         BLOCKED, BLOCKED_TRACE, TS_CALLS = {}, {}, {}
         CreateFrame = function(t, name, ...)
             local f = create(t, name, ...)
@@ -12869,7 +12871,8 @@ print("  PASS F146 2.2.10 CD-G: Find a Crafter shows Ready or the time left afte
     fight(false)
     clean("combat end"); adopted("book open")
     EXPECT(ProfessionsFrame:IsShown() and ProfessionsFrame.BookPage:IsShown(), "the book closed when combat ended")
-    EXPECT(shows == 0 and #TS_CALLS == 0, "putting the book back ran its OnShow or OnHide: " .. table.concat(TS_CALLS, ", "))
+    EXPECT(TS.open == nil, "putting the book back opened a profession")
+    EXPECT(not SCRIPT_MARKED.OnShow, "PB replaced the window's OnShow")
     ToggleProfessionsBook()
     EXPECT(not ProfessionsFrame:IsShown(), "K did not close the book after combat")
     ToggleProfessionsBook()
@@ -12882,61 +12885,63 @@ print("  PASS F146 2.2.10 CD-G: Find a Crafter shows Ready or the time left afte
     fight(false)
     EXPECT(type(rawget(ProfessionsFrame, "Show")) == "function", "the gate did not come back")
 
-    -- 2.2.10 TEST-C, m4ru's 2026-12-24 BugSack: K in a LATER fight, with the
-    -- window already PB's, gave ProfessionsFrame:Show() blocked. PB lends the
-    -- window to the panel manager for the fight, for a window first loaded in
-    -- combat and one loaded before it.
+    -- 2.2.10 TEST-D, m4ru's two 2026-12-24 BugSacks: K in a LATER fight, with
+    -- the window already PB's, gave ProfessionsFrame:Show() blocked (TEST-B),
+    -- then BookPage:Show() blocked once a fight had ended with the book open
+    -- (TEST-C). For a window first loaded in combat and one loaded before it.
     for _, first in ipairs({ "combat", "calm" }) do
         local w = "later fight (" .. first .. ")"
         fresh()
         if first == "combat" then fight(true); ToggleProfessionsBook(); FLUSH(); fight(false) else ToggleProfessionsBook(); FLUSH() end
         EXPECT(ProfessionsFrame:IsShown(), w .. ": the book is not open to start")
         ToggleProfessionsBook()
-        -- K opens it, and it stays up when the fight ends
-        for round = 1, 2 do
-            fight(true)
+        local function K(open, what)
             ToggleProfessionsBook(); FLUSH()
-            clean(w .. ", K")
-            EXPECT(ProfessionsFrame:IsShown() and PANEL_MANAGED[#PANEL_MANAGED] == true, w .. ": K did not open Blizzard's book")
-            EXPECT(ProfessionsFrame:GetAttribute("UIPanelLayout-area") == "left"
-                   and ProfessionsFrame:GetAttribute("UIPanelLayout-xoffset") == 35, w .. ": the layout is not on the frame")
-            shows, TS_CALLS = 0, {}
-            EventRegistry:RegisterCallback("ProfessionsFrame.Show", function() shows = shows + 1 end, { order = 99 })
-            fight(false)
-            clean(w .. ", end"); adopted(w)
-            EXPECT(ProfessionsFrame:IsShown() and ProfessionsFrame.BookPage:IsShown(), w .. ": the book closed when combat ended")
-            EXPECT(shows == 0 and #TS_CALLS == 0, w .. ": putting the book back ran its OnShow or OnHide")
-            ToggleProfessionsBook()
-            EXPECT(not ProfessionsFrame:IsShown(), w .. ": K did not close the book after combat")
+            clean(w .. ", " .. what)
+            EXPECT(ProfessionsFrame:IsShown() == open, w .. ", " .. what .. ": K did not " .. (open and "open" or "close") .. " the book")
+            EXPECT(not open or ProfessionsFrame.BookPage:IsShown(), w .. ", " .. what .. ": not on the book page")
         end
-        -- K opens and closes it: closed at the end, and back in its spot
-        fight(true); ToggleProfessionsBook(); ToggleProfessionsBook(); FLUSH()
-        clean(w .. ", K twice")
-        EXPECT(not ProfessionsFrame:IsShown(), w .. ": the second K did not close the book")
-        fight(false); clean(w .. ", K twice, end"); adopted(w .. ", K twice")
-        EXPECT(not ProfessionsFrame:IsShown(), w .. ": a closed book reopened")
-        -- a book already open when the fight starts: not touched at the
-        -- end, and K can close it in the fight
-        ToggleProfessionsBook()
-        local hides = 0
-        local realHide = ProfessionsFrame.Hide
-        rawset(ProfessionsFrame, "Hide", function(...) hides = hides + 1; return realHide(...) end)
-        fight(true); fight(false)
-        rawset(ProfessionsFrame, "Hide", nil)
-        EXPECT(ProfessionsFrame:IsShown() and hides == 0, w .. ": an open book blinked after a fight without K")
-        adopted(w .. ", open before")
-        fight(true); ToggleProfessionsBook(); FLUSH()
-        clean(w .. ", K closes")
-        EXPECT(not ProfessionsFrame:IsShown(), w .. ": K did not close a book opened before the fight")
-        fight(false); clean(w .. ", K closes, end"); adopted(w .. ", K closes")
-        -- a profession opened from the book in the fight goes to PB's window
-        fight(true); ToggleProfessionsBook()
-        C_TradeSkillUI.OpenTradeSkill(165); TS_LIST_READY(); FLUSH()
-        clean(w .. ", profession")
-        fight(false); clean(w .. ", profession, end"); adopted(w .. ", profession")
-        EXPECT(not ProfessionsFrame:IsShown() and TSF.frame:IsShown() and TS.open == "Leatherworking",
-               w .. ": PB did not take the profession when combat ended")
-        TSF.frame:Hide(); FLUSH()
+        for round = 1, 3 do
+            local r = "round " .. round
+            fight(true)
+            EXPECT(issecurevariable(UIPanelWindows, "ProfessionsFrame") and issecurevariable(ProfessionsFrame, "selectedSkillLine"),
+                   w .. ": a fight started with a key still blamed on PB")
+            K(true, r .. " open"); K(false, r .. " close"); K(true, r .. " open again")
+            -- left open: still up after the fight, and never hidden for it
+            local hides, realHide = 0, ProfessionsFrame.Hide
+            rawset(ProfessionsFrame, "Hide", function(...) hides = hides + 1; return realHide(...) end)
+            fight(false)
+            rawset(ProfessionsFrame, "Hide", nil)
+            clean(w .. ", end"); adopted(w)
+            EXPECT(ProfessionsFrame:IsShown() and ProfessionsFrame.BookPage:IsShown() and hides == 0,
+                   w .. ": the book closed or blinked when combat ended")
+            EXPECT(not SCRIPT_MARKED.OnShow, w .. ": PB replaced the window's OnShow")
+            -- open before the next fight: K closes it there
+            fight(true); K(false, r .. " closes an open book"); fight(false)
+            EXPECT(not ProfessionsFrame:IsShown(), w .. ": a closed book reopened")
+        end
+        -- after a profession, with PB's window: the book, then the next fight.
+        -- Two rounds: PB hides Blizzard's window its own way each time.
+        for round = 1, 2 do
+            local r = "after a profession " .. round
+            fight(true); K(true, r .. ", open")
+            C_TradeSkillUI.OpenTradeSkill(165); TS_LIST_READY(); FLUSH()
+            clean(w .. ", " .. r)
+            fight(false); clean(w .. ", " .. r .. ", end"); adopted(w .. ", " .. r)
+            EXPECT(not ProfessionsFrame:IsShown() and TSF.frame:IsShown() and TS.open == "Leatherworking",
+                   w .. ": PB did not take the profession when combat ended")
+            TSF.frame:Hide(); C_TradeSkillUI.CloseTradeSkill(); FLUSH()
+            K(true, r .. ", calm open"); K(false, r .. ", calm close")
+            fight(true); K(true, r .. ", K"); K(false, r .. ", K again"); fight(false)
+            -- the fight right after a profession closes, no K in between: the
+            -- book page, not that profession again
+            C_TradeSkillUI.OpenTradeSkill(165); TS_LIST_READY(); FLUSH()
+            TSF.frame:Hide(); C_TradeSkillUI.CloseTradeSkill(); FLUSH()
+            TS_CALLS = {}
+            fight(true); K(true, r .. ", straight to K")
+            EXPECT(not called("OpenTradeSkill"), w .. ": K in combat reopened the last profession")
+            K(false, r .. ", straight to K, close"); fight(false)
+        end
     end
 
     -- K twice in combat (open, close): nothing reopens at the end
@@ -12972,9 +12977,9 @@ print("  PASS F146 2.2.10 CD-G: Find a Crafter shows Ready or the time left afte
     EXPECT(ProfessionsFrame:IsShown() and PANEL_MANAGED[#PANEL_MANAGED] == false, "K out of combat went to the panel manager")
     ToggleProfessionsBook()
 
-    BLOCK_RECORD = false
+    BLOCK_RECORD, BOOK_PROTECTED = false, nil
     CreateFrame, InCombatLockdown = create, keepICL
 end)()
-print("  PASS F147 2.2.10 TEST-B: the profession window first loaded in combat: K and a profession run Blizzard's code alone, nothing blocked; PB takes over when combat ends, an open book stays up, K works after; K in a later fight opens and closes it too (TEST-C)")
+print("  PASS F147 2.2.10 TEST-B: the profession window first loaded in combat: K and a profession run Blizzard's code alone, nothing blocked; PB takes over when combat ends, an open book stays up, K works after; K in later fights opens and closes it too (TEST-D)")
 
 print("ALL FOREVER TESTS PASS (148)")
