@@ -180,6 +180,7 @@ function F:StartMoving() rawset(self, "_userPlaced", true) end
 function F:StopMovingOrSizing() end
 function F:SetUserPlaced(v) rawset(self, "_userPlaced", v and true or false) end
 function F:IsUserPlaced() return rawget(self, "_userPlaced") == true end
+function F:GetPoint() return unpack(rawget(self, "_lastPoint") or {}) end
 function F:GetNumPoints() return rawget(self, "_points") or 0 end
 function F:NumLines() return 0 end
 function F:IsMouseOver() return false end
@@ -409,6 +410,7 @@ UIPanelWindows = {}
 -- frame holding the left slot, taken even if that Show does nothing.
 PANEL_MANAGED = {}
 PANEL_SLOT = false
+function GetUIPanel(key) return key == "left" and PANEL_SLOT or nil end
 local function Managed(f)
     if not f._attr["UIPanelLayout-defined"] then
         if not UIPanelWindows[f:GetName()] then return false end
@@ -422,7 +424,7 @@ function ShowUIPanel(f)
     PANEL_MANAGED[#PANEL_MANAGED + 1] = managed
     if managed then
         PANEL_SLOT = f
-        if f:GetNumPoints() == 0 then rawset(f, "_points", 1) end
+        rawset(f, "_points", 1); rawset(f, "_lastPoint", { "MANAGER" })
         if not rawget(f, "Show") then secureCall = f end
     end
     f:Show()

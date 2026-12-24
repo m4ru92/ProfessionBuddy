@@ -1924,6 +1924,52 @@ local function QuietHideFrame(frame)
     frame:SetScript("OnHide", onHide)
 end
 
+-- Show it without its OnShow, which can cast the last profession picked.
+local function QuietShowFrame(frame)
+    local onShow = frame:GetScript("OnShow")
+    frame:SetScript("OnShow", nil)
+    frame:Show()
+    frame:SetScript("OnShow", onShow)
+end
+
+-- WoW: Forever's K in combat, for a window PB has taken over (2.2.10).
+-- UIPanelWindows[name] = nil from addon code leaves an entry the game
+-- blames on PB. Blizzard's ShowUIPanel and HideUIPanel read that entry for
+-- a frame without the "UIPanelLayout-defined" attribute, and the Show or
+-- Hide after it is blocked in combat. So for each fight the panel manager
+-- gets the frame back: with its layout on the attributes, Blizzard reads
+-- only those and shows the frame from its own secure code. Called at
+-- PLAYER_REGEN_DISABLED, just before the lockdown.
+local function LendToPanelManager(frame, layout)
+    local points = {}
+    for i = 1, frame:GetNumPoints() do points[i] = { frame:GetPoint(i) } end
+    for key, value in pairs(layout) do
+        frame:SetAttribute("UIPanelLayout-" .. key, value)
+    end
+    frame:SetAttribute("UIPanelLayout-defined", true)
+    return points
+end
+
+-- Back from the panel manager after the fight: out of its slot, the mark
+-- cleared, and the frame where it was. An open frame is put back quietly
+-- by the caller when this returns true (the manager had to hide it).
+local function TakeFromPanelManager(frame, points)
+    local reopen = false
+    for _, slot in ipairs({ "left", "center", "right", "doublewide" }) do
+        if GetUIPanel and GetUIPanel(slot) == frame then
+            reopen = frame:IsShown()
+            QuietHideFrame(frame)
+            break
+        end
+    end
+    frame:SetAttribute("UIPanelLayout-defined", nil)
+    if #points > 0 then
+        frame:ClearAllPoints()
+        for _, p in ipairs(points) do frame:SetPoint(unpack(p)) end
+    end
+    return reopen
+end
+
 -- May a gated (shared) default frame show right now? The Source decides
 -- where it says so; Classic's only shared frame is the Craft window, which
 -- shows for the hunter's Beast Training alone.
@@ -2037,7 +2083,8 @@ function TSF:SuppressDefaultFrames()
             return
         end
         killed[frameName] = true
-        local reopen
+        local layout = S.AdoptSharedFrame and UIPanelWindows and UIPanelWindows[frameName]
+        local reopen, lentPoints
         if frame:IsShown() and not SharedFrameAllowed(frameName) then
             QuietHide(frame)
         end
@@ -2052,7 +2099,7 @@ function TSF:SuppressDefaultFrames()
             frame:ClearAllPoints()   -- AdoptSharedFrame places it
         end
         if S.AdoptSharedFrame then
-            S:AdoptSharedFrame(frame, UIPanelWindows and UIPanelWindows[frameName], function()
+            S:AdoptSharedFrame(frame, layout, function()
                 -- The book's key while PB shows a profession: close PB.
                 if self.frame and self.frame:IsShown() and not SharedFrameAllowed(frameName) then
                     self:Hide()   -- in combat, when combat ends (TSF:Hide)
@@ -2073,14 +2120,23 @@ function TSF:SuppressDefaultFrames()
         -- WoW: Forever's K in combat (2.1.0, option C): any call from PB's
         -- gate is addon code, and the game blocks showing the profession
         -- book from it in combat (ADDON_ACTION_BLOCKED, nothing opened). So
-        -- during combat the frame keeps its own Show and K runs Blizzard's
-        -- code alone; the gate comes back when combat ends, and a book left
-        -- on its recipe page switches to the book page then.
+        -- during combat the frame keeps its own Show, Blizzard's panel
+        -- manager has it (LendToPanelManager), and K runs Blizzard's code
+        -- alone; the gate comes back when combat ends, and a book left on
+        -- its recipe page switches to the book page then.
         addon:RegisterEvent("PLAYER_REGEN_DISABLED", function()
             if rawget(frame, "Show") == GatedShow then frame.Show = nil end
+            if layout then lentPoints = LendToPanelManager(frame, layout) end
         end)
         addon:RegisterEvent("PLAYER_REGEN_ENABLED", function()
             if rawget(frame, "Show") == nil then frame.Show = GatedShow end
+            if lentPoints then
+                local open = TakeFromPanelManager(frame, lentPoints)
+                lentPoints = nil
+                -- the gate: the book goes back up on its book page, and a
+                -- profession opened during combat stays with PB's window
+                if open then QuietShowFrame(frame) end
+            end
             if frame:IsShown() then
                 if SharedFrameAllowed(frameName) then
                     if S.BeforeSharedShow then S:BeforeSharedShow(frame) end
@@ -2092,11 +2148,7 @@ function TSF:SuppressDefaultFrames()
         end)
         table.insert(UISpecialFrames, frameName)
         if reopen then
-            -- without OnShow, which can cast the last profession picked
-            local onShow = frame:GetScript("OnShow")
-            frame:SetScript("OnShow", nil)
-            frame:Show()
-            frame:SetScript("OnShow", onShow)
+            QuietShowFrame(frame)
         end
     end
 

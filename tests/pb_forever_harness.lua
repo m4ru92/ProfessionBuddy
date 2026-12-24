@@ -12882,6 +12882,63 @@ print("  PASS F146 2.2.10 CD-G: Find a Crafter shows Ready or the time left afte
     fight(false)
     EXPECT(type(rawget(ProfessionsFrame, "Show")) == "function", "the gate did not come back")
 
+    -- 2.2.10 TEST-C, m4ru's 2026-12-24 BugSack: K in a LATER fight, with the
+    -- window already PB's, gave ProfessionsFrame:Show() blocked. PB lends the
+    -- window to the panel manager for the fight, for a window first loaded in
+    -- combat and one loaded before it.
+    for _, first in ipairs({ "combat", "calm" }) do
+        local w = "later fight (" .. first .. ")"
+        fresh()
+        if first == "combat" then fight(true); ToggleProfessionsBook(); FLUSH(); fight(false) else ToggleProfessionsBook(); FLUSH() end
+        EXPECT(ProfessionsFrame:IsShown(), w .. ": the book is not open to start")
+        ToggleProfessionsBook()
+        -- K opens it, and it stays up when the fight ends
+        for round = 1, 2 do
+            fight(true)
+            ToggleProfessionsBook(); FLUSH()
+            clean(w .. ", K")
+            EXPECT(ProfessionsFrame:IsShown() and PANEL_MANAGED[#PANEL_MANAGED] == true, w .. ": K did not open Blizzard's book")
+            EXPECT(ProfessionsFrame:GetAttribute("UIPanelLayout-area") == "left"
+                   and ProfessionsFrame:GetAttribute("UIPanelLayout-xoffset") == 35, w .. ": the layout is not on the frame")
+            shows, TS_CALLS = 0, {}
+            EventRegistry:RegisterCallback("ProfessionsFrame.Show", function() shows = shows + 1 end, { order = 99 })
+            fight(false)
+            clean(w .. ", end"); adopted(w)
+            EXPECT(ProfessionsFrame:IsShown() and ProfessionsFrame.BookPage:IsShown(), w .. ": the book closed when combat ended")
+            EXPECT(shows == 0 and #TS_CALLS == 0, w .. ": putting the book back ran its OnShow or OnHide")
+            ToggleProfessionsBook()
+            EXPECT(not ProfessionsFrame:IsShown(), w .. ": K did not close the book after combat")
+        end
+        -- K opens and closes it: closed at the end, and back in its spot
+        fight(true); ToggleProfessionsBook(); ToggleProfessionsBook(); FLUSH()
+        clean(w .. ", K twice")
+        EXPECT(not ProfessionsFrame:IsShown(), w .. ": the second K did not close the book")
+        fight(false); clean(w .. ", K twice, end"); adopted(w .. ", K twice")
+        EXPECT(not ProfessionsFrame:IsShown(), w .. ": a closed book reopened")
+        -- a book already open when the fight starts: not touched at the
+        -- end, and K can close it in the fight
+        ToggleProfessionsBook()
+        local hides = 0
+        local realHide = ProfessionsFrame.Hide
+        rawset(ProfessionsFrame, "Hide", function(...) hides = hides + 1; return realHide(...) end)
+        fight(true); fight(false)
+        rawset(ProfessionsFrame, "Hide", nil)
+        EXPECT(ProfessionsFrame:IsShown() and hides == 0, w .. ": an open book blinked after a fight without K")
+        adopted(w .. ", open before")
+        fight(true); ToggleProfessionsBook(); FLUSH()
+        clean(w .. ", K closes")
+        EXPECT(not ProfessionsFrame:IsShown(), w .. ": K did not close a book opened before the fight")
+        fight(false); clean(w .. ", K closes, end"); adopted(w .. ", K closes")
+        -- a profession opened from the book in the fight goes to PB's window
+        fight(true); ToggleProfessionsBook()
+        C_TradeSkillUI.OpenTradeSkill(165); TS_LIST_READY(); FLUSH()
+        clean(w .. ", profession")
+        fight(false); clean(w .. ", profession, end"); adopted(w .. ", profession")
+        EXPECT(not ProfessionsFrame:IsShown() and TSF.frame:IsShown() and TS.open == "Leatherworking",
+               w .. ": PB did not take the profession when combat ended")
+        TSF.frame:Hide(); FLUSH()
+    end
+
     -- K twice in combat (open, close): nothing reopens at the end
     fresh(); fight(true)
     ToggleProfessionsBook(); ToggleProfessionsBook(); FLUSH()
@@ -12918,6 +12975,6 @@ print("  PASS F146 2.2.10 CD-G: Find a Crafter shows Ready or the time left afte
     BLOCK_RECORD = false
     CreateFrame, InCombatLockdown = create, keepICL
 end)()
-print("  PASS F147 2.2.10 TEST-B: the profession window first loaded in combat: K and a profession run Blizzard's code alone, nothing blocked; PB takes over when combat ends, an open book stays up, K works after")
+print("  PASS F147 2.2.10 TEST-B: the profession window first loaded in combat: K and a profession run Blizzard's code alone, nothing blocked; PB takes over when combat ends, an open book stays up, K works after; K in a later fight opens and closes it too (TEST-C)")
 
 print("ALL FOREVER TESTS PASS (148)")
