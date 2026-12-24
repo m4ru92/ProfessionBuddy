@@ -2128,6 +2128,11 @@ do
     GetMouseFocus = function() return CreateFrame("Button", nil, TSF.frame) end
     FIRE("GLOBAL_MOUSE_DOWN")
     EXPECT(table.concat(order, ",") == "calculator,profession", "a click in the profession window raised " .. table.concat(order, ","))
+    -- a frame the game locks to addons: no error, nothing raised
+    order = {}
+    GetMouseFocus = FORBIDDEN_FRAME
+    FIRE("GLOBAL_MOUSE_DOWN")
+    EXPECT(#order == 0, "a click on a locked frame raised a PB window")
     REMOVED.GetMouseFoci = nil; GetMouseFoci, GetMouseFocus = keepFoci, keepFocus
     for _, f in ipairs({ TSF.frame, TSF.calcPanel }) do rawset(f, "Raise", nil) end
     TSF.calcPanel:Hide()

@@ -10407,6 +10407,11 @@ print("  PASS F130 2.2.4 enchant target: only a click on the prompt's Yes approv
     -- a frame that is its own parent: the climb stops, nothing raised
     local loop = CreateFrame("Frame"); rawset(loop, "GetParent", function(s) return s end)
     EXPECT(click(loop) == "", "a frame that is its own parent raised a PB window")
+    -- the game's trade confirmation button (m4ru's 2026-12-24 BugSack), and
+    -- a plain frame inside a locked one: no error, nothing raised
+    EXPECT(click(FORBIDDEN_FRAME()) == "", "a click on a locked frame raised a PB window")
+    local inLocked = CreateFrame("Frame"); rawset(inLocked, "GetParent", function() return FORBIDDEN_FRAME() end)
+    EXPECT(click(inLocked) == "", "a click inside a locked frame raised a PB window")
     InCombatLockdown = function() return true end
     EXPECT(click(calcBtn) == "", "a click in combat raised a PB window")
     InCombatLockdown = keepICL

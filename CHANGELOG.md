@@ -17,6 +17,7 @@ Find a Crafter shows whose cooldowns are ready.
 
 - WoW: Forever: pressing K in combat gave an error if the profession window hadn't been open yet since you logged in or reloaded, and K then did nothing until the next reload. K now opens Blizzard's profession book there, and ProfessionBuddy takes over when combat ends. The same goes for opening a profession that way.
 - WoW: Forever: K could also give an error in any later fight, after the profession window had been open. K opens and closes the book in those fights too.
+- Clicking a button on the game's trade or mail confirmation gave an error. ProfessionBuddy now leaves those windows alone.
 
 ## 2.2.9 - 2026-12-22
 

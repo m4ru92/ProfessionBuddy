@@ -498,10 +498,12 @@ function UI:RaiseGroup(f)
 end
 
 -- a mouse click on a PB window, or anything inside one, raises its group.
--- The climb from the clicked frame to its window stops after 50 parents.
+-- The climb from the clicked frame to its window stops after 50 parents,
+-- and at a frame the game locks to addons (the trade and mail confirmation):
+-- any call on one but IsForbidden is an error.
 local function layeredUnder(region)
     for _ = 1, 50 do
-        if not region then return end
+        if not region or (region.IsForbidden and region:IsForbidden()) then return end
         for _, w in ipairs(UI.layered) do
             if w.f == region then return region end
         end

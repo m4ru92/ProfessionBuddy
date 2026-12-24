@@ -128,6 +128,14 @@ function F:Hide() rawset(self, "_vis", false); if self._shown then self._shown =
     if self._s.OnHide then self._s.OnHide(self) end
     if self._h.OnHide then self._h.OnHide(self) end end end
 function F:IsShown() return self._shown end
+function F:IsForbidden() return false end
+-- A frame the game locks to addons (SecureTransferDialog's buttons): every
+-- method but IsForbidden errors when an addon calls it.
+function FORBIDDEN_FRAME()
+    return setmetatable({ IsForbidden = function() return true end }, { __index = function(_, k)
+        return function() error("Attempt to access forbidden object from code tainted by an AddOn (" .. tostring(k) .. ")", 2) end
+    end })
+end
 function F:SetShown(v) if v then self:Show() else self:Hide() end end
 -- a modifier key held (Shift, Ctrl or Alt); tests set MODIFIER_DOWN
 function IsModifierKeyDown() return MODIFIER_DOWN == true end
