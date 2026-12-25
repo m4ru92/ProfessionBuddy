@@ -1827,9 +1827,109 @@ function TSF:HookItemTooltip()
         end
         tip:Show()
     end)
+    -- "Cooldowns": on an item made on a cooldown, who can make it and when
+    -- they are ready (2.2.10). Same boxes and line limit as Held by; the
+    -- friends' box covers guildmates here.
+    HookItemTooltip(function(tip)
+        local S = addon.db.settings
+        local showAlts, showRemote = S.showAltInTooltips, S.showRemoteInTooltips
+        if not (showAlts or showRemote) then return end
+        local itemLink = TooltipItemLink(tip)
+        local itemID = itemLink and addon:ItemIDFromLink(itemLink)
+        if not itemID then return end
+        local lines = self:CooldownLines(itemID, showAlts, showRemote)
+        if #lines == 0 then return end
+
+        local max = S.tooltipMaxHeldBy or 8
+        local shown = max >= 21 and #lines or math.min(#lines, max)
+        tip:AddLine(" ")
+        tip:AddLine("Cooldowns (ProfessionBuddy):", 1, 0.82, 0)
+        local header
+        for i = 1, shown do
+            local l = lines[i]
+            local h = l.rel == "friend" and "Friends:" or l.rel == "guild" and "Guildmates:" or nil
+            if h ~= header then
+                tip:AddLine(h, 0.5, 0.75, 1)
+                header = h
+            end
+            tip:AddLine("  " .. l.text, 1, 1, 1)
+        end
+        if #lines > shown then
+            tip:AddLine("|cff666666... and " .. (#lines - shown) .. " more|r")
+        end
+        tip:Show()
+    end)
     HookItemTooltip(disenchantSection)
 
     self._hookedTooltip = true
+end
+
+-- The recipes that make an item, when its tooltip gets the cooldown lines,
+-- or nil. Every recipe for it has a cooldown (Gold Bar is also smelted) and
+-- no cooldown recipe uses it as a material (each primal and essence makes
+-- the next), so plain materials stay clean. Built on first use.
+function TSF:CooldownItemRecipes(itemID)
+    local C = addon.Cooldowns
+    if not (C and RDB) then return nil end
+    if not self._cdItems then
+        local items, material = {}, {}
+        for profName, recipes in pairs(RDB.data) do
+            for _, info in pairs(recipes) do
+                if info.spellID and C[info.spellID] then
+                    if info.itemID and info.itemID > 0 then items[info.itemID] = true end
+                    for _, r in ipairs(info.reagents or {}) do material[r.itemID] = true end
+                end
+            end
+        end
+        for id in pairs(items) do
+            local refs = RDB:GetRecipesForItem(id)
+            for _, ref in ipairs(refs) do
+                local info = RDB.data[ref.profName][ref.recipeName]
+                if not (info.spellID and C[info.spellID]) then refs = nil; break end
+            end
+            items[id] = not material[id] and refs or nil
+        end
+        self._cdItems = items
+    end
+    return self._cdItems[itemID]
+end
+
+-- The "Cooldowns" lines for one item: { rel, text }, you first, then your
+-- alts, friends, and guildmates, by name within each. "Name - Ready" or
+-- "Name - Ready in 5h 12m", worded as in Find a Crafter.
+local COOLDOWN_REL = { you = 1, alt = 2, friend = 3, guild = 4 }
+function TSF:CooldownLines(itemID, showAlts, showRemote)
+    local out = {}
+    local refs = self:CooldownItemRecipes(itemID)
+    local CDP, SP = addon.CooldownsPanel, addon.ShufflePanel
+    if not (refs and DS and CDP and SP) then return out end
+    for charKey, charData in pairs(DS:GetAllCharacters() or {}) do
+        local isCurrent = addon:SameKey(charKey, addon:PlayerKey())
+        local typeOK = isCurrent
+            or (charData.isRemote and showRemote)
+            or (not charData.isRemote and showAlts)
+        if typeOK and charData.professions
+           and (isCurrent or addon:ShowsFaction(charData, charKey)) then
+            local readyAt
+            for _, ref in ipairs(refs) do
+                local prof = charData.professions[ref.profName]
+                local at = prof and prof.recipes and CDP:ReadyAt(charData, prof.recipes[ref.recipeName])
+                if at and (not readyAt or at < readyAt) then readyAt = at end
+            end
+            local rel = readyAt and SP:Relation(charKey, charData)
+            if rel then
+                out[#out + 1] = { rel = rel, key = charKey,
+                    text = addon:ClassColor(charData.class or "WARRIOR") .. addon:ShortName(charKey) .. "|r"
+                        .. (isCurrent and " |cff00ff00(you)|r" or "") .. " - "
+                        .. CDP:ReadyText(charData, readyAt) }
+            end
+        end
+    end
+    table.sort(out, function(a, b)
+        if a.rel ~= b.rel then return COOLDOWN_REL[a.rel] < COOLDOWN_REL[b.rel] end
+        return a.key < b.key
+    end)
+    return out
 end
 
 -- The disenchant group of an item (Data/Disenchant.lua) and whether it is
@@ -8646,6 +8746,25 @@ function TSF:BuildSettingsPanel(parent)
     self.shuffleMinDD = shuffleDD
     yRight = yRight - 30
 
+    -- ROI (2.2.10): gray for a craft that earns next to nothing
+    local roiOpts = {}
+    for i, c in ipairs(P and P.ROI_GRAYS or {}) do roiOpts[i] = P:ROIGrayLabel(c) end
+    local roiDD = CreateDropdown(content, 322, roiOpts,
+        P and P:ROIGrayLabel(P:ROIGray()) or "",
+        function(val)
+            for _, c in ipairs(P.ROI_GRAYS) do
+                if P:ROIGrayLabel(c) == val then settings.priceROIGray = c end
+            end
+            PricesChanged()
+            if addon.ShufflePanel and addon.ShufflePanel.parent then addon.ShufflePanel:Repaint() end
+        end,
+        "Gray ROI when profit is under: ",
+        "ROI is a craft's profit as a share of its cost. A big share of a few silver is easy to misread, "
+            .. "so ROI turns gray when one craft earns less than this.")
+    roiDD:SetPoint("TOPLEFT", content, "TOPLEFT", COL_RIGHT + 4, yRight)
+    self.roiGrayDD = roiDD
+    yRight = yRight - 30
+
     local clearBtn = CreateFrame("Button", nil, content, "UIPanelButtonTemplate")
     clearBtn:SetSize(160, 22)
     clearBtn:SetPoint("TOPLEFT", COL_RIGHT + 4, yRight)
@@ -8694,6 +8813,7 @@ function TSF:BuildSettingsPanel(parent)
         staleDD:SetAlpha(on and 1 or 0.4)
         interDD:SetAlpha(on and 1 or 0.4)
         shuffleDD:SetAlpha(on and 1 or 0.4)
+        roiDD:SetAlpha(on and 1 or 0.4)
     end
     showPricesCB:SetScript("OnClick", function(cb)
         settings.showPrices = cb:GetChecked() and true or false

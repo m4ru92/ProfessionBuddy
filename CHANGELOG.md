@@ -4,7 +4,7 @@ Every ProfessionBuddy release, newest first. Each entry lists what is new, what 
 
 ## 2.2.10 - 2026-12-23
 
-Find a Crafter shows whose cooldowns are ready.
+See whose cooldowns are ready in Find a Crafter and on item tooltips, and what a craft earns as a share of its cost.
 
 <!-- more -->
 
@@ -12,6 +12,8 @@ Find a Crafter shows whose cooldowns are ready.
 
 - Find a Crafter: a recipe with a cooldown shows Ready in green, or the time left in orange, after each crafter's name. Crafters who are ready list first, then the ones ready soonest. A friend's or guildmate's times turn gray and say when they synced once the sync is older than "Cooldowns turn gray after" in Settings, as on the Cooldowns tab.
 - Recipe details: on a friend's or guildmate's recipe, the cooldown line says how long ago they synced, so you know how recent it is before you order. It turns gray when the sync is old.
+- Item tooltips: an item made on a cooldown, such as Primal Mooncloth or Arcanite Bar, lists who can make it and whether they are ready, for you, your alts, your friends, and your guildmates. It follows the Show in tooltips boxes and the Held by limit in Settings. Items you can also make without a cooldown, and materials that other cooldown crafts use, such as primals and essences, don't get the list.
+- ROI: the price line shows a craft's profit as a share of its cost, such as "Profit: +1g 20s (35% ROI)", and the Shuffle tab has an ROI column you can sort by. ROI is gray when one craft earns under 10s, so a big percent on a few copper doesn't stand out. Change the amount in Settings, under Prices. Asked for by Merder.
 
 **Fixes**
 

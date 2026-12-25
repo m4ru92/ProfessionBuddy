@@ -645,6 +645,41 @@ end
 
 local GREY = "|cff808080"
 
+-- ROI (2.2.10, Merder): the profit as a share of the cost. nil when the
+-- cost is nothing.
+P.ROI_GRAY_DEFAULT = 1000       -- 10s
+P.ROI_GRAYS = { 0, 100, 1000, 5000, 10000 }
+
+function P:ROI(profit, cost)
+    if not (profit and cost and cost > 0) then return nil end
+    return profit / cost
+end
+
+-- One craft's profit under this many copper turns its ROI gray; 0: never
+function P:ROIGray()
+    local v = tonumber(Settings().priceROIGray)
+    if v and v >= 0 then return v end
+    return self.ROI_GRAY_DEFAULT
+end
+
+function P:ROIGrayLabel(copper)
+    if (tonumber(copper) or 0) == 0 then return "Never" end
+    return self:Money(copper)
+end
+
+-- "35%" green, "-12%" red, or gray for a gain on a small profit, a whole
+-- percent up to ">999%"; nil without one. Second value: true when gray.
+-- wrap: a format around it in the same color, as "(%s ROI)".
+function P:ROIText(profit, cost, wrap)
+    local roi = self:ROI(profit, cost)
+    if not roi then return nil end
+    local n = math.floor(math.abs(profit) * 100 / cost + 0.5)   -- multiplied first: 9.995 * 100 is under 999.5
+    local text = n > 999 and ">999%" or (((roi < 0 and n > 0) and "-" or "") .. n .. "%")
+    if wrap then text = wrap:gsub("%%s", function() return text end) end
+    local gray = profit >= 0 and profit < self:ROIGray()
+    return (profit < 0 and "|cffff4444" or gray and GREY or "|cff00ff00") .. text .. "|r", gray
+end
+
 local function AgeText(age)
     if type(age) ~= "number" then return nil end
     local d = math.floor(age)
@@ -672,7 +707,7 @@ function P:MissingText(n, bop)
 end
 
 -- The detail panel's line under Can make:
--- "Cost: 1g 20s   Auction: 2g 5s   Profit: +85s", or with a material that
+-- "Cost: 1g 20s   Auction: 2g 5s   Profit: +85s (71% ROI)", or with a material that
 -- has no price, "Cost: 1g 20s+ (1 material has no price)" and no profit.
 -- fits(text), when given, says whether text fits on one line of the panel:
 -- a piece that doesn't fit starts a new line, so a price never splits
@@ -749,7 +784,8 @@ function P:DetailPieces(r, plain)
         add(label("Vendor") .. vendor)
     end
     if r.profit and r.missing == 0 then
-        add(label("Profit") .. self:SignedMoney(r.profit))
+        local roi = not plain and self:ROIText(r.profit, r.cost, "(%s ROI)")
+        add(label("Profit") .. self:SignedMoney(r.profit) .. (roi and " " .. roi or ""))
     end
     return pieces
 end
@@ -777,6 +813,17 @@ function P:MaterialText(mp, count)
     end
     if mp.used == "craft" then return craft end
     return mp.stale and (GREY .. buy .. "|r") or buy
+end
+
+-- A tooltip's ROI line, and why when it is gray (the detail line's tooltip
+-- and a Shuffle row's)
+function P:ROILines(tt, profit, cost, red, green, blue)
+    local text, gray = self:ROIText(profit, cost)
+    if not text then return end
+    tt:AddDoubleLine("ROI (profit / cost)", text, red, green, blue, 1, 1, 1)
+    if gray then
+        tt:AddLine("ROI is gray: one craft's profit is under " .. self:Money(self:ROIGray()) .. ".", 0.5, 0.5, 0.5, true)
+    end
 end
 
 -- The detail line's tooltip: each material's price and source, then the
@@ -832,6 +879,7 @@ function P:FillTooltip(tt, r)
         else
             tt:AddDoubleLine("Profit", self:SignedMoney(r.profit), 0.9, 0.9, 0.9, 1, 1, 1)
             tt:AddLine(how, 0.5, 0.5, 0.5, true)
+            self:ROILines(tt, r.profit, r.cost, 0.9, 0.9, 0.9)
         end
     end
 end

@@ -103,6 +103,23 @@ function CDP:SyncAge(charData, now)
     return at > 0 and math.max(0, (now or time()) - at) or nil
 end
 
+-- "Ready" in green or "Ready in 5h 12m" in orange; gray with "synced 4d
+-- ago" when a friend's or guildmate's sync is old. withAge: the sync age on
+-- a fresh one too. Find a Crafter and the item tooltip share it (2.2.10).
+function CDP:ReadyText(charData, readyAt, withAge)
+    local left = readyAt - time()
+    local text = left > 0 and ("Ready in " .. Fmt(left)) or "Ready"
+    local age = charData.isRemote and self:SyncAge(charData) or nil
+    if charData.isRemote and self:IsOldAge(age) then
+        return GREY .. text .. ", " .. self:SyncedText(age) .. "|r"
+    end
+    text = (left > 0 and "|cffff8800" or GREEN) .. text .. "|r"
+    if withAge and age then
+        text = text .. "|cffb3b3b3, " .. self:SyncedText(age) .. "|r"
+    end
+    return text
+end
+
 -- When a character's saved recipe is ready: 0 for a cooldown craft with no
 -- cooldown running, nil for a recipe without one. The game locks every
 -- recipe on a shared timer for the same time, so the latest one saved

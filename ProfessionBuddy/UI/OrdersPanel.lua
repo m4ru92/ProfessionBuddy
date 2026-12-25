@@ -1860,20 +1860,11 @@ local function findCooldown(m, timers)
     return readyAt, age, CDP:IsOldAge(age)
 end
 
--- "Ready" in green or "Ready in 5h 12m" in orange; gray with "synced 4d
--- ago" when the sync is old, the Cooldowns tab's rule. "" for a recipe
--- without a cooldown. withAge: the sync age on a fresh one too.
+-- CooldownsPanel's ReadyText for a match; "" for a recipe without a cooldown
 local function findCooldownText(m, withAge)
-    local readyAt, age, old = findCooldown(m)
+    local readyAt = findCooldown(m)
     if not readyAt then return "" end
-    local left = readyAt - time()
-    local text = left > 0 and ("Ready in " .. addon.TradeSkillFrame.FormatCooldown(left)) or "Ready"
-    if old then return "|cff808080" .. text .. ", " .. addon.CooldownsPanel:SyncedText(age) .. "|r" end
-    text = (left > 0 and "|cffff8800" or "|cff00ff00") .. text .. "|r"
-    if withAge and age then
-        text = text .. "|cffb3b3b3, " .. addon.CooldownsPanel:SyncedText(age) .. "|r"
-    end
-    return text
+    return addon.CooldownsPanel:ReadyText(addon.db.characters[m.charKey], readyAt, withAge)
 end
 
 -- Every (character, recipe) whose recipe name contains the query, across all
