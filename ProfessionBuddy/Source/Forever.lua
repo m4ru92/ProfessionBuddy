@@ -23,6 +23,9 @@ local Source = addon.Source
 Source.flavor = "forever"
 -- Professions stop at 300 here (Artisan), not TBC's 375
 Source.SKILL_CAP = 300
+-- The camping recipes learned at 300 are 300 for every color, so by the
+-- numbers they were gray the moment you learned them (Hircus 2026-12-25).
+Source.TOP_RANGE_ORANGE = true
 
 -- Moved off the global table on this client; see TradeSkillFrame.lua.
 local GetItemInfo = GetItemInfo or (C_Item and C_Item.GetItemInfo)
@@ -76,6 +79,32 @@ Source.NUMBERED_CHUNKS       = true
 -- is this fixed token for everyone (Core NormKey / PlayerKey), and whispers
 -- go to "First Surname" alone (Comm SendWhisper).
 Source.REALM_TOKEN           = "Forever"
+
+-- Is this bag (0 to 4) open. Asked of each bag window itself, never with
+-- IsBagOpen: Blizzard keeps one list of bag windows and builds it on first
+-- use, and IsBagOpen builds it. Built by PB, every bag then opened in a
+-- fight counted as PB's and the game blocked its items (UseContainerItem,
+-- Rockslam's report, reproduced 2026-12-25). Read only: a field PB writes
+-- on these windows would do the same.
+function Source:IsBagOpen(bag)
+    local all = ContainerFrameCombinedBags
+    if all and all:IsShown() then return true end
+    local windows = ContainerFrameContainer and ContainerFrameContainer.ContainerFrames
+    for _, w in ipairs(windows or {}) do
+        if w:IsShown() and w:GetID() == bag then return true end
+    end
+    return false
+end
+
+-- May PB open the bags again after a profession window opened: not in
+-- combat, and not when one is still open.
+function Source:MayReopenBags()
+    if InCombatLockdown() then return false end
+    for bag = 0, 4 do
+        if self:IsBagOpen(bag) then return false end
+    end
+    return true
+end
 
 -- The bank is a tab bank (Blizzard's Camelot BankFrame.lua): the character
 -- bank is its purchased tabs, bags 6 to 14 (Enum.BagIndex). Here bag -1 is

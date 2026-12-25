@@ -3020,6 +3020,17 @@ print("  PASS " .. TAG .. "54 2.2.9 TEST-E on TBC Anniversary: grey recipes by l
     open("Zzfa", "Zzcd Shared A")
     EXPECT(st._viewCharKey == key("Zzfa"), "not viewing the friend")
 
+    -- 2.2.10 TEST-F is WoW: Forever only: here the bag check still asks the
+    -- game's IsBagOpen, and a recipe flat at the top skill is gray at it
+    local keepOpen, asked = IsBagOpen, 0
+    IsBagOpen = function(bag) asked = asked + 1; return bag == 2 end
+    TSF._bagTrackerUpdate(TSF._bagTracker)
+    EXPECT(asked == 5 and TSF._bagTracker._cur[2] and not TSF._bagTracker._cur[0], "the bag check changed on TBC Anniversary")
+    IsBagOpen = keepOpen
+    wipe(TSF._bagTracker._cur); wipe(TSF._bagTracker._prev)
+    EXPECT(PB.Source.IsBagOpen == nil and PB.Source.MayReopenBags == nil, "Forever's bag reader on TBC Anniversary")
+    EXPECT(PB.SkillRange.Diff({ 375, 375, 375, 375 }, 375) == "trivial", "the 375 color changed on TBC Anniversary")
+
     TSF.frame:Hide(); FLUSH()
     OP.findBox:SetText(""); OP.findFrame:Hide()
     time = keepTime

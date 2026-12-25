@@ -12987,4 +12987,224 @@ print("  PASS F146 2.2.10 CD-G: Find a Crafter shows Ready or the time left afte
 end)()
 print("  PASS F147 2.2.10 TEST-B: the profession window first loaded in combat: K and a profession run Blizzard's code alone, nothing blocked; PB takes over when combat ends, an open book stays up, K works after; K in later fights opens and closes it too (TEST-D)")
 
-print("ALL FOREVER TESTS PASS (148)")
+-- F148 2.2.10 TEST-F: the bag check (Rockslam's report, m4ru's 2026-12-25
+-- repro). Blizzard keeps one list of bag windows and builds it on first
+-- use; a bag opened from a list an addon built holds item buttons marked as
+-- the addon's, and using an item from it in combat is blocked. The model
+-- below follows ContainerFrame.lua: IsBagOpen, OpenAllBags and the list.
+;(function()
+    local names = { "IsBagOpen", "OpenAllBags", "ContainerFrameCombinedBags", "ContainerFrameContainer" }
+    local keep = {}
+    for _, n in ipairs(names) do keep[n] = rawget(_G, n) end
+    local keepICL = InCombatLockdown
+    local combat = false
+    InCombatLockdown = function() return combat end
+
+    local combined, list, listBy, reopened, touched
+    -- PB's own call or the player's: byPlayer is true inside player()
+    local byPlayer = false
+    local function player(fn, ...) byPlayer = true; local r = fn(...); byPlayer = false; return r end
+    local function Window(id)
+        return setmetatable({ _shown = false, _id = id }, {
+            __index = { IsShown = function(w) return w._shown end, GetID = function(w) return w._id end },
+            __newindex = function(_, k) touched = k end })
+    end
+    local function List()
+        if not list then
+            list, listBy = {}, byPlayer and "player" or "ProfessionBuddy"
+            if combined then list[1] = ContainerFrameCombinedBags end
+            for _, w in ipairs(ContainerFrameContainer.ContainerFrames) do list[#list + 1] = w end
+        end
+        return list
+    end
+    local function Mark(w)
+        rawset(w, "_items", (listBy == "player" and byPlayer) and "player" or "ProfessionBuddy")
+        rawset(w, "_shown", true)
+    end
+    local function fresh(useCombined)
+        combined, list, listBy, reopened, touched = useCombined, nil, nil, 0, nil
+        ContainerFrameCombinedBags = Window(0)
+        ContainerFrameContainer = { ContainerFrames = {} }
+        for i = 1, 13 do ContainerFrameContainer.ContainerFrames[i] = Window(0) end
+        for _, k in ipairs({ "_cur", "_prev" }) do wipe(TSF._bagTracker[k]) end
+    end
+    IsBagOpen = function(id)
+        if ContainerFrameCombinedBags:IsShown() then return true end
+        for _, w in ipairs(List()) do
+            if w:IsShown() and w:GetID() == id then return true end
+        end
+        return false
+    end
+    OpenAllBags = function()
+        reopened = reopened + 1
+        for id = 0, 4 do if IsBagOpen(id) then return end end
+        List()
+        if combined then return Mark(ContainerFrameCombinedBags) end
+        for id = 0, 4 do
+            local w = ContainerFrameContainer.ContainerFrames[id + 1]
+            rawset(w, "_id", id); Mark(w)
+        end
+    end
+    local function closeBags()
+        rawset(ContainerFrameCombinedBags, "_shown", false)
+        for _, w in ipairs(ContainerFrameContainer.ContainerFrames) do rawset(w, "_shown", false) end
+    end
+    local function anyShown()
+        if ContainerFrameCombinedBags:IsShown() then return true end
+        for _, w in ipairs(ContainerFrameContainer.ContainerFrames) do if w:IsShown() then return true end end
+        return false
+    end
+    -- right-click an item in the first open bag, as the player
+    local function useItem(what)
+        local w = ContainerFrameCombinedBags:IsShown() and ContainerFrameCombinedBags or ContainerFrameContainer.ContainerFrames[1]
+        EXPECT(w:IsShown(), what .. ": no bag open")
+        EXPECT(not combat or w._items == "player", what .. ": [ADDON_ACTION_FORBIDDEN] AddOn '" .. tostring(w._items)
+               .. "' tried to call the protected function 'UseContainerItem()'.")
+    end
+    local tracker = TSF._bagTracker
+    local function frames(n) for _ = 1, n or 2 do local f = tracker:GetScript("OnUpdate"); if f then f(tracker) end end end
+    local function openProf() C_TradeSkillUI.OpenTradeSkill(165); TS_LIST_READY(); FLUSH() end
+    local function closeAll() C_TradeSkillUI.CloseTradeSkill(); FLUSH(); if TSF.frame:IsShown() then TSF.frame:Hide(); FLUSH() end end
+    closeAll()
+
+    for _, c in ipairs({ true, false }) do
+        local w = c and "combined bags" or "separate bags"
+
+        -- m4ru's part C: closed bags, a fight, bags opened for the first
+        -- time in it, an item used
+        fresh(c); frames(5)
+        local built = listBy
+        combat = true; frames(2)
+        player(OpenAllBags); frames(2)
+        useItem(w .. ", first opened in a fight")
+        EXPECT(built == nil, w .. ": PB built Blizzard's list of bag windows")
+        combat = false; closeBags()
+
+        -- bags open and still open: PB opens the profession and leaves them
+        fresh(c); player(OpenAllBags); frames(2); reopened = 0
+        openProf()
+        EXPECT(TSF.frame:IsShown(), w .. ": PB did not open")
+        EXPECT(reopened == 0 and anyShown(), w .. ": PB opened bags that were already open")
+        EXPECT(tracker:GetScript("OnUpdate"), w .. ": the bag check stopped")
+        combat = true; useItem(w .. ", open the whole time"); combat = false
+        closeAll()
+
+        -- something closed them as the profession opened: PB opens them again
+        fresh(c); player(OpenAllBags); frames(2); reopened = 0
+        closeBags()
+        openProf()
+        EXPECT(reopened == 1 and anyShown(), w .. ": the bags did not come back")
+        EXPECT(tracker:GetScript("OnUpdate"), w .. ": the bag check stopped after a reopen")
+        closeAll()
+
+        -- the same, with a fight starting before they come back
+        fresh(c); player(OpenAllBags); frames(2); reopened = 0
+        closeBags()
+        C_TradeSkillUI.OpenTradeSkill(165); TS_LIST_READY()
+        for _ = 1, 50 do
+            if TSF._savedBagState == nil and #PENDING > 0 then break end
+            local fn = table.remove(PENDING, 1); if fn then fn() end
+        end
+        EXPECT(#PENDING > 0, w .. ": no reopen waiting")
+        combat = true; FLUSH()
+        EXPECT(reopened == 0, w .. ": PB opened bags in combat")
+        EXPECT(tracker:GetScript("OnUpdate"), w .. ": the bag check stopped after a skipped reopen")
+        combat = false; closeAll()
+
+        -- closed before: they stay closed
+        fresh(c); frames(2)
+        openProf()
+        EXPECT(reopened == 0 and not anyShown() and list == nil, w .. ": PB opened closed bags")
+        closeAll()
+        EXPECT(touched == nil, w .. ": PB wrote " .. tostring(touched) .. " on a bag window")
+    end
+
+    -- one separate bag open counts; a bank bag's window does not
+    fresh(false)
+    local one = ContainerFrameContainer.ContainerFrames[1]
+    rawset(one, "_id", 3); rawset(one, "_shown", true); frames(1)
+    EXPECT(tracker._cur[3] and not tracker._cur[0], "one open bag not seen")
+    rawset(one, "_id", 7); frames(1)
+    EXPECT(not next(tracker._cur), "a bank bag counted as an open bag")
+
+    -- no such windows (a client that renames them): nothing, no error
+    -- false: the harness makes up a stub for a missing global
+    ContainerFrameCombinedBags, ContainerFrameContainer = false, false
+    frames(2)
+    EXPECT(not next(tracker._cur), "bags open with no bag windows")
+
+    for _, n in ipairs(names) do _G[n] = keep[n] end
+    for _, k in ipairs({ "_cur", "_prev" }) do wipe(tracker[k]) end
+    InCombatLockdown = keepICL
+end)()
+print("  PASS F148 2.2.10 TEST-F: the bag check asks each bag window itself and never builds Blizzard's list, so items in bags first opened in a fight work; bags that were open stay open or come back out of combat only; closed bags stay closed")
+
+-- F149 2.2.10 TEST-F: a recipe that stays orange up to the top skill (the
+-- 300/300/300/300 camping recipes) is orange at 300, not gray (Hircus). The
+-- ones flat at a lower skill stay gray.
+;(function()
+    local PB = ProfBuddy
+    local SR, S = PB.SkillRange, PB.Source
+    local T, FX = C_TradeSkillUI, FOREVER_FIXTURE
+    local lw = FX.professions["Leatherworking"]
+    local keepRank, keepMax, realInfo = lw.rank, lw.maxRank, T.GetRecipeInfo
+    local flat, low = 0, 0
+    for prof, recipes in pairs(PB.RecipeDB.data) do
+        for name, r in pairs(recipes) do
+            local sr = r.skillRange
+            if sr and sr[1] == sr[4] then
+                local want = sr[1] == 300 and "optimal" or "trivial"
+                if sr[1] == 300 then flat = flat + 1 else low = low + 1 end
+                EXPECT(SR.Diff(sr, 300) == want, prof .. ": " .. name .. " at 300 is " .. SR.Diff(sr, 300))
+            end
+        end
+    end
+    EXPECT(flat == 12 and low > 0, "flat recipes: " .. flat .. " at 300, " .. low .. " lower")
+    EXPECT(SR.Diff({ 285, 300, 300, 300 }, 300) == "optimal", "a trainer's lower learn level turned it gray")
+    EXPECT(SR.Diff({ 285, 295, 300, 305 }, 300) == "easy", "a normal recipe changed at 300")
+    EXPECT(SR.Diff({ 275, 290, 295, 300 }, 300) == "trivial", "a gray recipe changed at 300")
+
+    -- a known one, as the game reports it at 300 of 300
+    T.GetRecipeInfo = function(id)
+        local info = realInfo(id)
+        if info then info.canSkillUp = false end
+        if id == 999003 then
+            info = { recipeID = id, name = "Trapper's Workbench", learned = true, canSkillUp = false, relativeDifficulty = 3 }
+        end
+        return info
+    end
+    T.OpenTradeSkill(165); TS_LIST_READY(); FLUSH()
+    lw.rank, lw.maxRank = 300, 300
+    EXPECT(S:GetRowState(999003) == "optimal", "Trapper's Workbench at 300 is " .. tostring(S:GetRowState(999003)))
+    local line = SR.Detailed({ 300, 300, 300, 300 }, 300, S:GetRowState(999003))
+    EXPECT(line:find("|cffffffff>|r|cffff8000Orange", 1, true), "the detail line does not mark orange: " .. line)
+
+    -- a friend's or alt's view: orange in the list and the details, and the
+    -- label doesn't promise a skill-up; below 300 it does as before
+    local TSF, chars = PB.TradeSkillFrame, PB.db.characters
+    local keepAlt, said = chars["Zzf149-Test"], nil
+    local function view(level)
+        chars["Zzf149-Test"] = { class = "WARRIOR", realm = "Test", inventory = { bags = {}, bank = {} }, professions = {
+            Blacksmithing = { level = level, maxLevel = 300, recipes = { ["Master Forge"] = {} } } } }
+        said = nil
+        TSF:OpenWithCharacter("Zzf149-Test", "Blacksmithing"); FLUSH()
+        rawset(TSF.detDiff, "SetText", function(_, t) said = t end)
+        TSF.state.selected = "Master Forge"
+        TSF:RefreshDetailPanel()
+        rawset(TSF.detDiff, "SetText", nil)
+        return TSF.state.allRecipes["Master Forge"].difficulty, said
+    end
+    local d, t = view(300)
+    EXPECT(d == "optimal" and t == "Difficulty: Orange: no skill gain at 300", "a friend's Master Forge at 300: " .. tostring(d) .. ", " .. tostring(t))
+    d, t = view(290)
+    EXPECT(d == "optimal" and t == "Difficulty: Orange: will level up", "a friend's Master Forge at 290: " .. tostring(d) .. ", " .. tostring(t))
+    chars["Zzf149-Test"] = keepAlt
+    TSF.frame:Hide(); FLUSH()
+    T.GetRecipeInfo = realInfo
+    lw.rank, lw.maxRank = keepRank, keepMax
+    T.CloseTradeSkill(); FLUSH()
+    if ProfBuddy.TradeSkillFrame.frame:IsShown() then ProfBuddy.TradeSkillFrame.frame:Hide(); FLUSH() end
+end)()
+print("  PASS F149 2.2.10 TEST-F: the 12 recipes at 300 for every color are orange at 300, in the list, the details and a friend's view, with no skill-up promised; recipes flat at a lower skill stay gray")
+
+print("ALL FOREVER TESTS PASS (150)")

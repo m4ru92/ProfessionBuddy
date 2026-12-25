@@ -18,6 +18,8 @@ Find a Crafter shows whose cooldowns are ready.
 - WoW: Forever: pressing K in combat gave an error if the profession window hadn't been open yet since you logged in or reloaded, and K then did nothing until the next reload. K now opens Blizzard's profession book there, and ProfessionBuddy takes over when combat ends. The same goes for opening a profession that way.
 - WoW: Forever: K could also give an error in any later fight, after the profession window had been open. K opens and closes the book in those fights too.
 - Clicking a button on the game's trade or mail confirmation gave an error. ProfessionBuddy now leaves those windows alone.
+- WoW: Forever: using an item from your bags in combat could give an error that named ProfessionBuddy, and the item wasn't used. It happened when you first opened your bags during a fight.
+- WoW: Forever: the camping recipes you learn at 300, such as Master Forge and Arcane Forge, are orange at 300. They were gray.
 
 ## 2.2.9 - 2026-12-22
 

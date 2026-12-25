@@ -224,6 +224,9 @@ local REST_GROUP_KEY = "__recipes__"
 -- "below sr[1]" test could never be the one that fires; sr[2] covers it.
 local function DiffFromSkillRange(sr, skill)
     if not sr or not skill then return "trivial" end
+    -- Orange until the top skill: there is no higher skill for it to turn
+    -- gray at (Source.TOP_RANGE_ORANGE).
+    if addon.Source.TOP_RANGE_ORANGE and (sr[2] or 0) >= addon:SkillCap() then return "optimal" end
     if skill < (sr[2] or 0) then return "optimal" end
     if skill < (sr[3] or 0) then return "medium" end
     if skill < (sr[4] or 0) then return "easy" end
@@ -496,12 +499,19 @@ function TSF:Init()
     -- the C level before any Lua event fires, so by the time we see
     -- TRADE_SKILL_SHOW the bags are already gone.  By keeping the
     -- PREVIOUS frame's snapshot we always have the last-known-open state.
+    -- A client where IsBagOpen is not safe to call answers for itself
+    -- (Source:IsBagOpen, WoW: Forever).
+    local function BagOpen(bag)
+        local S = addon.Source
+        if S.IsBagOpen then return S:IsBagOpen(bag) end
+        return IsBagOpen(bag)
+    end
     local function BagTrackerOnUpdate(tracker)
         wipe(tracker._prev)
         for k, v in pairs(tracker._cur) do tracker._prev[k] = v end
         wipe(tracker._cur)
         for bag = 0, 4 do
-            if IsBagOpen(bag) then tracker._cur[bag] = true end
+            if BagOpen(bag) then tracker._cur[bag] = true end
         end
     end
     local bagTracker = CreateFrame("Frame")
@@ -4660,6 +4670,10 @@ function TSF:RefreshDetailPanel(preserveScroll)
         easy    = "Green: unlikely to level",
         trivial = "Gray: no skill gain",
     }
+    -- orange at the top skill (Source.TOP_RANGE_ORANGE) can't level anyone
+    if addon.Source.TOP_RANGE_ORANGE and (state.skillLevel or 0) >= addon:SkillCap() then
+        diffLabels.optimal = "Orange: no skill gain at " .. addon:SkillCap()
+    end
     local dc
     if recipe.isKnown then
         dc = DiffColor(recipe.difficulty)
@@ -9966,7 +9980,8 @@ function TSF:OpenWith(profName, rank, maxRank, isCraft)
     if self._savedBagState and next(self._savedBagState) then
         self._savedBagState = nil
         C_Timer.After(0.25, function()
-            OpenAllBags()
+            local S = addon.Source
+            if not S.MayReopenBags or S:MayReopenBags() then OpenAllBags() end
             -- Resume the bag-state tracker
             if self._bagTracker and self._bagTrackerUpdate then
                 self._bagTracker:SetScript("OnUpdate", self._bagTrackerUpdate)
