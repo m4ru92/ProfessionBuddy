@@ -26,11 +26,12 @@ SP.VisibleRows = Rows   -- for the harness
 local COLS = {
     -- rows are 704 px (the 720 px content less the scroll bar); the last
     -- column ends 16 px short of the scroll bar (TEST-c6)
-    { key = "recipe", label = "Recipe",      x = 6,   w = 232 },
-    { key = "who",    label = "Who",         x = 242, w = 146 },
-    { key = "cost",   label = "Cost",        x = 392, w = 70  },
-    { key = "sell",   label = "Vendor",      x = 466, w = 66  },
-    { key = "profit", label = "Profit",      x = 536, w = 70  },
+    { key = "recipe", label = "Recipe",      x = 6,   w = 200 },
+    { key = "who",    label = "Who",         x = 210, w = 130 },
+    { key = "cost",   label = "Cost",        x = 344, w = 70  },
+    { key = "sell",   label = "Vendor",      x = 418, w = 66  },
+    { key = "profit", label = "Profit",      x = 488, w = 70  },
+    { key = "roi",    label = "ROI",         x = 562, w = 44  },   -- 2.2.10, Merder
     { key = "hour",   label = "Per hour",    x = 610, w = 78  },
 }
 local COL = {}
@@ -49,7 +50,8 @@ local WHO_ALLOWS = {
 -- Which way a column sorts on its first click: names A to Z, cost
 -- cheapest first, the rest highest first. A second click reverses it.
 local SORT_DEFAULT_ASC = {
-    recipe = true, who = true, cost = true, sell = false, profit = false, hour = false,
+    recipe = true, who = true, cost = true, sell = false, profit = false,
+    roi = false, hour = false,
 }
 
 -- "1s" style label for a minimum in copper (Prices.lua)
@@ -205,6 +207,7 @@ function SP:SortValue(e, key)
     if key == "cost" then return e.v.cost end
     if key == "sell" then return e.v.sell end
     if key == "hour" then return e.v.perHour end
+    if key == "roi" then return addon.Prices:ROI(e.v.profit, e.v.cost) end
     return e.v.profit
 end
 
@@ -271,6 +274,7 @@ function SP:CreateRow(parent)
     row.costText   = cell(COL.cost, "RIGHT")
     row.sellText   = cell(COL.sell, "RIGHT")
     row.profitText = cell(COL.profit, "RIGHT")
+    row.roiText    = cell(COL.roi, "RIGHT")
     row.hourText   = cell(COL.hour, "RIGHT")
 
     local hl = row:CreateTexture(nil, "HIGHLIGHT")
@@ -316,6 +320,7 @@ function SP:ShowRowTip(row)
     end
     GameTooltip:AddDoubleLine(sellLabel, P:Money(v.sell), 1, 0.82, 0, 1, 1, 1)
     GameTooltip:AddDoubleLine("Profit", P:SignedMoney(v.profit), 1, 0.82, 0, 1, 1, 1)
+    P:ROILines(GameTooltip, v.profit, v.cost, 1, 0.82, 0)
     GameTooltip:AddDoubleLine("Per hour, about", P:Money(v.perHour, true), 1, 0.82, 0, 1, 1, 1)
     if (v.casts or 1) > 1 then
         -- crafted materials (Kluga): their casts count too; "2.5 casts"
@@ -479,6 +484,16 @@ function SP:CreateContent(parent)
                 GameTooltip:SetOwner(b, "ANCHOR_TOP")
                 GameTooltip:SetText("Vendor")
                 GameTooltip:AddLine("What a vendor pays for what one craft makes.", 1, 1, 1, true)
+                GameTooltip:Show()
+            end)
+            btn:SetScript("OnLeave", function() GameTooltip:Hide() end)
+        end
+        if c.key == "roi" then
+            btn:SetScript("OnEnter", function(b)
+                GameTooltip:SetOwner(b, "ANCHOR_TOP")
+                GameTooltip:SetText("ROI")
+                GameTooltip:AddLine("Profit as a share of the cost. It is gray when one craft's profit is under "
+                    .. "the amount in Settings, under Prices.", 1, 1, 1, true)
                 GameTooltip:Show()
             end)
             btn:SetScript("OnLeave", function() GameTooltip:Hide() end)
@@ -666,6 +681,7 @@ function SP:UpdateRows()
             row.costText:SetText(P:Money(e.v.cost, true))
             row.sellText:SetText(P:Money(e.v.sell, true))
             row.profitText:SetText(P:SignedMoney(e.v.profit, true))
+            row.roiText:SetText(P:ROIText(e.v.profit, e.v.cost) or "")
             row.hourText:SetText(P:Money(e.v.perHour, true))
             row:Show()
         else

@@ -128,6 +128,14 @@ function F:Hide() rawset(self, "_vis", false); if self._shown then self._shown =
     if self._s.OnHide then self._s.OnHide(self) end
     if self._h.OnHide then self._h.OnHide(self) end end end
 function F:IsShown() return self._shown end
+function F:IsForbidden() return false end
+-- A frame the game locks to addons (SecureTransferDialog's buttons): every
+-- method but IsForbidden errors when an addon calls it.
+function FORBIDDEN_FRAME()
+    return setmetatable({ IsForbidden = function() return true end }, { __index = function(_, k)
+        return function() error("Attempt to access forbidden object from code tainted by an AddOn (" .. tostring(k) .. ")", 2) end
+    end })
+end
 function F:SetShown(v) if v then self:Show() else self:Hide() end end
 -- a modifier key held (Shift, Ctrl or Alt); tests set MODIFIER_DOWN
 function IsModifierKeyDown() return MODIFIER_DOWN == true end
@@ -180,6 +188,7 @@ function F:StartMoving() rawset(self, "_userPlaced", true) end
 function F:StopMovingOrSizing() end
 function F:SetUserPlaced(v) rawset(self, "_userPlaced", v and true or false) end
 function F:IsUserPlaced() return rawget(self, "_userPlaced") == true end
+function F:GetPoint() return unpack(rawget(self, "_lastPoint") or {}) end
 function F:GetNumPoints() return rawget(self, "_points") or 0 end
 function F:NumLines() return 0 end
 function F:IsMouseOver() return false end
@@ -266,7 +275,8 @@ end
 -- only recorded (COMBAT_SWEEP lists them all); otherwise it errors.
 BLOCK_RECORD = false
 local function Guard(f, op)
-    if secureCall == f and op == "Hide" then secureCall = nil; return false end
+    if EXEC and rawget(f, "_game") then return false end
+    if secureCall == f and (op == "Hide" or op == "Show") then secureCall = nil; return false end
     if InCombatLockdown() and f:IsProtected() then
         local what = tostring(rawget(f, "_name") or "frame") .. ":" .. op .. "()"
         BLOCKED[#BLOCKED + 1] = what
@@ -397,20 +407,79 @@ end)
 -- post-hook it, so it is a real method on the tooltip itself
 rawset(GameTooltip, "SetTrainerService", function(self, i) rawset(self, "_trainerService", i) end)
 UISpecialFrames = {}
-UIPanelWindows = {}
+
+-- How the game blames an addon (2.2.10). EXEC is true while the K key runs
+-- Blizzard's own code; reading a key an addon wrote, or running a script an
+-- addon set, turns it false for the rest of that press, and a protected call
+-- is then blocked in combat. An emptied key stays marked until its table is
+-- rebuilt, here after 47 unused keys are set to nil, as measured in game.
+EXEC = false
+local MARKS, SPARE = {}, {}
+function MARK(t, k, on) MARKS[t] = MARKS[t] or {}; MARKS[t][k] = on or nil end
+function issecurevariable(t, k)
+    if type(t) ~= "table" then t, k = _G, t end
+    return not (MARKS[t] and MARKS[t][k])
+end
+local function SpareKey(t)
+    SPARE[t] = (SPARE[t] or 0) + 1
+    if SPARE[t] >= 47 then
+        SPARE[t] = 0
+        for k in pairs(MARKS[t] or {}) do
+            local v = rawget(t, k)
+            if t == UIPanelWindows then v = t[k] end
+            if v == nil then MARKS[t][k] = nil end
+        end
+    end
+end
+local function Read(t, k)
+    if not issecurevariable(t, k) then EXEC = false end
+    return t[k]
+end
+local panels = {}
+UIPanelWindows = setmetatable({}, { __index = panels, __newindex = function(t, k, v)
+    if type(k) == "number" then return SpareKey(t) end
+    panels[k] = v; MARK(t, k, true)
+end })
 
 -- Blizzard's panel manager, reduced to the branch PB depends on: a frame
 -- with a UIPanelWindows entry is laid out by the (secure) manager, any
 -- other frame is simply shown. PANEL_MANAGED records which branch ran.
-PANEL_MANAGED = {}
+-- The manager copies the entry to the frame's attributes the first time and
+-- reads only those afterwards (GetUIPanelAttribute), so removing the entry
+-- later does not release the frame. It shows and hides from secure code,
+-- unless the frame's own Show was replaced by an addon. PANEL_SLOT is the
+-- frame holding the left slot, taken even if that Show does nothing.
+PANEL_MANAGED, SCRIPT_MARKED = {}, {}
+PANEL_SLOT = false
+function GetUIPanel(key) return key == "left" and PANEL_SLOT or nil end
+local function Managed(f)
+    if not f._attr["UIPanelLayout-defined"] then
+        if not Read(UIPanelWindows, f:GetName()) then return false end
+        f._attr["UIPanelLayout-defined"] = true
+    end
+    return true
+end
 function ShowUIPanel(f)
     if not f or f:IsShown() then return end
-    PANEL_MANAGED[#PANEL_MANAGED + 1] = UIPanelWindows[f:GetName()] ~= nil
+    local managed = Managed(f)
+    PANEL_MANAGED[#PANEL_MANAGED + 1] = managed
+    if managed then
+        PANEL_SLOT = f
+        rawset(f, "_points", 1); rawset(f, "_lastPoint", { "MANAGER" })
+        if not rawget(f, "Show") then secureCall = f end
+    end
+    if rawget(f, "Show") then EXEC = false end   -- PB's gate is addon code
     f:Show()
+    secureCall = nil
 end
 function HideUIPanel(f)
     if not f or not f:IsShown() then return end
+    if Managed(f) then
+        if PANEL_SLOT == f then PANEL_SLOT = false end
+        secureCall = f
+    end
     f:Hide()
+    secureCall = nil
 end
 
 -- Blizzard_UIParentPanelManager/Shared/UIPanelLayoutFrame.lua values.
@@ -450,7 +519,16 @@ function ShowProfessionsFrame()
         f.BookPage = CreateFrame("Frame", nil, f)
         f.CraftingPage = CreateFrame("Frame", nil, f)
         f.CraftingPage:Show()
-        function f:SelectBookPage() self.BookPage:Show(); self.CraftingPage:Hide() end
+        rawset(f, "_game", true); rawset(f.BookPage, "_game", true)
+        if BOOK_PROTECTED then rawset(f.BookPage, "_secure", true) end
+        -- the selected profession: marked when addon code ran the write
+        local function Select(sl) rawset(f, "selectedSkillLine", sl); MARK(f, "selectedSkillLine", not EXEC) end
+        local meta = getmetatable(f)
+        setmetatable(f, { __index = meta.__index, __newindex = function(t, k, v)
+            if type(k) == "number" and v == nil then return SpareKey(t) end
+            rawset(t, k, v)
+        end })
+        function f:SelectBookPage() self.BookPage:Show(); self.CraftingPage:Hide(); Select(nil) end
         -- The profession tabs on the right (Camelot ProfessionsFrame.xml:
         -- LW, Skinning, Cooking here). Each casts its profession on
         -- "ProfessionsFrame.Show" unless it is the one still loaded
@@ -471,26 +549,52 @@ function ShowProfessionsFrame()
         f:SetScript("OnShow", function(self)
             EventRegistry:TriggerEvent("ProfessionsFrame.Show")
             for _, tab in ipairs(self.rightProfessionTabs) do tab.spellOffsetIndex = 1 end
+            -- RecastSelectedProfession (Camelot ProfessionsFrame.lua:91)
+            if C_TradeSkillUI.GetBaseProfessionInfo().professionID ~= 0 then return end
+            if not issecurevariable(self, "selectedSkillLine") then EXEC = false end
+            local sl = rawget(self, "selectedSkillLine")   -- a missing field reads as a stub
+            if sl then C_TradeSkillUI.OpenTradeSkill(sl) else self:SelectBookPage() end
         end)
         f:SetScript("OnHide", function() C_TradeSkillUI.CloseTradeSkill() end)
         f:SetScript("OnEvent", function(self, event)
-            if event == "TRADE_SKILL_SHOW" then self.BookPage:Hide(); self.CraftingPage:Show() end
+            if event == "TRADE_SKILL_SHOW" then
+                local was = EXEC
+                EXEC = true   -- the game's event, Blizzard's handler
+                self.BookPage:Hide(); self.CraftingPage:Show()
+                Select(C_TradeSkillUI.GetBaseProfessionInfo().professionID)
+                EXEC = was
+            end
         end)
+        -- a script set from here on is addon code to the game
+        for _, script in ipairs({ "OnShow", "OnHide" }) do
+            local fn = f:GetScript(script)
+            local own = function(...) if SCRIPT_MARKED[script] then EXEC = false end; return fn(...) end
+            f:SetScript(script, own)
+        end
+        SCRIPT_MARKED = {}
+        local set = f.SetScript
+        rawset(f, "SetScript", function(self, script, fn) SCRIPT_MARKED[script] = true; return set(self, script, fn) end)
         f:RegisterEvent("TRADE_SKILL_SHOW")
         UIPanelWindows.ProfessionsFrame = { area = "left", pushable = 1, xoffset = 35 }
+        MARK(UIPanelWindows, "ProfessionsFrame", false)   -- Blizzard's own write
+        local was = EXEC
+        EXEC = false   -- an addon's event handler
         FIRE("ADDON_LOADED", "Blizzard_Professions")
+        EXEC = was
     end
     ShowUIPanel(ProfessionsFrame)
 end
 
 -- The K key (Blizzard_ProfessionsBook_Bootstrap.lua, forever branch).
 function ToggleProfessionsBook()
+    EXEC = true
     if rawget(_G, "ProfessionsFrame") then
         ToggleFrame(ProfessionsFrame)
     else
         ShowProfessionsFrame()
         if ProfessionsFrame and ProfessionsFrame.SelectBookPage then ProfessionsFrame:SelectBookPage() end
     end
+    EXEC = false
 end
 SOUNDKIT = setmetatable({}, { __index = function() return 0 end })
 

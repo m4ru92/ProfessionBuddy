@@ -6,7 +6,7 @@
 ProfBuddy = ProfBuddy or {}
 
 local addon = ProfBuddy
-addon.version = "2.2.9"
+addon.version = "2.2.10"
 addon.modules = {}
 
 -- Professions with a browsable recipe list in the static DB. The gathering
@@ -759,6 +759,7 @@ addon:RegisterEvent("ADDON_LOADED", function(_, loadedName)
         priceIntermediates  = "both", -- a material you craft: "both" (buy and craft) | "cheaper"
         priceVendorSell     = true, -- show the vendor's sale price beside the auction price
         priceBetterSale     = false, -- only the better of the two (auction less 5%, vendor)
+        priceROIGray        = 1000, -- ROI shows gray when one craft's profit is under this, in copper; 0 = never (2.2.10)
         priceListShows      = "none", -- the recipe list's column: "none" | "profit" | "cost" (2.2.6)
         priceHideLoss       = false, -- hide recipes that lose money
         cooldownStaleDays   = 3,    -- friends' and guildmates' cooldowns synced longer ago show gray (2.2.6)

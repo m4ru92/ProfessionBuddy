@@ -224,6 +224,9 @@ local REST_GROUP_KEY = "__recipes__"
 -- "below sr[1]" test could never be the one that fires; sr[2] covers it.
 local function DiffFromSkillRange(sr, skill)
     if not sr or not skill then return "trivial" end
+    -- Orange until the top skill: there is no higher skill for it to turn
+    -- gray at (Source.TOP_RANGE_ORANGE).
+    if addon.Source.TOP_RANGE_ORANGE and (sr[2] or 0) >= addon:SkillCap() then return "optimal" end
     if skill < (sr[2] or 0) then return "optimal" end
     if skill < (sr[3] or 0) then return "medium" end
     if skill < (sr[4] or 0) then return "easy" end
@@ -496,12 +499,19 @@ function TSF:Init()
     -- the C level before any Lua event fires, so by the time we see
     -- TRADE_SKILL_SHOW the bags are already gone.  By keeping the
     -- PREVIOUS frame's snapshot we always have the last-known-open state.
+    -- A client where IsBagOpen is not safe to call answers for itself
+    -- (Source:IsBagOpen, WoW: Forever).
+    local function BagOpen(bag)
+        local S = addon.Source
+        if S.IsBagOpen then return S:IsBagOpen(bag) end
+        return IsBagOpen(bag)
+    end
     local function BagTrackerOnUpdate(tracker)
         wipe(tracker._prev)
         for k, v in pairs(tracker._cur) do tracker._prev[k] = v end
         wipe(tracker._cur)
         for bag = 0, 4 do
-            if IsBagOpen(bag) then tracker._cur[bag] = true end
+            if BagOpen(bag) then tracker._cur[bag] = true end
         end
     end
     local bagTracker = CreateFrame("Frame")
@@ -1817,9 +1827,109 @@ function TSF:HookItemTooltip()
         end
         tip:Show()
     end)
+    -- "Cooldowns": on an item made on a cooldown, who can make it and when
+    -- they are ready (2.2.10). Same boxes and line limit as Held by; the
+    -- friends' box covers guildmates here.
+    HookItemTooltip(function(tip)
+        local S = addon.db.settings
+        local showAlts, showRemote = S.showAltInTooltips, S.showRemoteInTooltips
+        if not (showAlts or showRemote) then return end
+        local itemLink = TooltipItemLink(tip)
+        local itemID = itemLink and addon:ItemIDFromLink(itemLink)
+        if not itemID then return end
+        local lines = self:CooldownLines(itemID, showAlts, showRemote)
+        if #lines == 0 then return end
+
+        local max = S.tooltipMaxHeldBy or 8
+        local shown = max >= 21 and #lines or math.min(#lines, max)
+        tip:AddLine(" ")
+        tip:AddLine("Cooldowns (ProfessionBuddy):", 1, 0.82, 0)
+        local header
+        for i = 1, shown do
+            local l = lines[i]
+            local h = l.rel == "friend" and "Friends:" or l.rel == "guild" and "Guildmates:" or nil
+            if h ~= header then
+                tip:AddLine(h, 0.5, 0.75, 1)
+                header = h
+            end
+            tip:AddLine("  " .. l.text, 1, 1, 1)
+        end
+        if #lines > shown then
+            tip:AddLine("|cff666666... and " .. (#lines - shown) .. " more|r")
+        end
+        tip:Show()
+    end)
     HookItemTooltip(disenchantSection)
 
     self._hookedTooltip = true
+end
+
+-- The recipes that make an item, when its tooltip gets the cooldown lines,
+-- or nil. Every recipe for it has a cooldown (Gold Bar is also smelted) and
+-- no cooldown recipe uses it as a material (each primal and essence makes
+-- the next), so plain materials stay clean. Built on first use.
+function TSF:CooldownItemRecipes(itemID)
+    local C = addon.Cooldowns
+    if not (C and RDB) then return nil end
+    if not self._cdItems then
+        local items, material = {}, {}
+        for profName, recipes in pairs(RDB.data) do
+            for _, info in pairs(recipes) do
+                if info.spellID and C[info.spellID] then
+                    if info.itemID and info.itemID > 0 then items[info.itemID] = true end
+                    for _, r in ipairs(info.reagents or {}) do material[r.itemID] = true end
+                end
+            end
+        end
+        for id in pairs(items) do
+            local refs = RDB:GetRecipesForItem(id)
+            for _, ref in ipairs(refs) do
+                local info = RDB.data[ref.profName][ref.recipeName]
+                if not (info.spellID and C[info.spellID]) then refs = nil; break end
+            end
+            items[id] = not material[id] and refs or nil
+        end
+        self._cdItems = items
+    end
+    return self._cdItems[itemID]
+end
+
+-- The "Cooldowns" lines for one item: { rel, text }, you first, then your
+-- alts, friends, and guildmates, by name within each. "Name - Ready" or
+-- "Name - Ready in 5h 12m", worded as in Find a Crafter.
+local COOLDOWN_REL = { you = 1, alt = 2, friend = 3, guild = 4 }
+function TSF:CooldownLines(itemID, showAlts, showRemote)
+    local out = {}
+    local refs = self:CooldownItemRecipes(itemID)
+    local CDP, SP = addon.CooldownsPanel, addon.ShufflePanel
+    if not (refs and DS and CDP and SP) then return out end
+    for charKey, charData in pairs(DS:GetAllCharacters() or {}) do
+        local isCurrent = addon:SameKey(charKey, addon:PlayerKey())
+        local typeOK = isCurrent
+            or (charData.isRemote and showRemote)
+            or (not charData.isRemote and showAlts)
+        if typeOK and charData.professions
+           and (isCurrent or addon:ShowsFaction(charData, charKey)) then
+            local readyAt
+            for _, ref in ipairs(refs) do
+                local prof = charData.professions[ref.profName]
+                local at = prof and prof.recipes and CDP:ReadyAt(charData, prof.recipes[ref.recipeName])
+                if at and (not readyAt or at < readyAt) then readyAt = at end
+            end
+            local rel = readyAt and SP:Relation(charKey, charData)
+            if rel then
+                out[#out + 1] = { rel = rel, key = charKey,
+                    text = addon:ClassColor(charData.class or "WARRIOR") .. addon:ShortName(charKey) .. "|r"
+                        .. (isCurrent and " |cff00ff00(you)|r" or "") .. " - "
+                        .. CDP:ReadyText(charData, readyAt) }
+            end
+        end
+    end
+    table.sort(out, function(a, b)
+        if a.rel ~= b.rel then return COOLDOWN_REL[a.rel] < COOLDOWN_REL[b.rel] end
+        return a.key < b.key
+    end)
+    return out
 end
 
 -- The disenchant group of an item (Data/Disenchant.lua) and whether it is
@@ -1990,6 +2100,7 @@ function TSF:SuppressDefaultFrames()
     -- one ADDON_LOADED handler per target) happen exactly once: neither can
     -- ever be removed, so a second copy would live for the session.
     self._killedFrames = self._killedFrames or {}
+    self._gateWaits = self._gateWaits or {}   -- frames that loaded in combat
     local killed = self._killedFrames
 
     local function DoKill(frame, frameName)
@@ -2027,10 +2138,31 @@ function TSF:SuppressDefaultFrames()
     -- Escape closing it.
     local function DoGate(frame, frameName)
         if not frame or killed[frameName] then return end
-        killed[frameName] = true
         local S = addon.Source
+        -- Blizzard's window first loaded in combat (WoW: Forever's K, 2.2.10):
+        -- the game blocks moving, hiding, or showing it from addon code, so
+        -- it stays Blizzard's until combat ends (gateWaits, below).
+        if S.AdoptSharedFrame and InCombatLockdown() then
+            self._gateWaits[frameName] = true
+            return
+        end
+        killed[frameName] = true
+        local reopen
         if frame:IsShown() and not SharedFrameAllowed(frameName) then
             QuietHide(frame)
+        end
+        -- Blizzard's panel manager keeps a frame it has shown as its own: it
+        -- copies the layout to the frame's attributes and holds its slot, so
+        -- clearing UIPanelWindows alone does not let go. Close it through the
+        -- manager, clear the mark, and put an open book back. Never with
+        -- SetScript on its OnShow: the game then runs Blizzard's OnShow as
+        -- addon code, and K in the next fight is blocked (2.2.10 TEST-C).
+        -- No profession is open here, so its OnHide has none to close.
+        if S.AdoptSharedFrame and frame:GetAttribute("UIPanelLayout-defined") then
+            reopen = frame:IsShown()
+            if reopen then HideUIPanel(frame) end
+            frame:SetAttribute("UIPanelLayout-defined", nil)
+            frame:ClearAllPoints()   -- AdoptSharedFrame places it
         end
         if S.AdoptSharedFrame then
             S:AdoptSharedFrame(frame, UIPanelWindows and UIPanelWindows[frameName], function()
@@ -2054,11 +2186,13 @@ function TSF:SuppressDefaultFrames()
         -- WoW: Forever's K in combat (2.1.0, option C): any call from PB's
         -- gate is addon code, and the game blocks showing the profession
         -- book from it in combat (ADDON_ACTION_BLOCKED, nothing opened). So
-        -- during combat the frame keeps its own Show and K runs Blizzard's
-        -- code alone; the gate comes back when combat ends, and a book left
-        -- on its recipe page switches to the book page then.
+        -- during combat the frame keeps its own Show, what PB emptied is
+        -- cleaned first (CleanSharedFrame), and K runs Blizzard's code alone;
+        -- the gate comes back when combat ends, and a book left on its
+        -- recipe page switches to the book page then.
         addon:RegisterEvent("PLAYER_REGEN_DISABLED", function()
             if rawget(frame, "Show") == GatedShow then frame.Show = nil end
+            if S.CleanSharedFrame then S:CleanSharedFrame(frame, frameName) end
         end)
         addon:RegisterEvent("PLAYER_REGEN_ENABLED", function()
             if rawget(frame, "Show") == nil then frame.Show = GatedShow end
@@ -2072,6 +2206,9 @@ function TSF:SuppressDefaultFrames()
             end
         end)
         table.insert(UISpecialFrames, frameName)
+        if reopen then
+            frame:Show()
+        end
     end
 
     local shared = addon.Source.SHARED_FRAMES or {}
@@ -2099,6 +2236,13 @@ function TSF:SuppressDefaultFrames()
 
     if self._suppressed then return end
     self._suppressed = true
+
+    addon:RegisterEvent("PLAYER_REGEN_ENABLED", function()
+        for frameName in pairs(self._gateWaits) do
+            self._gateWaits[frameName] = nil
+            DoGate(_G[frameName], frameName)
+        end
+    end)
 
     -- Safety net: if WoW dispatches TRADE_SKILL_SHOW to the default
     -- frame BEFORE our ADDON_LOADED handler fires, ShowUIPanel will
@@ -4024,16 +4168,31 @@ TSF.FormatCooldown = fmtCooldown
 -- (self or a scanned alt), or "" if none active. Uses the absolute readyAt from
 -- scan time so it stays correct across relog. Appended to the detail "Can make"
 -- line: the \n grows that FontString and its BOTTOMLEFT-anchored dependents shift
--- down on their own, so no layout re-anchoring is needed.
+-- down on their own, so no layout re-anchoring is needed. For a friend or
+-- guildmate it ends with when they synced, and turns gray when that is old.
 function TSF:CooldownSuffix(recipe)
     local viewChar = state._viewCharKey or addon:PlayerKey()
     local prof = DS and DS:GetProfession(viewChar, state.profName)
     local rr = prof and prof.recipes and prof.recipes[recipe.name]
     local readyAt = rr and rr.cooldownReadyAt
     if readyAt and readyAt > time() then
-        return "\n|cffff8800On cooldown: ready in " .. fmtCooldown(readyAt - time()) .. "|r"
+        local note, old = self:CooldownSynced()
+        return "\n" .. (old and "|cff808080" or "|cffff8800") .. "On cooldown: ready in "
+            .. fmtCooldown(readyAt - time()) .. "|r" .. note
     end
     return ""
+end
+
+-- " (synced 4h ago)" when the window shows a friend's or guildmate's
+-- recipes, and whether that is past Settings > Friend data > "Cooldowns
+-- turn gray after" (2.2.10). "" and false for you and your alts.
+function TSF:CooldownSynced()
+    local CDP = addon.CooldownsPanel
+    local char = CDP and state._viewCharKey and DS and DS:GetCharacter(state._viewCharKey)
+    if not (char and char.isRemote) then return "", false end
+    local age = CDP:SyncAge(char)
+    local old = CDP:IsOldAge(age)
+    return " " .. (old and "|cff808080" or "|cffb3b3b3") .. "(" .. CDP:SyncedText(age) .. ")|r", old
 end
 
 -- Green "\nCooldown ready" for a known cooldown craft (the baked
@@ -4047,7 +4206,8 @@ function TSF:CooldownReadySuffix(recipe)
        or state._isLinkedView or self:CooldownSuffix(recipe) ~= "" then
         return ""
     end
-    return "\n|cff00ff00Cooldown ready|r"
+    local note, old = self:CooldownSynced()
+    return "\n" .. (old and "|cff808080" or "|cff00ff00") .. "Cooldown ready|r" .. note
 end
 
 function TSF:BuildDetailPanel(parent)
@@ -4610,6 +4770,10 @@ function TSF:RefreshDetailPanel(preserveScroll)
         easy    = "Green: unlikely to level",
         trivial = "Gray: no skill gain",
     }
+    -- orange at the top skill (Source.TOP_RANGE_ORANGE) can't level anyone
+    if addon.Source.TOP_RANGE_ORANGE and (state.skillLevel or 0) >= addon:SkillCap() then
+        diffLabels.optimal = "Orange: no skill gain at " .. addon:SkillCap()
+    end
     local dc
     if recipe.isKnown then
         dc = DiffColor(recipe.difficulty)
@@ -8582,6 +8746,25 @@ function TSF:BuildSettingsPanel(parent)
     self.shuffleMinDD = shuffleDD
     yRight = yRight - 30
 
+    -- ROI (2.2.10): gray for a craft that earns next to nothing
+    local roiOpts = {}
+    for i, c in ipairs(P and P.ROI_GRAYS or {}) do roiOpts[i] = P:ROIGrayLabel(c) end
+    local roiDD = CreateDropdown(content, 322, roiOpts,
+        P and P:ROIGrayLabel(P:ROIGray()) or "",
+        function(val)
+            for _, c in ipairs(P.ROI_GRAYS) do
+                if P:ROIGrayLabel(c) == val then settings.priceROIGray = c end
+            end
+            PricesChanged()
+            if addon.ShufflePanel and addon.ShufflePanel.parent then addon.ShufflePanel:Repaint() end
+        end,
+        "Gray ROI when profit is under: ",
+        "ROI is a craft's profit as a share of its cost. A big share of a few silver is easy to misread, "
+            .. "so ROI turns gray when one craft earns less than this.")
+    roiDD:SetPoint("TOPLEFT", content, "TOPLEFT", COL_RIGHT + 4, yRight)
+    self.roiGrayDD = roiDD
+    yRight = yRight - 30
+
     local clearBtn = CreateFrame("Button", nil, content, "UIPanelButtonTemplate")
     clearBtn:SetSize(160, 22)
     clearBtn:SetPoint("TOPLEFT", COL_RIGHT + 4, yRight)
@@ -8630,6 +8813,7 @@ function TSF:BuildSettingsPanel(parent)
         staleDD:SetAlpha(on and 1 or 0.4)
         interDD:SetAlpha(on and 1 or 0.4)
         shuffleDD:SetAlpha(on and 1 or 0.4)
+        roiDD:SetAlpha(on and 1 or 0.4)
     end
     showPricesCB:SetScript("OnClick", function(cb)
         settings.showPrices = cb:GetChecked() and true or false
@@ -9916,7 +10100,8 @@ function TSF:OpenWith(profName, rank, maxRank, isCraft)
     if self._savedBagState and next(self._savedBagState) then
         self._savedBagState = nil
         C_Timer.After(0.25, function()
-            OpenAllBags()
+            local S = addon.Source
+            if not S.MayReopenBags or S:MayReopenBags() then OpenAllBags() end
             -- Resume the bag-state tracker
             if self._bagTracker and self._bagTrackerUpdate then
                 self._bagTracker:SetScript("OnUpdate", self._bagTrackerUpdate)

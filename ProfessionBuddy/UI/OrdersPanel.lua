@@ -1843,9 +1843,34 @@ end
 -- and sort tens of thousands of rows nobody will scroll through.
 local MAX_FIND_RESULTS = 200
 
+-- A match's cooldown (2.2.10), read from the saved recipe each time so a
+-- cast or a scan shows on the next paint: when it is ready (0: ready now),
+-- how long since a friend's or guildmate's recipes synced (nil for you and
+-- your alts, or never), and whether that is too old to trust. nil for a
+-- recipe without a cooldown.
+local FIND_TICK = 30   -- seconds between repaints, as on the Cooldowns tab
+local function findCooldown(m, timers)
+    local CDP = addon.CooldownsPanel
+    local char = CDP and addon.db.characters and addon.db.characters[m.charKey]
+    local prof = char and char.professions and char.professions[m.profName]
+    local readyAt = prof and prof.recipes and CDP:ReadyAt(char, prof.recipes[m.recipe], timers)
+    if not readyAt then return nil end
+    if not char.isRemote or m.rel == "you" then return readyAt, nil, false end
+    local age = CDP:SyncAge(char)
+    return readyAt, age, CDP:IsOldAge(age)
+end
+
+-- CooldownsPanel's ReadyText for a match; "" for a recipe without a cooldown
+local function findCooldownText(m, withAge)
+    local readyAt = findCooldown(m)
+    if not readyAt then return "" end
+    return addon.CooldownsPanel:ReadyText(addon.db.characters[m.charKey], readyAt, withAge)
+end
+
 -- Every (character, recipe) whose recipe name contains the query, across all
--- synced character data. Returns (list, truncated): sorted by recipe then
--- relationship, capped at MAX_FIND_RESULTS.
+-- synced character data. Returns (list, truncated): sorted by recipe, then
+-- for a cooldown craft who is ready first, then by relationship, capped at
+-- MAX_FIND_RESULTS.
 function OP:FindCrafters(query)
     local out = {}
     query = strtrim(query or ""):lower()
@@ -1855,6 +1880,7 @@ function OP:FindCrafters(query)
     -- (addon:ShowsFaction): an opposite-faction character cannot craft or
     -- trade to you. Your current character is always eligible.
     local relCache, colorCache = {}, {}
+    local now = time()
     for charKey, char in pairs(addon.db.characters or {}) do
         if type(char) == "table" and char.professions
            and addon:ShowsFaction(char, charKey) then
@@ -1870,12 +1896,13 @@ function OP:FindCrafters(query)
                 colorCache[charKey] = color
             end
             local short = addon:ShortName(charKey)
+            local timers = {}   -- this character's shared timers, for findCooldown
             for profName, profData in pairs(char.professions) do
                 local recipes = not addon.CLASS_PROFS[profName] and profData.recipes
                 if recipes then
                     for rname in pairs(recipes) do
                         if type(rname) == "string" and rname:lower():find(query, 1, true) then
-                            table.insert(out, {
+                            local m = {
                                 charKey    = charKey,
                                 short      = short,
                                 classColor = color,
@@ -1883,7 +1910,13 @@ function OP:FindCrafters(query)
                                 skill      = profData.skillLevel or profData.level or 0,
                                 recipe     = rname,
                                 rel        = rel,
-                            })
+                            }
+                            -- 1 ready, 2 on cooldown, 3 an old sync; 4 for
+                            -- the rest, so their order stays by relationship
+                            local readyAt, _, old = findCooldown(m, timers)
+                            m.rank = not readyAt and 4 or old and 3 or readyAt > now and 2 or 1
+                            m.soon = m.rank == 2 and readyAt or 0
+                            out[#out + 1] = m
                         end
                     end
                 end
@@ -1892,6 +1925,9 @@ function OP:FindCrafters(query)
     end
     table.sort(out, function(a, b)
         if a.recipe ~= b.recipe then return a.recipe < b.recipe end
+        -- ready first, then the soonest, then old syncs (2.2.10)
+        if a.rank ~= b.rank then return a.rank < b.rank end
+        if a.soon ~= b.soon then return a.soon < b.soon end
         local ra, rb = REL_ORDER[a.rel] or 9, REL_ORDER[b.rel] or 9
         if ra ~= rb then return ra < rb end
         return a.charKey < b.charKey
@@ -1944,8 +1980,10 @@ function OP:PaintFind()
         if m then
             row._match = m
             row.recText:SetText(m.recipe)
+            local cd = findCooldownText(m)
             row.whoText:SetText(m.classColor .. m.short .. "|r  (" .. relColor(m.rel)
-                .. ")  |cffbbbbbb" .. m.profName .. " " .. m.skill .. "|r")
+                .. ")  |cffbbbbbb" .. m.profName .. " " .. m.skill .. "|r"
+                .. (cd ~= "" and ("  " .. cd) or ""))
             row:Show()
         else
             row._match = nil
@@ -2075,6 +2113,16 @@ function OP:BuildFindPanel()
     local listFrame = CreateFrame("Frame", nil, content)
     listFrame:SetAllPoints()
     ctx.listFrame = listFrame
+    -- the cooldown times count down while the panel shows (OnUpdate runs
+    -- only then)
+    local since = 0
+    listFrame:SetScript("OnUpdate", function(_, elapsed)
+        since = since + elapsed
+        if since >= FIND_TICK then
+            since = 0
+            OP:PaintFind()
+        end
+    end)
 
     local ROWS = 13   -- 440 px under the search box in the 540-tall panel; overflow scrolls
     for i = 1, ROWS do
@@ -2093,7 +2141,7 @@ function OP:BuildFindPanel()
         row.recText = rec
         local who = row:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
         who:SetPoint("TOPLEFT", 6, -18)
-        who:SetJustifyH("LEFT"); who:SetWidth(410); who:SetWordWrap(false)
+        who:SetJustifyH("LEFT"); who:SetWidth(420); who:SetWordWrap(false)
         row.whoText = who
         row:SetScript("OnClick", function(self)
             local m = self._match
@@ -2107,6 +2155,8 @@ function OP:BuildFindPanel()
             if not m then return end
             GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
             GameTooltip:AddLine(m.recipe, 1, 1, 1)
+            local cd = findCooldownText(m, true)
+            if cd ~= "" then GameTooltip:AddLine("Cooldown: " .. cd, 0.8, 0.8, 0.8) end
             GameTooltip:AddLine("Open " .. m.short .. "'s " .. m.profName
                 .. " to place an order", 0.8, 0.8, 0.8)
             GameTooltip:Show()

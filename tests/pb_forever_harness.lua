@@ -1355,7 +1355,7 @@ rawset(GameTooltip, "AddLine", nil)                            -- F21 captured i
 rawset(GameTooltip, "Show", nil)
 local posts = 0
 for _, c in ipairs(TOOLTIP_POSTCALLS) do if c.type == Enum.TooltipDataType.Item then posts = posts + 1 end end
-EXPECT(posts == 5, "item tooltip post-calls: " .. posts)   -- Used in, Craftable by, Held by, Disenchants into, Fill cost (TEST-c)
+EXPECT(posts == 6, "item tooltip post-calls: " .. posts)   -- Used in, Craftable by, Held by, Cooldowns, Disenchants into, Fill cost (TEST-c)
 local function has(lines, text)
     for _, l in ipairs(lines) do if type(l) == "string" and l:find(text, 1, true) then return l end end
 end
@@ -3026,7 +3026,7 @@ do
     rawset(GameTooltip, "SetText", realSet); rawset(GameTooltip, "AddLine", realAdd)
     EXPECT(tipLines[1] == "Battle.net friends" and tipLines[2] and tipLines[2]:find("ProfessionBuddy", 1, true),
            "tooltip: " .. tostring(tipLines[1]) .. " / " .. tostring(tipLines[2]))
-    local src = assert(io.open(PB_BASE .. "/UI/FriendsPanel.lua")):read("*a")
+    local src = assert(io.open(PB_BASE .. "/UI/FriendsPanel.lua")):read("*a"):gsub("\r\n", "\n")
     EXPECT(not src:find("Coming soon", 1, true), "the coming-soon text is still there")
     BNConnected = function() return true end
     local list = {
@@ -3222,7 +3222,7 @@ do
     ProfBuddy:DropComprehension(db)
     EXPECT(db.characters.A.professions.Comprehension == nil and db.characters.A.professions.Tailoring
            and db.characters.B.professions.Comprehension == nil, "saved Comprehension not dropped")
-    local core = assert(io.open(PB_BASE .. "/Core.lua")):read("*a")
+    local core = assert(io.open(PB_BASE .. "/Core.lua")):read("*a"):gsub("\r\n", "\n")
     EXPECT(core:find("addon:MigrateToFullName%(%)%s+addon:DropComprehension%(ProfBuddyDB%)"),
            "loading does not drop saved Comprehension")
     SC:ScanProfessions()
@@ -3731,7 +3731,7 @@ do
     EXPECT(eb.lookState == "down", "pressed look")
     eb._h.OnMouseUp(eb)
     EXPECT(eb.lookState == "up", "released look")
-    local src = assert(io.open(PB_BASE .. "/UI/TradeSkillFrame.lua")):read("*a")
+    local src = assert(io.open(PB_BASE .. "/UI/TradeSkillFrame.lua")):read("*a"):gsub("\r\n", "\n")
     EXPECT(src:find('CreateFrame%("Button", "ProfBuddyEnchantCraftBtn", parent,%s*"SecureActionButtonTemplate"%)'),
         "the enchant button's template changed")
 end
@@ -3749,7 +3749,7 @@ do
         "bottom bar is not on the window's inner area")
     EXPECT(rawget(TSF.craftBar, "_size")[2] == 58 and rawget(TSF.composerBar, "_size")[2] == 58,
         "craft bars are not 58 px tall")
-    local src = assert(io.open(PB_BASE .. "/UI/TradeSkillFrame.lua")):read("*a")
+    local src = assert(io.open(PB_BASE .. "/UI/TradeSkillFrame.lua")):read("*a"):gsub("\r\n", "\n")
     EXPECT(src:find('detail:SetPoint%("BOTTOMRIGHT", parent, "BOTTOMRIGHT", %-10, 30 %+ CRAFT_BAR_H %+ 2%)'),
         "the detail pane's bottom moved")
     -- The detail pane's scroll area: 4 px in for Modern, 6 for Classic's
@@ -3904,7 +3904,7 @@ do
     st.profName = "Tailoring"; texFile = nil
     TSF:UpdateSkillBar()
     EXPECT(texFile == "Interface\\Icons\\Trade_Tailoring", "a profession switch did not update the watermark")
-    local src = assert(io.open(PB_BASE .. "/UI/TradeSkillFrame.lua")):read("*a")
+    local src = assert(io.open(PB_BASE .. "/UI/TradeSkillFrame.lua")):read("*a"):gsub("\r\n", "\n")
     EXPECT(src:find('if Theme:IsClassic%(%) and addon%.Source%.flavor == "classic" then%s+%-%- Classic on TBC Classic Anniversary: a watermark'),
         "the watermark is not limited to Classic on TBC Classic Anniversary")
     st.profName = keep
@@ -3971,7 +3971,7 @@ do
 
     -- Reagent and Material Calculator rows add no holder list of their own:
     -- hovering one shows the item tooltip and nothing else.
-    local src = assert(io.open(PB_BASE .. "/UI/TradeSkillFrame.lua")):read("*a")
+    local src = assert(io.open(PB_BASE .. "/UI/TradeSkillFrame.lua")):read("*a"):gsub("\r\n", "\n")
     EXPECT(not src:find("In bags:", 1, true) and not src:find('AddLine("Held by:"', 1, true)
         and not src:find("_ownHeldBy", 1, true), "a row still adds its own holder list")
 
@@ -3999,7 +3999,7 @@ do
     local tip, box = TSF.embeddedTip, TSF.itemInfoBox
     EXPECT(tip.IsEmbedded == true, "Item Info box not marked IsEmbedded")
     EXPECT(box, "no border frame behind the Item Info box")
-    local tsrc = assert(io.open(PB_BASE .. "/UI/TradeSkillFrame.lua")):read("*a")
+    local tsrc = assert(io.open(PB_BASE .. "/UI/TradeSkillFrame.lua")):read("*a"):gsub("\r\n", "\n")
     EXPECT(tsrc:find("embeddedTip:SetFrameLevel%(box:GetFrameLevel%(%) %+ 1%)"), "the border is not just below the box")
     tip:Show()
     if tip._h and tip._h.OnShow then tip._h.OnShow(tip) end
@@ -4007,7 +4007,7 @@ do
     tip:Hide()
     if tip._h and tip._h.OnHide then tip._h.OnHide(tip) end
     EXPECT(not box:IsShown(), "border stayed after the box hid")
-    local src = assert(io.open(PB_BASE .. "/UI/TradeSkillFrame.lua")):read("*a")
+    local src = assert(io.open(PB_BASE .. "/UI/TradeSkillFrame.lua")):read("*a"):gsub("\r\n", "\n")
     EXPECT(src:find('if addon%.Source%.flavor == "forever" then%s+styleDD:SetOptionDisabled'), "Match the game greyed outside Forever")
 end
 print("  PASS F69 Item Info box marked IsEmbedded, PB's border behind it shows and hides with it; Match the game greyed on Forever only")
@@ -4143,12 +4143,12 @@ do
     EXPECT(w and not i, "Invite not greyed for a guildmate in your group")
     m:Hide()
     UnitInParty, UnitInRaid = keepUIP, keepUIR
-    local csrc = assert(io.open(PB_BASE .. "/Core.lua")):read("*a")
+    local csrc = assert(io.open(PB_BASE .. "/Core.lua")):read("*a"):gsub("\r\n", "\n")
     EXPECT(csrc:find('self:ShowCopyBox("ProfessionBuddy Bug Report",', 1, true)
            and csrc:find('"== ProfessionBuddy Bug Report =="', 1, true), "bug report window title and text differ")
-    local osrc = assert(io.open(PB_BASE .. "/UI/OrdersPanel.lua")):read("*a")
+    local osrc = assert(io.open(PB_BASE .. "/UI/OrdersPanel.lua")):read("*a"):gsub("\r\n", "\n")
     EXPECT(osrc:find('split     = "Split or discuss"', 1, true), "order details do not say Split or discuss")
-    local src = assert(io.open(PB_BASE .. "/UI/GuildPanel.lua")):read("*a")
+    local src = assert(io.open(PB_BASE .. "/UI/GuildPanel.lua")):read("*a"):gsub("\r\n", "\n")
     EXPECT(not src:find("UnitPopup", 1, true) and not src:find("ToggleDropDownMenu", 1, true),
            "the guild menu uses Blizzard's unit menu")
     ChatFrameUtil.SendTell, C_PartyInfo = keepCFU, keepPI
@@ -4241,7 +4241,7 @@ do
     TSF:UpdateLinkButton()
 
     -- the background fills the button and the icon is centred, as Blizzard's
-    local src = assert(io.open(PB_BASE .. "/UI/TradeSkillFrame.lua")):read("*a")
+    local src = assert(io.open(PB_BASE .. "/UI/TradeSkillFrame.lua")):read("*a"):gsub("\r\n", "\n")
     EXPECT(src:find('local bg = btn:CreateTexture%(nil, "BACKGROUND"%)%s+bg:SetAllPoints%(%)%s+local icon = btn:CreateTexture')
            and not src:find('square%-normal", true%)'), "link button background does not fill the button")
     -- shift-click on a recipe row: Share's link, or Share's loading line
@@ -4401,7 +4401,7 @@ do
     -- TradeSkillFrame: Share, and the enchant target menu (2.2.4)
     for file, n in pairs({ ["UI/TradeSkillFrame.lua"] = 2, ["UI/GuildPanel.lua"] = 1, ["UI/OrdersPanel.lua"] = 1,
                            ["UI/FriendsPanel.lua"] = 1, ["UI/MailHelper.lua"] = 1 }) do
-        local fsrc = assert(io.open(PB_BASE .. "/" .. file)):read("*a")
+        local fsrc = assert(io.open(PB_BASE .. "/" .. file)):read("*a"):gsub("\r\n", "\n")
         local _, c = fsrc:gsub("UI:MatchScale%(m, ", "")
         EXPECT(c == n, file .. ": a menu does not take its window's size")
     end
@@ -4423,7 +4423,7 @@ do
     end
     rawset(UI.frame, "GetScale", nil)
     S.testScale = nil
-    local src = assert(io.open(PB_BASE .. "/UI/TradeSkillFrame.lua")):read("*a")
+    local src = assert(io.open(PB_BASE .. "/UI/TradeSkillFrame.lua")):read("*a"):gsub("\r\n", "\n")
     EXPECT(not src:find('targetName = "grey"', 1, true) and src:find('targetName = "gray"', 1, true),
            'the Skill-ups range still reads "to grey"')
     EXPECT(src:find('AddScaleGrip%(f, "professionWindowScale", { self%.calcPanel }%)'),
@@ -4726,9 +4726,9 @@ do
         rawset(UI.frame, "SetClampRectInsets", nil)
     end
     -- both windows use it: drag stops and the panels' show and hide
-    local tsrc = assert(io.open(PB_BASE .. "/UI/TradeSkillFrame.lua")):read("*a")
-    local msrc = assert(io.open(PB_BASE .. "/UI/Main.lua")):read("*a")
-    local osrc = assert(io.open(PB_BASE .. "/UI/OrdersPanel.lua")):read("*a")
+    local tsrc = assert(io.open(PB_BASE .. "/UI/TradeSkillFrame.lua")):read("*a"):gsub("\r\n", "\n")
+    local msrc = assert(io.open(PB_BASE .. "/UI/Main.lua")):read("*a"):gsub("\r\n", "\n")
+    local osrc = assert(io.open(PB_BASE .. "/UI/OrdersPanel.lua")):read("*a"):gsub("\r\n", "\n")
     EXPECT(tsrc:find("addon.UI:AfterDrag(fr, { self.calcPanel })", 1, true)
            and msrc:find("UI:AfterDrag(fr, UI.scaleFollowers)", 1, true), "a window's drag does not end with AfterDrag")
     -- the calculator's show and hide, and its Price columns widening it (2.1.0)
@@ -4841,7 +4841,7 @@ do
     click("trade:Player-6926-001E5723:2108:999")
     EXPECT(#asked == 0, "another link or an unknown skill line asked for recipes")
     -- the link button's tooltip says who can open it
-    local src = assert(io.open(PB_BASE .. "/UI/TradeSkillFrame.lua")):read("*a")
+    local src = assert(io.open(PB_BASE .. "/UI/TradeSkillFrame.lua")):read("*a"):gsub("\r\n", "\n")
     EXPECT(src:find("Guildmates, group members, and ProfessionBuddy friends who run ProfessionBuddy can open it.", 1, true),
            "the link button's tooltip does not say who can open it")
     PL.Open, C.RequestGuildSync = keepOpen, keepReq
@@ -4882,7 +4882,7 @@ do
            and S.priceTSMSource == "DBMarket" and S.priceStaleDays == 7 and S.priceIntermediates == "both",
            "price settings defaults")
     for _, toc in ipairs({ "ProfessionBuddy_Forever.toc", "ProfessionBuddy_Mainline.toc" }) do
-        local src = assert(io.open(PB_BASE .. "/" .. toc)):read("*a")
+        local src = assert(io.open(PB_BASE .. "/" .. toc)):read("*a"):gsub("\r\n", "\n")
         -- 2.2.2 TEST-e: the rarity table for Sort: Rarity, Forever's own
         EXPECT(src:find("\nData/Forever/Rarity.lua", 1, true) and not src:find("\nData/Rarity.lua", 1, true),
                toc .. ": Forever rarity table")
@@ -4929,7 +4929,7 @@ do
         GetAuctionAgeByItemID = function(caller, id) return AGE[id] end,
     } } }
     line, r = detail(cloak)
-    EXPECT(line == "Cost: 70c   Auction: 3s   Profit: +2s 15c", "Auctionator: " .. tostring(line))
+    EXPECT(line == "Cost: 70c   Auction: 3s   Profit: +2s 15c (307% ROI)", "Auctionator: " .. tostring(line))
     EXPECT(TSF.detPrice:GetText():find("|cff808080" .. P:Money(300) .. "|r", 1, true), "an old sale price is not gray")
     EXPECT(calls[1] == "ProfessionBuddy", "Auctionator called without PB's name")
     local leather = r.parts[1].price
@@ -4973,7 +4973,7 @@ do
     S.priceTSMSource = " DBMinBuyout "
     line = detail(cloak)
     EXPECT(asked[1] == "DBMinBuyout i:2318", "TSM asked: " .. tostring(asked[1]))
-    EXPECT(line == "Cost: 90c   Auction: 5s   Profit: +3s 85c", "TSM: " .. tostring(line))
+    EXPECT(line == "Cost: 90c   Auction: 5s   Profit: +3s 85c (428% ROI)", "TSM: " .. tostring(line))
     S.priceTSMSource = "DBMarket"
     -- both off: PB's recorded prices (3 days old), the vendor; the cloak
     -- falls back to the vendor's price
@@ -4984,7 +4984,7 @@ do
     local keepItem = C_Item.GetItemInfo
     C_Item.GetItemInfo = function(id) if id == 7276 then return "Cloak", nil, 1, 5, 1, "Armor", "Cloth", 1, "", 1, 64 end end
     line, r = detail(cloak)
-    EXPECT(line == "Cost: 82c   Vendor: 64c   Profit: -18c", "recorded + vendor: " .. tostring(line))
+    EXPECT(line == "Cost: 82c   Vendor: 64c   Profit: -18c (-22% ROI)", "recorded + vendor: " .. tostring(line))
     EXPECT(r.parts[1].price.craftParts[1].price.buySource == "PB" and math.floor(r.parts[1].price.craftParts[1].price.age) == 3,
            "recorded price source and age")
     C_Item.GetItemInfo = keepItem
@@ -5001,7 +5001,7 @@ do
            "vendor prices recorded: " .. tostring(V[2320] and V[2320].p))
     EXPECT(P:VendorBuy(2320) == 9, "a recorded vendor price did not beat the baked one")
     line = detail(cloak)
-    EXPECT(line == "Cost: 69c   Auction: 3s   Profit: +2s 16c", "recorded vendor price: " .. tostring(line))
+    EXPECT(line == "Cost: 69c   Auction: 3s   Profit: +2s 16c (313% ROI)", "recorded vendor price: " .. tostring(line))
 
     -- an enchant (no item): cost only
     C_TradeSkillUI.OpenTradeSkill(333)
@@ -5090,7 +5090,7 @@ do
     EXPECT(TSF.showPricesCB and TSF.priceAucCB and TSF.priceTSMCB and TSF.priceTSMBox and TSF.priceStaleDD
            and TSF.priceInterDD and TSF.priceClearBtn, "Settings > Prices controls")
     EXPECT(not TSF.priceAucCB:IsEnabled() and not TSF.priceTSMCB:IsEnabled(), "Auctionator / TSM box usable while not installed")
-    local tsrc = assert(io.open(PB_BASE .. "/UI/TradeSkillFrame.lua")):read("*a")
+    local tsrc = assert(io.open(PB_BASE .. "/UI/TradeSkillFrame.lua")):read("*a"):gsub("\r\n", "\n")
     EXPECT(tsrc:find('"Auctionator prices (not installed)"', 1, true) and tsrc:find('"Prices turn gray after: "', 1, true),
            "Settings labels")
     P:ClearRecorded()
@@ -5139,19 +5139,19 @@ do
     -- defaults: both sale prices, profit from the auction price (3s less 5%, less 70c)
     EXPECT(S.priceVendorSell == true and S.priceBetterSale == false and S.priceListShows == "none"
            and S.priceHideLoss == false, "sale and list settings defaults")
-    EXPECT(line() == "Cost: 70c   Auction: 3s, vendor 4s   Profit: +2s 15c", "both sale prices: " .. line())
+    EXPECT(line() == "Cost: 70c   Auction: 3s, vendor 4s   Profit: +2s 15c (307% ROI)", "both sale prices: " .. line())
     -- only the better: the vendor's 4s beats 3s less 5%
     S.priceBetterSale = true
     local r = P:RecipeCost(TSF:GetSelectedRecipe(), st.profName)
-    EXPECT(line() == "Cost: 70c   Vendor: 4s   Profit: +3s 30c" and r.profitFrom == "vendor", "better sale price: " .. line())
+    EXPECT(line() == "Cost: 70c   Vendor: 4s   Profit: +3s 30c (471% ROI)" and r.profitFrom == "vendor", "better sale price: " .. line())
     AUC[7276] = 500
-    EXPECT(line() == "Cost: 70c   Auction: 5s   Profit: +4s 05c" or line() == "Cost: 70c   Auction: 5s   Profit: +4s 5c",
+    EXPECT(line() == "Cost: 70c   Auction: 5s   Profit: +4s 05c (579% ROI)" or line() == "Cost: 70c   Auction: 5s   Profit: +4s 5c (579% ROI)",
            "better is the auction price: " .. line())
     AUC[7276] = 300
     -- no vendor sale price anywhere
     S.priceVendorSell = false
     r = P:RecipeCost(TSF:GetSelectedRecipe(), st.profName)
-    EXPECT(line() == "Cost: 70c   Auction: 3s   Profit: +2s 15c" and r.vendorSell == nil, "vendor sale price off: " .. line())
+    EXPECT(line() == "Cost: 70c   Auction: 3s   Profit: +2s 15c (307% ROI)" and r.vendorSell == nil, "vendor sale price off: " .. line())
     local lines = {}
     P:FillTooltip({ AddLine = function(_, t) lines[#lines + 1] = plain(t) end,
                     AddDoubleLine = function(_, a, b) lines[#lines + 1] = plain(a) .. " = " .. plain(b) end }, r)
@@ -5284,7 +5284,7 @@ do
     -- a gray BoP in the list, last in the Profit sort, and hidden at a loss
     BOP[7276] = true
     r = P:RecipeCost(TSF:GetSelectedRecipe(), st.profName)
-    EXPECT(r.bop and r.sell == nil and line() == "Cost: 70c   Vendor: 4s (BoP)   Profit: +3s 30c",
+    EXPECT(r.bop and r.sell == nil and line() == "Cost: 70c   Vendor: 4s (BoP)   Profit: +3s 30c (471% ROI)",
            "BoP detail line: " .. line())
     lines = {}
     P:FillTooltip({ AddLine = function(_, t) lines[#lines + 1] = plain(t) end,
@@ -6004,7 +6004,7 @@ print("  PASS F87 TEST-c: Waylaid Supplies and Craftsman's Writs tooltips: fill 
 do
     local P = ProfBuddy.Prices
     EXPECT(P:VendorBuy(14530) == nil and P:VendorBuy(2320) == 10, "Forever vendor table")
-    local src = assert(io.open(PB_BASE .. "/UI/TradeSkillFrame.lua")):read("*a")
+    local src = assert(io.open(PB_BASE .. "/UI/TradeSkillFrame.lua")):read("*a"):gsub("\r\n", "\n")
     EXPECT(src:find("nameText:SetMaxLines(2)", 1, true), "recipe names not capped at two lines")
 end
 print("  PASS F88 TEST-c: vendor prices only from placed vendors; recipe names at most two lines")
@@ -6713,7 +6713,7 @@ local function F97()
         -- the same trap nowhere else: `x and nil or y` always gives y
         for _, f in ipairs({ "UI/ShufflePanel.lua", "UI/GuildPanel.lua", "UI/TradeSkillFrame.lua",
                              "UI/FriendsPanel.lua", "UI/OrdersPanel.lua", "UI/CharacterPanel.lua", "Prices.lua" }) do
-            local src = assert(io.open(PB_BASE .. "/" .. f)):read("*a"):gsub("%-%-[^\n]*", "")
+            local src = assert(io.open(PB_BASE .. "/" .. f)):read("*a"):gsub("\r\n", "\n"):gsub("%-%-[^\n]*", "")
             EXPECT(not src:find("and nil or", 1, true), f .. " has `and nil or`, which never gives nil")
         end
     end
@@ -7770,7 +7770,7 @@ local function F106()
         end
         EXPECT(prevEnd <= rowW - 8, label .. ": the last column ends at " .. prevEnd .. ", the scroll bar starts at " .. rowW)
     end
-    columns("Shuffle", SP.headerBtns, { "recipe", "who", "cost", "sell", "profit", "hour" })
+    columns("Shuffle", SP.headerBtns, { "recipe", "who", "cost", "sell", "profit", "roi", "hour" })
     columns("Crates and writs", CV.headerBtns, { "name", "needs", "hold", "cost", "by", "sells" })
     columns("Guild", GP.headerBtns, { "name", "level", "rank", "status", "professions" })
     EXPECT(rawget(SP.headerBtns.recipe, "_size")[1] > 172 and rawget(SP.headerBtns.who, "_size")[1] > 86
@@ -9507,7 +9507,7 @@ do
     local C, G = PB.Cooldowns, PB.CooldownGroups
     EXPECT(type(C) == "table" and type(G) == "table", "no Forever cooldown table")
     for _, toc in ipairs({ "ProfessionBuddy_Forever.toc", "ProfessionBuddy_Mainline.toc" }) do
-        local src = assert(io.open(PB_BASE .. "/" .. toc)):read("*a")
+        local src = assert(io.open(PB_BASE .. "/" .. toc)):read("*a"):gsub("\r\n", "\n")
         EXPECT(src:find("\nData/Forever/Cooldowns.lua", 1, true) and not src:find("\nData/Cooldowns.lua", 1, true),
                toc .. ": Forever cooldown table")
     end
@@ -10407,6 +10407,11 @@ print("  PASS F130 2.2.4 enchant target: only a click on the prompt's Yes approv
     -- a frame that is its own parent: the climb stops, nothing raised
     local loop = CreateFrame("Frame"); rawset(loop, "GetParent", function(s) return s end)
     EXPECT(click(loop) == "", "a frame that is its own parent raised a PB window")
+    -- the game's trade confirmation button (m4ru's 2026-12-24 BugSack), and
+    -- a plain frame inside a locked one: no error, nothing raised
+    EXPECT(click(FORBIDDEN_FRAME()) == "", "a click on a locked frame raised a PB window")
+    local inLocked = CreateFrame("Frame"); rawset(inLocked, "GetParent", function() return FORBIDDEN_FRAME() end)
+    EXPECT(click(inLocked) == "", "a click inside a locked frame raised a PB window")
     InCombatLockdown = function() return true end
     EXPECT(click(calcBtn) == "", "a click in combat raised a PB window")
     InCombatLockdown = keepICL
@@ -11729,7 +11734,7 @@ print("  PASS F138 2.2.7 H2: each character saves the writs it turned in at logi
     -- each tab loads its kept filters when it is built, before its menus
     for file, fn in pairs({ ["UI/CooldownsPanel.lua"] = "CDP:CreateContent", ["UI/ShufflePanel.lua"] = "SP:CreateContent",
                             ["UI/CratesView.lua"] = "CV:Create", ["UI/GuildPanel.lua"] = "GP:CreateContent" }) do
-        local src = assert(io.open(PB_BASE .. "/" .. file)):read("*a")
+        local src = assert(io.open(PB_BASE .. "/" .. file)):read("*a"):gsub("\r\n", "\n")
         local body = src:match("function " .. fn:gsub("%p", "%%%0") .. "%(parent%)(.-)\nend\n")
         local at = body and body:find("UI:LoadTabFilters(self)", 1, true)
         local dd = body and (body:find("CreateDropdown(", 1, true) or body:find("CreateFrame(", 1, true))
@@ -11964,7 +11969,7 @@ print("  PASS F139 2.2.8: every tab's filters, sort and search kept per characte
     IsInGuild = function() return true end
     if not OP.boardFilterBox then OP:Toggle(); FLUSH() end
     EXPECT(OP.boardFilterBox and OP.boardCtx, "the Guild Board was not built")
-    local src = assert(io.open(PB_BASE .. "/UI/OrdersPanel.lua")):read("*a")
+    local src = assert(io.open(PB_BASE .. "/UI/OrdersPanel.lua")):read("*a"):gsub("\r\n", "\n")
     local body = src:match("function OP:CreateContent%(parent%)(.-)\nend\n")
     local at = body and body:find("UI:LoadTabFilters(self)", 1, true)
     local cf = body and body:find("CreateFrame(", 1, true)
@@ -12519,7 +12524,7 @@ print("  PASS F143 2.2.9 TEST-D: recipe favorites: the star left of Share saves 
     local function click(on) rawset(cb, "GetChecked", function() return on end); cb:GetScript("OnClick")(cb) end
     -- off: the checkbox under the price line, no totals
     EXPECT(draw(41) == nil and cb:IsShown() and cb.text:GetText() == "Show totals", "off")
-    EXPECT(plain(TSF.detPrice:GetText()) == "Cost: 70c   Auction: 3s, vendor 4s   Profit: +2s 15c", "price line: " .. plain(TSF.detPrice:GetText()))
+    EXPECT(plain(TSF.detPrice:GetText()) == "Cost: 70c   Auction: 3s, vendor 4s   Profit: +2s 15c (307% ROI)", "price line: " .. plain(TSF.detPrice:GetText()))
     local p = rawget(cb, "_lastPoint")
     EXPECT(p and p[2] == TSF.detPrice and p[3] == "BOTTOMLEFT", "the checkbox is not under the price line")
     EXPECT(TSF:CanMakeBottom() == cb, "off: the panel goes on under the checkbox")
@@ -12692,4 +12697,699 @@ print("  PASS F144 2.2.9 TEST-D: Show totals: off by default and saved; the chec
 end)()
 print("  PASS F145 2.2.9 TEST-E: grey recipes by learn level, highest first (lowest for v), in the Category and Skill-ups sorts, same level A to Z; a row name stops at any right-hand text with list prices off; Source 151 wide like Materials, ending 4 short of View")
 
-print("ALL FOREVER TESTS PASS (146)")
+-- F146 2.2.10 CD-G: Find a Crafter shows each crafter's cooldown, ready
+-- first, and the order view says when a friend or guildmate synced
+;(function()
+    local PB = ProfBuddy
+    local OP, TSF, CDP, Comm = PB.OrdersPanel, PB.TradeSkillFrame, PB.CooldownsPanel, PB.Comm
+    local st = TSF.state
+    local me = PB:PlayerKey()
+    local realm = me:match("%-(.*)$")
+    local chars = PB.db.characters
+    local keepChars, keepContacts, keepTime, keepDays = {}, PB.db.contacts, time, PB.db.settings.cooldownStaleDays
+    for k, v in pairs(chars) do keepChars[k] = v end
+    local now = 5000000
+    time = function() return now end
+    PB.db.settings.cooldownStaleDays = nil   -- 3 days
+    local H, D = 3600, 86400
+    local function key(n) return n .. "-" .. realm end
+    local fac = chars[me] and chars[me].faction
+    local PROF, SA, SB, SO, SP = "Alchemy", 17187, 17559, 11479, 3753
+    -- two recipes on one shared timer, one on its own, one plain
+    local function mk(remote, synced, readyA, readyB, readyOwn)
+        return { isRemote = remote, class = "MAGE", faction = fac, recipesSync = synced, lastSync = synced,
+            professions = { [PROF] = { skillLevel = 300, maxSkill = 300, recipes = {
+                ["Zzcd Shared A"] = { isKnown = true, spellID = SA, cooldownReadyAt = readyA },
+                ["Zzcd Shared B"] = { isKnown = true, spellID = SB, cooldownReadyAt = readyB },
+                ["Zzcd Own"]      = { isKnown = true, spellID = SO, cooldownReadyAt = readyOwn },
+                ["Zzcd Plain"]    = { isKnown = true, spellID = SP } } } } }
+    end
+    EXPECT(PB.Cooldowns[SA] and PB.Cooldowns[SB] and PB.Cooldowns[SA][2] and PB.Cooldowns[SA][2] == PB.Cooldowns[SB][2]
+           and PB.Cooldowns[SO] and not PB.Cooldowns[SO][2] and not PB.Cooldowns[SP], "the test's spells")
+    local ALT, F1, F2, F3, F4 = key("Zzalt"), key("Zzfa"), key("Zzfb"), key("Zzfc"), key("Zzfd")
+    chars[ALT] = mk(nil, nil, now + 9 * H, nil, now - 5)
+    chars[F1]  = mk(true, now - 2 * H, nil, nil, now + 2 * D)
+    chars[F2]  = mk(true, now - 4 * D, nil, nil, nil)          -- old, said ready
+    chars[F3]  = mk(true, now - 60 * 5, nil, now + 5 * H + 12 * 60, nil)   -- only B saved
+    chars[F4]  = mk(true, nil, now + H, nil, nil)              -- never synced
+    PB.db.contacts = { [F1] = {}, [F2] = {}, [F3] = {}, [F4] = {} }
+
+    local function order(q)
+        local out = {}
+        for _, m in ipairs((OP:FindCrafters(q))) do out[#out + 1] = m.short end
+        return table.concat(out, " ")
+    end
+    -- ready, then soonest, then old syncs by the usual order
+    EXPECT(order("zzcd shared a") == "Zzfa Zzfc Zzalt Zzfb Zzfd", "shared: " .. order("zzcd shared a"))
+    EXPECT(order("zzcd own") == "Zzalt Zzfc Zzfa Zzfb Zzfd", "own: " .. order("zzcd own"))
+    EXPECT(order("zzcd plain") == "Zzalt Zzfa Zzfb Zzfc Zzfd", "plain: " .. order("zzcd plain"))
+
+    if not OP.findFrame then OP:BuildFindPanel() end
+    OP.findFrame:Show()
+    OP.findBox:SetText("zzcd shared a"); OP:RefreshFind()
+    local rows = OP.findCtx.rows
+    local function who(i) return rows[i].whoText:GetText() or "" end
+    local function ends(i, s) local w = who(i); return w:sub(-#s) == s end
+    EXPECT(ends(1, "300|r  |cff00ff00Ready|r"), "ready: " .. who(1))
+    EXPECT(ends(2, "300|r  |cffff8800Ready in 5h 12m|r"), "shared timer: " .. who(2))
+    EXPECT(ends(3, "300|r  |cffff8800Ready in 9h 0m|r"), "alt: " .. who(3))
+    EXPECT(ends(4, "300|r  |cff808080Ready, synced 4d ago|r"), "old: " .. who(4))
+    EXPECT(ends(5, "300|r  |cff808080Ready in 1h 0m, never synced|r"), "never: " .. who(5))
+
+    -- the hover adds a fresh sync's age; none for an alt
+    local tip, keepAdd = {}, GameTooltip.AddLine
+    GameTooltip.AddLine = function(_, s) tip[#tip + 1] = s end
+    rows[2]:GetScript("OnEnter")(rows[2])
+    EXPECT(tip[2] == "Cooldown: |cffff8800Ready in 5h 12m|r|cffb3b3b3, synced 5m ago|r", "hover: " .. tostring(tip[2]))
+    tip = {}
+    rows[3]:GetScript("OnEnter")(rows[3])
+    EXPECT(tip[2] == "Cooldown: |cffff8800Ready in 9h 0m|r", "alt hover: " .. tostring(tip[2]))
+
+    -- the times count down while it shows, and a cast shows with no search
+    now = now + 12 * 60
+    local tick = OP.findCtx.listFrame:GetScript("OnUpdate")
+    tick(OP.findCtx.listFrame, 10)
+    EXPECT(ends(2, "Ready in 5h 12m|r"), "repainted too soon: " .. who(2))
+    tick(OP.findCtx.listFrame, 21)
+    EXPECT(ends(2, "Ready in 5h 0m|r"), "no countdown: " .. who(2))
+    chars[ALT].professions[PROF].recipes["Zzcd Shared B"].cooldownReadyAt = now + 20 * H
+    OP:PaintFind()
+    EXPECT(ends(3, "Ready in 20h 0m|r"), "a cast: " .. who(3))
+
+    -- the setting: at 7 days the 4 day old sync counts, so it is ready
+    PB.db.settings.cooldownStaleDays = 7
+    OP:RefreshFind()
+    EXPECT(rows[2]._match.short == "Zzfb" and ends(2, "|cff00ff00Ready|r"), "7 days: " .. who(2))
+    PB.db.settings.cooldownStaleDays = nil
+
+    -- a plain recipe: the line as before, no hover line
+    OP.findBox:SetText("zzcd plain"); OP:RefreshFind()
+    EXPECT(ends(1, PROF .. " 300|r"), "plain: " .. who(1))
+    tip = {}
+    rows[1]:GetScript("OnEnter")(rows[1])
+    EXPECT(#tip == 2 and tip[2]:find("^Open "), "plain hover: " .. tostring(tip[2]))
+    GameTooltip.AddLine = keepAdd
+
+    -- the order view, opened from the row: the cooldown line says the sync
+    OP.findBox:SetText("zzcd shared b"); OP:RefreshFind()
+    local function open(short, name)
+        TSF:OpenWithCharacter(key(short), PROF); FLUSH()
+        st.selected = name; TSF:RefreshDetailPanel()
+        return TSF.detCanMake:GetText() or ""
+    end
+    local t = open("Zzfc", "Zzcd Shared B")
+    EXPECT(t:find("\n|cffff8800On cooldown: ready in 5h 0m|r |cffb3b3b3(synced 17m ago)|r", 1, true), "order, running: " .. t)
+    t = open("Zzfa", "Zzcd Shared A")
+    EXPECT(t:find("\n|cff00ff00Cooldown ready|r |cffb3b3b3(synced 2h ago)|r", 1, true), "order, ready: " .. t)
+    t = open("Zzfb", "Zzcd Shared A")
+    EXPECT(t:find("\n|cff808080Cooldown ready|r |cff808080(synced 4d ago)|r", 1, true), "order, old: " .. t)
+    t = open("Zzfd", "Zzcd Shared A")
+    EXPECT(t:find("\n|cff808080On cooldown: ready in 48m|r |cff808080(never synced)|r", 1, true), "order, never: " .. t)
+    t = open("Zzalt", "Zzcd Own")
+    EXPECT(t:find("\n|cff00ff00Cooldown ready|r", 1, true) and not t:find("synced", 1, true), "order, alt: " .. t)
+    t = open("Zzfa", "Zzcd Plain")
+    EXPECT(not t:find("synced", 1, true), "order, plain: " .. t)
+    -- the composer is there for a cooldown craft too
+    open("Zzfa", "Zzcd Shared A")
+    EXPECT(st._viewCharKey == key("Zzfa"), "not viewing the friend")
+
+    TSF.frame:Hide(); FLUSH()
+    OP.findBox:SetText(""); OP.findFrame:Hide()
+    time = keepTime
+    PB.db.contacts, PB.db.settings.cooldownStaleDays = keepContacts, keepDays
+    for k in pairs(chars) do if keepChars[k] == nil then chars[k] = nil end end
+end)()
+print("  PASS F146 2.2.10 CD-G: Find a Crafter shows Ready or the time left after each crafter, ready first, then soonest, then old syncs in gray (never synced too); a shared timer counts for all its recipes; the hover, the 30 s countdown, the days setting; the order view says when a friend synced, not an alt; a recipe without a cooldown as before")
+
+-- F147 2.2.10 TEST-B: Blizzard's profession window first loads in combat (K
+-- as the session's first press). m4ru's 2026-12-23 BugSack: ProfessionsFrame:
+-- SetPoint() blocked in AdoptSharedFrame, and K dead until a reload
+;(function()
+    local keepICL = InCombatLockdown
+    local create = CreateFrame
+    local function fight(on)
+        if on then FIRE("PLAYER_REGEN_DISABLED"); InCombatLockdown = function() return true end
+        else InCombatLockdown = keepICL; FIRE("PLAYER_REGEN_ENABLED"); FLUSH() end
+    end
+    -- a session where the window has not loaded yet; the game protects it
+    local function fresh()
+        if TSF.frame and TSF.frame:IsShown() then TSF.frame:Hide() end
+        C_TradeSkillUI.CloseTradeSkill(); FLUSH()
+        if rawget(_G, "ProfessionsFrame") then rawset(ProfessionsFrame, "_shown", false) end
+        ProfessionsFrame = nil
+        TSF._killedFrames.ProfessionsFrame = nil
+        UIPanelWindows.ProfessionsFrame, PANEL_SLOT = nil, false
+        MARK(UIPanelWindows, "ProfessionsFrame", false)
+        BOOK_PROTECTED = true
+        BLOCKED, BLOCKED_TRACE, TS_CALLS = {}, {}, {}
+        CreateFrame = function(t, name, ...)
+            local f = create(t, name, ...)
+            if name == "ProfessionsFrame" then rawset(f, "_secure", true) end
+            return f
+        end
+    end
+    local function clean(what)
+        EXPECT(#BLOCKED == 0, what .. ": blocked " .. table.concat(BLOCKED, ", "))
+    end
+    local function adopted(what)
+        local PF = ProfessionsFrame
+        EXPECT(type(rawget(PF, "Show")) == "function", what .. ": no gate after combat")
+        EXPECT(UIPanelWindows.ProfessionsFrame == nil and not PF:GetAttribute("UIPanelLayout-defined"),
+               what .. ": the panel manager still has the window")
+        EXPECT(PANEL_SLOT == false, what .. ": the panel slot is still taken")
+        EXPECT(PF:GetNumPoints() == 1, what .. ": the window has no position")
+        EXPECT((rawget(PF, "_lastPoint") or {})[4] == 51, what .. ": the window is not in Blizzard's spot")
+        EXPECT(TSF._killedFrames.ProfessionsFrame and not next(TSF._gateWaits), what .. ": still waiting")
+    end
+    BLOCK_RECORD = true
+
+    -- K in combat, the book left open: Blizzard's own code runs alone, and
+    -- the book is still up on its page when combat ends
+    fresh(); fight(true)
+    ToggleProfessionsBook(); FLUSH()
+    clean("first K")
+    EXPECT(ProfessionsFrame:IsShown() and PANEL_MANAGED[#PANEL_MANAGED] == true, "first K in combat did not open Blizzard's book")
+    EXPECT(rawget(ProfessionsFrame, "Show") == nil and TSF._gateWaits.ProfessionsFrame, "PB touched the book in combat")
+    local shows = 0
+    EventRegistry:RegisterCallback("ProfessionsFrame.Show", function() shows = shows + 1 end, { order = 99 })
+    TS_CALLS = {}
+    fight(false)
+    clean("combat end"); adopted("book open")
+    EXPECT(ProfessionsFrame:IsShown() and ProfessionsFrame.BookPage:IsShown(), "the book closed when combat ended")
+    EXPECT(TS.open == nil, "putting the book back opened a profession")
+    EXPECT(not SCRIPT_MARKED.OnShow, "PB replaced the window's OnShow")
+    ToggleProfessionsBook()
+    EXPECT(not ProfessionsFrame:IsShown(), "K did not close the book after combat")
+    ToggleProfessionsBook()
+    EXPECT(ProfessionsFrame:IsShown() and PANEL_MANAGED[#PANEL_MANAGED] == false, "K after combat did not open the book in PB's way")
+    ToggleProfessionsBook()
+
+    -- the next fight: K still works, as it did for a window loaded earlier
+    fight(true)
+    EXPECT(rawget(ProfessionsFrame, "Show") == nil, "the gate stayed on in the next fight")
+    fight(false)
+    EXPECT(type(rawget(ProfessionsFrame, "Show")) == "function", "the gate did not come back")
+
+    -- 2.2.10 TEST-D, m4ru's two 2026-12-24 BugSacks: K in a LATER fight, with
+    -- the window already PB's, gave ProfessionsFrame:Show() blocked (TEST-B),
+    -- then BookPage:Show() blocked once a fight had ended with the book open
+    -- (TEST-C). For a window first loaded in combat and one loaded before it.
+    for _, first in ipairs({ "combat", "calm" }) do
+        local w = "later fight (" .. first .. ")"
+        fresh()
+        if first == "combat" then fight(true); ToggleProfessionsBook(); FLUSH(); fight(false) else ToggleProfessionsBook(); FLUSH() end
+        EXPECT(ProfessionsFrame:IsShown(), w .. ": the book is not open to start")
+        ToggleProfessionsBook()
+        local function K(open, what)
+            ToggleProfessionsBook(); FLUSH()
+            clean(w .. ", " .. what)
+            EXPECT(ProfessionsFrame:IsShown() == open, w .. ", " .. what .. ": K did not " .. (open and "open" or "close") .. " the book")
+            EXPECT(not open or ProfessionsFrame.BookPage:IsShown(), w .. ", " .. what .. ": not on the book page")
+        end
+        for round = 1, 3 do
+            local r = "round " .. round
+            fight(true)
+            EXPECT(issecurevariable(UIPanelWindows, "ProfessionsFrame") and issecurevariable(ProfessionsFrame, "selectedSkillLine"),
+                   w .. ": a fight started with a key still blamed on PB")
+            K(true, r .. " open"); K(false, r .. " close"); K(true, r .. " open again")
+            -- left open: still up after the fight, and never hidden for it
+            local hides, realHide = 0, ProfessionsFrame.Hide
+            rawset(ProfessionsFrame, "Hide", function(...) hides = hides + 1; return realHide(...) end)
+            fight(false)
+            rawset(ProfessionsFrame, "Hide", nil)
+            clean(w .. ", end"); adopted(w)
+            EXPECT(ProfessionsFrame:IsShown() and ProfessionsFrame.BookPage:IsShown() and hides == 0,
+                   w .. ": the book closed or blinked when combat ended")
+            EXPECT(not SCRIPT_MARKED.OnShow, w .. ": PB replaced the window's OnShow")
+            -- open before the next fight: K closes it there
+            fight(true); K(false, r .. " closes an open book"); fight(false)
+            EXPECT(not ProfessionsFrame:IsShown(), w .. ": a closed book reopened")
+        end
+        -- after a profession, with PB's window: the book, then the next fight.
+        -- Two rounds: PB hides Blizzard's window its own way each time.
+        for round = 1, 2 do
+            local r = "after a profession " .. round
+            fight(true); K(true, r .. ", open")
+            C_TradeSkillUI.OpenTradeSkill(165); TS_LIST_READY(); FLUSH()
+            clean(w .. ", " .. r)
+            fight(false); clean(w .. ", " .. r .. ", end"); adopted(w .. ", " .. r)
+            EXPECT(not ProfessionsFrame:IsShown() and TSF.frame:IsShown() and TS.open == "Leatherworking",
+                   w .. ": PB did not take the profession when combat ended")
+            TSF.frame:Hide(); C_TradeSkillUI.CloseTradeSkill(); FLUSH()
+            K(true, r .. ", calm open"); K(false, r .. ", calm close")
+            fight(true); K(true, r .. ", K"); K(false, r .. ", K again"); fight(false)
+            -- the fight right after a profession closes, no K in between: the
+            -- book page, not that profession again
+            C_TradeSkillUI.OpenTradeSkill(165); TS_LIST_READY(); FLUSH()
+            TSF.frame:Hide(); C_TradeSkillUI.CloseTradeSkill(); FLUSH()
+            TS_CALLS = {}
+            fight(true); K(true, r .. ", straight to K")
+            EXPECT(not called("OpenTradeSkill"), w .. ": K in combat reopened the last profession")
+            K(false, r .. ", straight to K, close"); fight(false)
+        end
+    end
+
+    -- K twice in combat (open, close): nothing reopens at the end
+    fresh(); fight(true)
+    ToggleProfessionsBook(); ToggleProfessionsBook(); FLUSH()
+    clean("K twice")
+    EXPECT(not ProfessionsFrame:IsShown(), "the second K did not close the book")
+    fight(false)
+    clean("K twice, end"); adopted("book closed")
+    EXPECT(not ProfessionsFrame:IsShown(), "a closed book reopened when combat ended")
+    ToggleProfessionsBook()
+    EXPECT(ProfessionsFrame:IsShown() and ProfessionsFrame.BookPage:IsShown(), "K dead after the fight")
+    ToggleProfessionsBook()
+
+    -- a profession opened in combat as the first load: Blizzard's window
+    -- shows it, and PB takes it over when combat ends without closing it
+    fresh(); fight(true)
+    C_TradeSkillUI.OpenTradeSkill(165); TS_LIST_READY(); FLUSH()
+    clean("profession")
+    EXPECT(ProfessionsFrame:IsShown(), "Blizzard's window did not open the profession")
+    TS_CALLS = {}
+    fight(false)
+    clean("profession, end"); adopted("profession")
+    EXPECT(not ProfessionsFrame:IsShown() and TSF.frame:IsShown() and st.profName == "Leatherworking",
+           "PB did not take the profession when combat ended")
+    EXPECT(TS.open == "Leatherworking", "taking it over closed the profession")
+    TSF.frame:Hide(); FLUSH()
+
+    -- first load out of combat: at once, as before
+    fresh()
+    ToggleProfessionsBook(); FLUSH()
+    clean("no combat"); adopted("no combat")
+    EXPECT(ProfessionsFrame:IsShown() and PANEL_MANAGED[#PANEL_MANAGED] == false, "K out of combat went to the panel manager")
+    ToggleProfessionsBook()
+
+    BLOCK_RECORD, BOOK_PROTECTED = false, nil
+    CreateFrame, InCombatLockdown = create, keepICL
+end)()
+print("  PASS F147 2.2.10 TEST-B: the profession window first loaded in combat: K and a profession run Blizzard's code alone, nothing blocked; PB takes over when combat ends, an open book stays up, K works after; K in later fights opens and closes it too (TEST-D)")
+
+-- F148 2.2.10 TEST-F: the bag check (Rockslam's report, m4ru's 2026-12-25
+-- repro). Blizzard keeps one list of bag windows and builds it on first
+-- use; a bag opened from a list an addon built holds item buttons marked as
+-- the addon's, and using an item from it in combat is blocked. The model
+-- below follows ContainerFrame.lua: IsBagOpen, OpenAllBags and the list.
+;(function()
+    local names = { "IsBagOpen", "OpenAllBags", "ContainerFrameCombinedBags", "ContainerFrameContainer" }
+    local keep = {}
+    for _, n in ipairs(names) do keep[n] = rawget(_G, n) end
+    local keepICL = InCombatLockdown
+    local combat = false
+    InCombatLockdown = function() return combat end
+
+    local combined, list, listBy, reopened, touched
+    -- PB's own call or the player's: byPlayer is true inside player()
+    local byPlayer = false
+    local function player(fn, ...) byPlayer = true; local r = fn(...); byPlayer = false; return r end
+    local function Window(id)
+        return setmetatable({ _shown = false, _id = id }, {
+            __index = { IsShown = function(w) return w._shown end, GetID = function(w) return w._id end },
+            __newindex = function(_, k) touched = k end })
+    end
+    local function List()
+        if not list then
+            list, listBy = {}, byPlayer and "player" or "ProfessionBuddy"
+            if combined then list[1] = ContainerFrameCombinedBags end
+            for _, w in ipairs(ContainerFrameContainer.ContainerFrames) do list[#list + 1] = w end
+        end
+        return list
+    end
+    local function Mark(w)
+        rawset(w, "_items", (listBy == "player" and byPlayer) and "player" or "ProfessionBuddy")
+        rawset(w, "_shown", true)
+    end
+    local function fresh(useCombined)
+        combined, list, listBy, reopened, touched = useCombined, nil, nil, 0, nil
+        ContainerFrameCombinedBags = Window(0)
+        ContainerFrameContainer = { ContainerFrames = {} }
+        for i = 1, 13 do ContainerFrameContainer.ContainerFrames[i] = Window(0) end
+        for _, k in ipairs({ "_cur", "_prev" }) do wipe(TSF._bagTracker[k]) end
+    end
+    IsBagOpen = function(id)
+        if ContainerFrameCombinedBags:IsShown() then return true end
+        for _, w in ipairs(List()) do
+            if w:IsShown() and w:GetID() == id then return true end
+        end
+        return false
+    end
+    OpenAllBags = function()
+        reopened = reopened + 1
+        for id = 0, 4 do if IsBagOpen(id) then return end end
+        List()
+        if combined then return Mark(ContainerFrameCombinedBags) end
+        for id = 0, 4 do
+            local w = ContainerFrameContainer.ContainerFrames[id + 1]
+            rawset(w, "_id", id); Mark(w)
+        end
+    end
+    local function closeBags()
+        rawset(ContainerFrameCombinedBags, "_shown", false)
+        for _, w in ipairs(ContainerFrameContainer.ContainerFrames) do rawset(w, "_shown", false) end
+    end
+    local function anyShown()
+        if ContainerFrameCombinedBags:IsShown() then return true end
+        for _, w in ipairs(ContainerFrameContainer.ContainerFrames) do if w:IsShown() then return true end end
+        return false
+    end
+    -- right-click an item in the first open bag, as the player
+    local function useItem(what)
+        local w = ContainerFrameCombinedBags:IsShown() and ContainerFrameCombinedBags or ContainerFrameContainer.ContainerFrames[1]
+        EXPECT(w:IsShown(), what .. ": no bag open")
+        EXPECT(not combat or w._items == "player", what .. ": [ADDON_ACTION_FORBIDDEN] AddOn '" .. tostring(w._items)
+               .. "' tried to call the protected function 'UseContainerItem()'.")
+    end
+    local tracker = TSF._bagTracker
+    local function frames(n) for _ = 1, n or 2 do local f = tracker:GetScript("OnUpdate"); if f then f(tracker) end end end
+    local function openProf() C_TradeSkillUI.OpenTradeSkill(165); TS_LIST_READY(); FLUSH() end
+    local function closeAll() C_TradeSkillUI.CloseTradeSkill(); FLUSH(); if TSF.frame:IsShown() then TSF.frame:Hide(); FLUSH() end end
+    closeAll()
+
+    for _, c in ipairs({ true, false }) do
+        local w = c and "combined bags" or "separate bags"
+
+        -- m4ru's part C: closed bags, a fight, bags opened for the first
+        -- time in it, an item used
+        fresh(c); frames(5)
+        local built = listBy
+        combat = true; frames(2)
+        player(OpenAllBags); frames(2)
+        useItem(w .. ", first opened in a fight")
+        EXPECT(built == nil, w .. ": PB built Blizzard's list of bag windows")
+        combat = false; closeBags()
+
+        -- bags open and still open: PB opens the profession and leaves them
+        fresh(c); player(OpenAllBags); frames(2); reopened = 0
+        openProf()
+        EXPECT(TSF.frame:IsShown(), w .. ": PB did not open")
+        EXPECT(reopened == 0 and anyShown(), w .. ": PB opened bags that were already open")
+        EXPECT(tracker:GetScript("OnUpdate"), w .. ": the bag check stopped")
+        combat = true; useItem(w .. ", open the whole time"); combat = false
+        closeAll()
+
+        -- something closed them as the profession opened: PB opens them again
+        fresh(c); player(OpenAllBags); frames(2); reopened = 0
+        closeBags()
+        openProf()
+        EXPECT(reopened == 1 and anyShown(), w .. ": the bags did not come back")
+        EXPECT(tracker:GetScript("OnUpdate"), w .. ": the bag check stopped after a reopen")
+        closeAll()
+
+        -- the same, with a fight starting before they come back
+        fresh(c); player(OpenAllBags); frames(2); reopened = 0
+        closeBags()
+        C_TradeSkillUI.OpenTradeSkill(165); TS_LIST_READY()
+        for _ = 1, 50 do
+            if TSF._savedBagState == nil and #PENDING > 0 then break end
+            local fn = table.remove(PENDING, 1); if fn then fn() end
+        end
+        EXPECT(#PENDING > 0, w .. ": no reopen waiting")
+        combat = true; FLUSH()
+        EXPECT(reopened == 0, w .. ": PB opened bags in combat")
+        EXPECT(tracker:GetScript("OnUpdate"), w .. ": the bag check stopped after a skipped reopen")
+        combat = false; closeAll()
+
+        -- closed before: they stay closed
+        fresh(c); frames(2)
+        openProf()
+        EXPECT(reopened == 0 and not anyShown() and list == nil, w .. ": PB opened closed bags")
+        closeAll()
+        EXPECT(touched == nil, w .. ": PB wrote " .. tostring(touched) .. " on a bag window")
+    end
+
+    -- one separate bag open counts; a bank bag's window does not
+    fresh(false)
+    local one = ContainerFrameContainer.ContainerFrames[1]
+    rawset(one, "_id", 3); rawset(one, "_shown", true); frames(1)
+    EXPECT(tracker._cur[3] and not tracker._cur[0], "one open bag not seen")
+    rawset(one, "_id", 7); frames(1)
+    EXPECT(not next(tracker._cur), "a bank bag counted as an open bag")
+
+    -- no such windows (a client that renames them): nothing, no error
+    -- false: the harness makes up a stub for a missing global
+    ContainerFrameCombinedBags, ContainerFrameContainer = false, false
+    frames(2)
+    EXPECT(not next(tracker._cur), "bags open with no bag windows")
+
+    for _, n in ipairs(names) do _G[n] = keep[n] end
+    for _, k in ipairs({ "_cur", "_prev" }) do wipe(tracker[k]) end
+    InCombatLockdown = keepICL
+end)()
+print("  PASS F148 2.2.10 TEST-F: the bag check asks each bag window itself and never builds Blizzard's list, so items in bags first opened in a fight work; bags that were open stay open or come back out of combat only; closed bags stay closed")
+
+-- F149 2.2.10 TEST-F: a recipe that stays orange up to the top skill (the
+-- 300/300/300/300 camping recipes) is orange at 300, not gray (Hircus). The
+-- ones flat at a lower skill stay gray.
+;(function()
+    local PB = ProfBuddy
+    local SR, S = PB.SkillRange, PB.Source
+    local T, FX = C_TradeSkillUI, FOREVER_FIXTURE
+    local lw = FX.professions["Leatherworking"]
+    local keepRank, keepMax, realInfo = lw.rank, lw.maxRank, T.GetRecipeInfo
+    local flat, low = 0, 0
+    for prof, recipes in pairs(PB.RecipeDB.data) do
+        for name, r in pairs(recipes) do
+            local sr = r.skillRange
+            if sr and sr[1] == sr[4] then
+                local want = sr[1] == 300 and "optimal" or "trivial"
+                if sr[1] == 300 then flat = flat + 1 else low = low + 1 end
+                EXPECT(SR.Diff(sr, 300) == want, prof .. ": " .. name .. " at 300 is " .. SR.Diff(sr, 300))
+            end
+        end
+    end
+    EXPECT(flat == 12 and low > 0, "flat recipes: " .. flat .. " at 300, " .. low .. " lower")
+    EXPECT(SR.Diff({ 285, 300, 300, 300 }, 300) == "optimal", "a trainer's lower learn level turned it gray")
+    EXPECT(SR.Diff({ 285, 295, 300, 305 }, 300) == "easy", "a normal recipe changed at 300")
+    EXPECT(SR.Diff({ 275, 290, 295, 300 }, 300) == "trivial", "a gray recipe changed at 300")
+
+    -- a known one, as the game reports it at 300 of 300
+    T.GetRecipeInfo = function(id)
+        local info = realInfo(id)
+        if info then info.canSkillUp = false end
+        if id == 999003 then
+            info = { recipeID = id, name = "Trapper's Workbench", learned = true, canSkillUp = false, relativeDifficulty = 3 }
+        end
+        return info
+    end
+    T.OpenTradeSkill(165); TS_LIST_READY(); FLUSH()
+    lw.rank, lw.maxRank = 300, 300
+    EXPECT(S:GetRowState(999003) == "optimal", "Trapper's Workbench at 300 is " .. tostring(S:GetRowState(999003)))
+    local line = SR.Detailed({ 300, 300, 300, 300 }, 300, S:GetRowState(999003))
+    EXPECT(line:find("|cffffffff>|r|cffff8000Orange", 1, true), "the detail line does not mark orange: " .. line)
+
+    -- a friend's or alt's view: orange in the list and the details, and the
+    -- label doesn't promise a skill-up; below 300 it does as before
+    local TSF, chars = PB.TradeSkillFrame, PB.db.characters
+    local keepAlt, said = chars["Zzf149-Test"], nil
+    local function view(level)
+        chars["Zzf149-Test"] = { class = "WARRIOR", realm = "Test", inventory = { bags = {}, bank = {} }, professions = {
+            Blacksmithing = { level = level, maxLevel = 300, recipes = { ["Master Forge"] = {} } } } }
+        said = nil
+        TSF:OpenWithCharacter("Zzf149-Test", "Blacksmithing"); FLUSH()
+        rawset(TSF.detDiff, "SetText", function(_, t) said = t end)
+        TSF.state.selected = "Master Forge"
+        TSF:RefreshDetailPanel()
+        rawset(TSF.detDiff, "SetText", nil)
+        return TSF.state.allRecipes["Master Forge"].difficulty, said
+    end
+    local d, t = view(300)
+    EXPECT(d == "optimal" and t == "Difficulty: Orange: no skill gain at 300", "a friend's Master Forge at 300: " .. tostring(d) .. ", " .. tostring(t))
+    d, t = view(290)
+    EXPECT(d == "optimal" and t == "Difficulty: Orange: will level up", "a friend's Master Forge at 290: " .. tostring(d) .. ", " .. tostring(t))
+    chars["Zzf149-Test"] = keepAlt
+    TSF.frame:Hide(); FLUSH()
+    T.GetRecipeInfo = realInfo
+    lw.rank, lw.maxRank = keepRank, keepMax
+    T.CloseTradeSkill(); FLUSH()
+    if ProfBuddy.TradeSkillFrame.frame:IsShown() then ProfBuddy.TradeSkillFrame.frame:Hide(); FLUSH() end
+end)()
+print("  PASS F149 2.2.10 TEST-F: the 12 recipes at 300 for every color are orange at 300, in the list, the details and a friend's view, with no skill-up promised; recipes flat at a lower skill stay gray")
+
+-- F150 2.2.10 CD-H: the item tooltip's Cooldowns lines
+;(function()
+    local PB = ProfBuddy
+    local function TIPLINES(id) return SHOW_ITEM_TOOLTIP(GameTooltip, id) end
+    local TSF, CDP, RDB, DB = PB.TradeSkillFrame, PB.CooldownsPanel, PB.RecipeDB, PB.db
+    -- the item rule, over every item a recipe makes
+    local names, ids, n = {}, {}, 0
+    for id in pairs(RDB.itemToRecipe) do
+        local got = TSF:CooldownItemRecipes(id)
+        if got then
+            n = n + 1
+            for _, ref in ipairs(got) do names[#names + 1] = ref.recipeName; ids[ref.recipeName] = id end
+        end
+    end
+    table.sort(names)
+    EXPECT(n == 5 and table.concat(names, ", ") == "Mooncloth, Refined Scale of Onyxia, Transmute: Arcanite, Transmute: Elemental Fire, Transmute: Legionite", n .. " items: " .. table.concat(names, ", "))
+
+    local RECIPE, PROF = "Transmute: Arcanite", "Alchemy"
+    local ITEM, SPELL = ids[RECIPE], RDB.data[PROF][RECIPE].spellID
+    local me, chars, S = PB:PlayerKey(), DB.characters, DB.settings
+    local realm = me:match("%-(.*)$")
+    local keepChars, keepContacts, keepTime, keepGuild = {}, DB.contacts, time, PB.Comm.IsGuildMember
+    for k, v in pairs(chars) do keepChars[k] = v end
+    local keepS = { S.showAltInTooltips, S.showRemoteInTooltips, S.tooltipMaxHeldBy, S.cooldownStaleDays }
+    S.showAltInTooltips, S.showRemoteInTooltips, S.tooltipMaxHeldBy, S.cooldownStaleDays = true, true, 8, nil
+    local now, H, D = 5000000, 3600, 86400
+    time = function() return now end
+    local fac = chars[me].faction
+    local function key(x) return x .. "-" .. realm end
+    -- a material another cooldown recipe uses: its maker knows it too
+    local PPROF, PLAIN = "Alchemy", "Transmute: Air to Fire"
+    local pinfo = RDB.data[PPROF][PLAIN]
+    local function mk(remote, synced, readyAt)
+        local profs = { [PPROF] = { skillLevel = 300, maxSkill = 300, recipes = { [PLAIN] = { isKnown = true, spellID = pinfo.spellID } } } }
+        profs[PROF] = profs[PROF] or { skillLevel = 300, maxSkill = 300, recipes = {} }
+        profs[PROF].recipes[RECIPE] = { isKnown = true, spellID = SPELL, cooldownReadyAt = readyAt }
+        return { isRemote = remote, class = "MAGE", faction = fac, recipesSync = synced, lastSync = synced, professions = profs }
+    end
+    for k in pairs(chars) do if k ~= me then chars[k] = nil end end
+    local myProfs = chars[me].professions
+    chars[me].professions = mk().professions
+    chars[key("Zzalt")]    = mk(nil, nil, now + 5 * H + 12 * 60)
+    chars[key("Zzfriend")] = mk(true, now - 2 * H, nil)
+    chars[key("Zzold")]    = mk(true, now - 4 * D, nil)
+    chars[key("Zzguild")]  = mk(true, now - 2 * H, now + H)
+    chars[key("Aastray")]  = mk(true, now - 2 * H, nil)     -- neither a friend nor in the guild
+    DB.contacts = { [key("Zzfriend")] = {}, [key("Zzold")] = {} }
+    PB.Comm.IsGuildMember = function(_, k) return k == key("Zzguild") end
+
+    local meShort, keepColor = PB:ShortName(me), PB.ClassColor
+    PB.ClassColor = function() return "|cffabcdef" end
+    local function cds(id)
+        local out, on = {}, false
+        for _, l in ipairs(TIPLINES(id or ITEM)) do
+            if l == "Cooldowns (ProfessionBuddy):" then on = true
+            elseif on and l == " " then on = false
+            elseif on then
+                l = l:gsub("|cffabcdef([^|]+)|r", function(n2)
+                    if n2 == meShort then return "Me" elseif n2:find("^Zz") then return n2 end
+                end)
+                out[#out + 1] = l
+            end
+        end
+        return table.concat(out, "\n")
+    end
+    local FULL = "  Me |cff00ff00(you)|r - |cff00ff00Ready|r\n  Zzalt - |cffff8800Ready in 5h 12m|r\nFriends:\n"
+        .. "  Zzfriend - |cff00ff00Ready|r\n  Zzold - |cff808080Ready, synced 4d ago|r\nGuildmates:\n  Zzguild - |cffff8800Ready in 1h 0m|r"
+    EXPECT(cds() == FULL, "lines:\n" .. cds())
+    S.tooltipMaxHeldBy = 3
+    EXPECT(cds():find("Zzfriend - |cff00ff00Ready|r\n|cff666666... and 2 more|r", 1, true), "cap 3:\n" .. cds())
+    S.tooltipMaxHeldBy = 21
+    EXPECT(cds() == FULL, "All:\n" .. cds())
+    -- the two boxes: you always count while either is on
+    S.showRemoteInTooltips = false
+    EXPECT(cds():find("Zzalt", 1, true) and not cds():find("Zzfriend", 1, true) and not cds():find("Guildmates", 1, true), "friends off:\n" .. cds())
+    S.showAltInTooltips, S.showRemoteInTooltips = false, true
+    EXPECT(cds():find("Me ", 1, true) and not cds():find("Zzalt", 1, true) and cds():find("Zzguild", 1, true), "alts off:\n" .. cds())
+    S.showRemoteInTooltips = false
+    EXPECT(cds() == "", "both off")
+    S.showAltInTooltips, S.showRemoteInTooltips = true, true
+    S.cooldownStaleDays = 7
+    EXPECT(cds():find("Zzold - |cff00ff00Ready|r", 1, true), "7 days:\n" .. cds())
+    -- a plain material gets no section, though it is made on a cooldown
+    EXPECT(PB.Cooldowns[pinfo.spellID] and pinfo.itemID and cds(pinfo.itemID) == "", "a plain material:\n" .. cds(pinfo.itemID))
+    -- nobody knows it: no section
+    for k in pairs(chars) do if k ~= me then chars[k] = nil end end
+    chars[me].professions = {}
+    EXPECT(cds() == "", "nobody:\n" .. cds())
+
+    PB.ClassColor = keepColor
+    chars[me].professions = myProfs
+    for k, v in pairs(keepChars) do chars[k] = v end
+    DB.contacts, time, PB.Comm.IsGuildMember = keepContacts, keepTime, keepGuild
+    S.showAltInTooltips, S.showRemoteInTooltips, S.tooltipMaxHeldBy, S.cooldownStaleDays = keepS[1], keepS[2], keepS[3], keepS[4]
+end)()
+print("  PASS F150 2.2.10 CD-H: 5 items get a Cooldowns section: you, alts, friends and guildmates with Ready or the time left, old syncs gray, the line limit and both boxes; plain materials and items nobody makes get none")
+
+-- F151 2.2.10: ROI (Merder)
+;(function()
+    local PB = ProfBuddy
+    local P, S, SP, TSF = PB.Prices, PB.db.settings, PB.ShufflePanel, PB.TradeSkillFrame
+    local G, R, X = "|cff00ff00", "|cffff4444", "|cff808080"
+    local keep = S.priceROIGray
+    S.priceROIGray = nil
+    EXPECT(P:ROIGray() == 1000, "the default is not 10s")
+    -- profit, cost, text: whole percents, the cap, a loss, gray under 10s
+    for _, c in ipairs({ { 3500, 10000, G .. "35%|r" }, { 3549, 10000, G .. "35%|r" }, { 3550, 10000, G .. "36%|r" },
+            { 99900, 10000, G .. "999%|r" }, { 99950, 10000, G .. ">999%|r" }, { -1200, 10000, R .. "-12%|r" }, { -1, 10000, R .. "0%|r" },
+            { 999, 1000, X .. "100%|r" }, { 1000, 1000, G .. "100%|r" }, { 0, 1000, X .. "0%|r" }, { -5, 10, R .. "-50%|r" } }) do
+        EXPECT((P:ROIText(c[1], c[2])) == c[3], c[1] .. "/" .. c[2] .. ": " .. tostring((P:ROIText(c[1], c[2]))))
+    end
+    EXPECT(P:ROIText(500, 0) == nil and P:ROIText(nil, 5) == nil, "no cost or no profit")
+    S.priceROIGray = 0
+    EXPECT((P:ROIText(1, 10)) == G .. "10%|r" and (P:ROIText(0, 10)) == G .. "0%|r", "Never: " .. P:ROIText(1, 10))
+    S.priceROIGray = nil
+
+    -- the detail line: in brackets after the profit, which keeps its color;
+    -- none on the totals line, or with a material that has no price
+    local r = { missing = 0, total = 100, cost = 100, sell = 200, yield = 1, profit = 90, parts = {}, itemID = 5, missingNames = {}, profitFrom = "auction" }
+    local t = P:DetailText(r)
+    EXPECT(t:find(P:SignedMoney(90) .. " " .. X .. "(90% ROI)|r", 1, true) and P:SignedMoney(90):find(G, 1, true), "detail: " .. t)
+    EXPECT(not P:TotalsText(r, 3):find("ROI", 1, true), "totals: " .. P:TotalsText(r, 3))
+    r.missing = 1
+    EXPECT(not P:DetailText(r):find("ROI", 1, true), "missing: " .. P:DetailText(r))
+    r.missing = 0
+    local function tipOf(fn)
+        local L = {}
+        local tt = setmetatable({ AddLine = function(_, a) L[#L + 1] = a end, AddDoubleLine = function(_, a, b) L[#L + 1] = a .. " = " .. b end },
+            { __index = function() return function() end end })
+        fn(tt)
+        return table.concat(L, "\n")
+    end
+    local tip = tipOf(function(tt) P:FillTooltip(tt, r) end)
+    EXPECT(tip:find("ROI (profit / cost) = " .. X .. "90%|r\nROI is gray: one craft's profit is under " .. P:Money(1000) .. ".", 1, true), "hover: " .. tip)
+    r.cost, r.total, r.profit = 10000, 10000, 5000
+    tip = tipOf(function(tt) P:FillTooltip(tt, r) end)
+    EXPECT(tip:find("ROI (profit / cost) = " .. G .. "50%|r", 1, true) and not tip:find("ROI is gray", 1, true), "hover, not gray: " .. tip)
+
+    -- the Shuffle column: the text, and its sort by the exact share
+    PB.UI:Show()
+    for i, tab in ipairs(PB.UI.frame.tabs) do if tab.name == "shuffle" then PB.UI:SelectTab(i) end end
+    if SP.SetView then SP:SetView("shuffle") end
+    local keepAll, keepKey, keepAsc, keepMin, keepWho = SP.all, SP.sortKey, SP.sortAsc, S.shuffleMinProfit, SP.whoFilter
+    local keepProf, keepVendor, keepPrices = SP.profFilter, SP.vendorOnly, S.showPrices
+    SP.whoFilter, SP.profFilter, SP.vendorOnly, S.shuffleMinProfit, S.showPrices = "Everyone", nil, false, 0, true
+    local function e(name, cost, profit) return { name = name, prof = "Tailoring", who = { { key = PB:PlayerKey(), rel = "you" } },
+        v = { cost = cost, sell = cost + profit, profit = profit, perHour = profit, seconds = 1, yield = 1, parts = {} } } end
+    local LIST = { e("Low", 10000, 2000), e("High", 100, 400), e("Mid", 10000, 2040), e("Huge", 1000, 90000) }
+    SP.all = LIST
+    SP.sortKey = "recipe"; SP:SetSort("roi")
+    local function col() local o = {}; for i = 1, #SP.list do o[i] = SP.rows[i].nameText:GetText() .. " " .. SP.rows[i].roiText:GetText() end; return table.concat(o, ", ") end
+    EXPECT(col() == "Huge " .. G .. ">999%|r, High " .. X .. "400%|r, Mid " .. G .. "20%|r, Low " .. G .. "20%|r", "highest first: " .. col())
+    SP:SetSort("roi")
+    EXPECT(col():find("^Low .*Mid .*High .*Huge") and SP.headerBtns.roi.label:GetText() == "ROI ^", "lowest first: " .. col())
+    local lines = {}
+    local keepAdd = rawget(GameTooltip, "AddDoubleLine")
+    rawset(GameTooltip, "AddDoubleLine", function(_, a, b) lines[#lines + 1] = a .. " = " .. b end)
+    SP:ShowRowTip(SP.rows[1])
+    rawset(GameTooltip, "AddDoubleLine", keepAdd)
+    EXPECT(table.concat(lines, "\n"):find("ROI (profit / cost) = " .. G .. "20%|r", 1, true), "a row's tooltip: " .. table.concat(lines, "\n"))
+
+    -- Settings > Prices: the menu saves, and the open Shuffle list repaints
+    TSF:OpenSettings("main")
+    local dd = TSF.roiGrayDD
+    EXPECT(dd and #P.ROI_GRAYS == 5 and P:ROIGrayLabel(0) == "Never", "the ROI menu")
+    local function pick(val)
+        SP.all = LIST
+        if #dd.optionBtns == 0 then dd.btn:GetScript("OnClick")(dd.btn) end
+        local hit
+        for _, b in ipairs(dd.optionBtns) do if b.value == val then hit = b end end
+        EXPECT(hit, "no choice " .. val)
+        hit:GetScript("OnClick")(hit)
+    end
+    pick("Never")
+    EXPECT(S.priceROIGray == 0 and col():find("High " .. G .. "400%", 1, true), "Never picked: " .. tostring(S.priceROIGray) .. " " .. col())
+    pick(P:Money(5000))
+    EXPECT(S.priceROIGray == 5000 and col():find("Low " .. X .. "20%", 1, true), "50s picked: " .. tostring(S.priceROIGray) .. " " .. col())
+    TSF:CloseSettings()
+    S.priceROIGray, S.shuffleMinProfit, S.showPrices = keep, keepMin, keepPrices
+    SP.all, SP.sortKey, SP.sortAsc, SP.whoFilter, SP.profFilter, SP.vendorOnly = keepAll, keepKey, keepAsc, keepWho, keepProf, keepVendor
+    SP:Repaint()
+    PB.UI.frame:Hide()
+end)()
+print("  PASS F151 2.2.10: ROI is whole percents up to >999%, red for a loss, gray under the Settings amount, on the detail line, its tooltip and a sorted Shuffle column, not on the totals line")
+
+print("ALL FOREVER TESTS PASS (152)")

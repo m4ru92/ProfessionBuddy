@@ -2,6 +2,31 @@
 
 Every ProfessionBuddy release, newest first. Each entry lists what is new, what changed and what was fixed, and whether it works with older versions.
 
+## 2.2.10 - 2026-12-26
+
+See whose cooldowns are ready in Find a Crafter and on item tooltips, and what a craft earns as a share of its cost.
+
+<!-- more -->
+
+**New**
+
+- Find a Crafter: a recipe with a cooldown shows Ready in green, or the time left in orange, after each crafter's name. Crafters who are ready list first, then the ones ready soonest. A friend's or guildmate's times turn gray and say when they synced once the sync is older than "Cooldowns turn gray after" in Settings, as on the Cooldowns tab.
+- Recipe details: on a friend's or guildmate's recipe, the cooldown line says how long ago they synced, so you know how recent it is before you order. It turns gray when the sync is old.
+- Item tooltips: an item made on a cooldown, such as Primal Mooncloth or Arcanite Bar, lists who can make it and whether they are ready, for you, your alts, your friends, and your guildmates. It follows the Show in tooltips boxes and the Held by limit in Settings. Items you can also make without a cooldown, and materials that other cooldown crafts use, such as primals and essences, don't get the list.
+- ROI: the price line shows a craft's profit as a share of its cost, such as "Profit: +1g 20s (35% ROI)", and the Shuffle tab has an ROI column you can sort by. ROI is gray when one craft earns under 10s, so a big percent on a few copper doesn't stand out. Change the amount in Settings, under Prices. Asked for by Merder.
+
+**Changes**
+
+- WoW: Forever data includes Blizzard's hotfixes up to 2026-12-26, which add a disenchant estimate for Scarlet Judge's Mace. No recipes changed. Gathering, vendor, and disenchant data come from VMaNGOS a69907e, with nothing else changed.
+
+**Fixes**
+
+- WoW: Forever: pressing K in combat gave an error if the profession window hadn't been open yet since you logged in or reloaded, and K then did nothing until the next reload. K now opens Blizzard's profession book there, and ProfessionBuddy takes over when combat ends. The same goes for opening a profession that way.
+- WoW: Forever: K could also give an error in any later fight, after the profession window had been open. K opens and closes the book in those fights too.
+- Clicking a button on the game's trade or mail confirmation gave an error. ProfessionBuddy now leaves those windows alone.
+- WoW: Forever: using an item from your bags in combat could give an error that named ProfessionBuddy, and the item wasn't used. It happened when you first opened your bags during a fight.
+- WoW: Forever: the camping recipes you learn at 300, such as Master Forge and Arcane Forge, are orange at 300. They were gray.
+
 ## 2.2.9 - 2026-12-22
 
 The recipe list has favorites and a Materials filter, and the detail panel can total its prices. The Shuffle tab's per hour counts the casts for crafted materials. On WoW: Forever, recipes keep their colors at a skill cap, and there are six more recipes.

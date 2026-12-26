@@ -328,7 +328,7 @@ do
     TSF.state.selected = "Light Leather"
     TSF:RefreshDetailPanel()
     local line = plain(TSF.detPrice:GetText())
-    EXPECT(TSF.detPrice:IsShown() and line == "Cost: 30c   Auction: 50c, vendor 5c   Profit: +18c", "TBC price line: " .. line)
+    EXPECT(TSF.detPrice:IsShown() and line == "Cost: 30c   Auction: 50c, vendor 5c   Profit: +18c (58% ROI)", "TBC price line: " .. line)
     ok, err = pcall(TSF.ToggleCalcPanel, TSF)
     EXPECT(ok and TSF.calcCols.price:IsShown(), "calculator with prices: " .. tostring(err))
     ok, err = pcall(TSF.ToggleCalcPanel, TSF)
@@ -761,7 +761,7 @@ local function U16()
     -- his figures; the harness has no vendor price for the powder (F94
     -- covers the vendor piece)
     EXPECT(#pc == 3 and plain(pc[1].text) == "Cost: 3g 56s 70c" and plain(pc[2].text) == "Auction: 11g 99s 72c"
-           and plain(pc[3].text) == "Profit: +7g 83s 3c",
+           and plain(pc[3].text) == "Profit: +7g 83s 3c (220% ROI)",
            "the powder's pieces: " .. #pc .. " " .. plain(pc[1].text) .. " / " .. plain(pc[2].text) .. " / " .. plain(pc[#pc].text))
     local one = plain(pc[1].text .. "   " .. pc[2].text)
     -- room for everything but the profit: the profit moves down whole
@@ -2128,6 +2128,11 @@ do
     GetMouseFocus = function() return CreateFrame("Button", nil, TSF.frame) end
     FIRE("GLOBAL_MOUSE_DOWN")
     EXPECT(table.concat(order, ",") == "calculator,profession", "a click in the profession window raised " .. table.concat(order, ","))
+    -- a frame the game locks to addons: no error, nothing raised
+    order = {}
+    GetMouseFocus = FORBIDDEN_FRAME
+    FIRE("GLOBAL_MOUSE_DOWN")
+    EXPECT(#order == 0, "a click on a locked frame raised a PB window")
     REMOVED.GetMouseFoci = nil; GetMouseFoci, GetMouseFocus = keepFoci, keepFocus
     for _, f in ipairs({ TSF.frame, TSF.calcPanel }) do rawset(f, "Raise", nil) end
     TSF.calcPanel:Hide()
@@ -2899,4 +2904,331 @@ print("  PASS " .. TAG .. "53 2.2.9 TEST-D on TBC Anniversary: the favorite star
 end)()
 print("  PASS " .. TAG .. "54 2.2.9 TEST-E on TBC Anniversary: grey recipes by learn level, highest first (lowest for Skill-ups v), same level A to Z; a row name stops at any right-hand text; Source 151 wide, ending 4 short of View")
 
-print("ALL TBC WINDOW TESTS PASS (" .. LOOK .. ", 54)")
+-- U55/C55 2.2.10 CD-G: Find a Crafter shows each crafter's cooldown, ready
+-- first, and the order view says when a friend or guildmate synced
+;(function()
+    local PB = ProfBuddy
+    local OP, TSF, CDP, Comm = PB.OrdersPanel, PB.TradeSkillFrame, PB.CooldownsPanel, PB.Comm
+    local st = TSF.state
+    local me = PB:PlayerKey()
+    local realm = me:match("%-(.*)$")
+    local chars = PB.db.characters
+    local keepChars, keepContacts, keepTime, keepDays = {}, PB.db.contacts, time, PB.db.settings.cooldownStaleDays
+    for k, v in pairs(chars) do keepChars[k] = v end
+    local now = 5000000
+    time = function() return now end
+    PB.db.settings.cooldownStaleDays = nil   -- 3 days
+    local H, D = 3600, 86400
+    local function key(n) return n .. "-" .. realm end
+    local fac = chars[me] and chars[me].faction
+    local PROF, SA, SB, SO, SP = "Alchemy", 28566, 28567, 26751, 3753
+    -- two recipes on one shared timer, one on its own, one plain
+    local function mk(remote, synced, readyA, readyB, readyOwn)
+        return { isRemote = remote, class = "MAGE", faction = fac, recipesSync = synced, lastSync = synced,
+            professions = { [PROF] = { skillLevel = 300, maxSkill = 300, recipes = {
+                ["Zzcd Shared A"] = { isKnown = true, spellID = SA, cooldownReadyAt = readyA },
+                ["Zzcd Shared B"] = { isKnown = true, spellID = SB, cooldownReadyAt = readyB },
+                ["Zzcd Own"]      = { isKnown = true, spellID = SO, cooldownReadyAt = readyOwn },
+                ["Zzcd Plain"]    = { isKnown = true, spellID = SP } } } } }
+    end
+    EXPECT(PB.Cooldowns[SA] and PB.Cooldowns[SB] and PB.Cooldowns[SA][2] and PB.Cooldowns[SA][2] == PB.Cooldowns[SB][2]
+           and PB.Cooldowns[SO] and not PB.Cooldowns[SO][2] and not PB.Cooldowns[SP], "the test's spells")
+    local ALT, F1, F2, F3, F4 = key("Zzalt"), key("Zzfa"), key("Zzfb"), key("Zzfc"), key("Zzfd")
+    chars[ALT] = mk(nil, nil, now + 9 * H, nil, now - 5)
+    chars[F1]  = mk(true, now - 2 * H, nil, nil, now + 2 * D)
+    chars[F2]  = mk(true, now - 4 * D, nil, nil, nil)          -- old, said ready
+    chars[F3]  = mk(true, now - 60 * 5, nil, now + 5 * H + 12 * 60, nil)   -- only B saved
+    chars[F4]  = mk(true, nil, now + H, nil, nil)              -- never synced
+    PB.db.contacts = { [F1] = {}, [F2] = {}, [F3] = {}, [F4] = {} }
+
+    local function order(q)
+        local out = {}
+        for _, m in ipairs((OP:FindCrafters(q))) do out[#out + 1] = m.short end
+        return table.concat(out, " ")
+    end
+    -- ready, then soonest, then old syncs by the usual order
+    EXPECT(order("zzcd shared a") == "Zzfa Zzfc Zzalt Zzfb Zzfd", "shared: " .. order("zzcd shared a"))
+    EXPECT(order("zzcd own") == "Zzalt Zzfc Zzfa Zzfb Zzfd", "own: " .. order("zzcd own"))
+    EXPECT(order("zzcd plain") == "Zzalt Zzfa Zzfb Zzfc Zzfd", "plain: " .. order("zzcd plain"))
+
+    if not OP.findFrame then OP:BuildFindPanel() end
+    OP.findFrame:Show()
+    OP.findBox:SetText("zzcd shared a"); OP:RefreshFind()
+    local rows = OP.findCtx.rows
+    local function who(i) return rows[i].whoText:GetText() or "" end
+    local function ends(i, s) local w = who(i); return w:sub(-#s) == s end
+    EXPECT(ends(1, "300|r  |cff00ff00Ready|r"), "ready: " .. who(1))
+    EXPECT(ends(2, "300|r  |cffff8800Ready in 5h 12m|r"), "shared timer: " .. who(2))
+    EXPECT(ends(3, "300|r  |cffff8800Ready in 9h 0m|r"), "alt: " .. who(3))
+    EXPECT(ends(4, "300|r  |cff808080Ready, synced 4d ago|r"), "old: " .. who(4))
+    EXPECT(ends(5, "300|r  |cff808080Ready in 1h 0m, never synced|r"), "never: " .. who(5))
+
+    -- the hover adds a fresh sync's age; none for an alt
+    local tip, keepAdd = {}, GameTooltip.AddLine
+    GameTooltip.AddLine = function(_, s) tip[#tip + 1] = s end
+    rows[2]:GetScript("OnEnter")(rows[2])
+    EXPECT(tip[2] == "Cooldown: |cffff8800Ready in 5h 12m|r|cffb3b3b3, synced 5m ago|r", "hover: " .. tostring(tip[2]))
+    tip = {}
+    rows[3]:GetScript("OnEnter")(rows[3])
+    EXPECT(tip[2] == "Cooldown: |cffff8800Ready in 9h 0m|r", "alt hover: " .. tostring(tip[2]))
+
+    -- the times count down while it shows, and a cast shows with no search
+    now = now + 12 * 60
+    local tick = OP.findCtx.listFrame:GetScript("OnUpdate")
+    tick(OP.findCtx.listFrame, 10)
+    EXPECT(ends(2, "Ready in 5h 12m|r"), "repainted too soon: " .. who(2))
+    tick(OP.findCtx.listFrame, 21)
+    EXPECT(ends(2, "Ready in 5h 0m|r"), "no countdown: " .. who(2))
+    chars[ALT].professions[PROF].recipes["Zzcd Shared B"].cooldownReadyAt = now + 20 * H
+    OP:PaintFind()
+    EXPECT(ends(3, "Ready in 20h 0m|r"), "a cast: " .. who(3))
+
+    -- the setting: at 7 days the 4 day old sync counts, so it is ready
+    PB.db.settings.cooldownStaleDays = 7
+    OP:RefreshFind()
+    EXPECT(rows[2]._match.short == "Zzfb" and ends(2, "|cff00ff00Ready|r"), "7 days: " .. who(2))
+    PB.db.settings.cooldownStaleDays = nil
+
+    -- a plain recipe: the line as before, no hover line
+    OP.findBox:SetText("zzcd plain"); OP:RefreshFind()
+    EXPECT(ends(1, PROF .. " 300|r"), "plain: " .. who(1))
+    tip = {}
+    rows[1]:GetScript("OnEnter")(rows[1])
+    EXPECT(#tip == 2 and tip[2]:find("^Open "), "plain hover: " .. tostring(tip[2]))
+    GameTooltip.AddLine = keepAdd
+
+    -- the order view, opened from the row: the cooldown line says the sync
+    OP.findBox:SetText("zzcd shared b"); OP:RefreshFind()
+    local function open(short, name)
+        TSF:OpenWithCharacter(key(short), PROF); FLUSH()
+        st.selected = name; TSF:RefreshDetailPanel()
+        return TSF.detCanMake:GetText() or ""
+    end
+    local t = open("Zzfc", "Zzcd Shared B")
+    EXPECT(t:find("\n|cffff8800On cooldown: ready in 5h 0m|r |cffb3b3b3(synced 17m ago)|r", 1, true), "order, running: " .. t)
+    t = open("Zzfa", "Zzcd Shared A")
+    EXPECT(t:find("\n|cff00ff00Cooldown ready|r |cffb3b3b3(synced 2h ago)|r", 1, true), "order, ready: " .. t)
+    t = open("Zzfb", "Zzcd Shared A")
+    EXPECT(t:find("\n|cff808080Cooldown ready|r |cff808080(synced 4d ago)|r", 1, true), "order, old: " .. t)
+    t = open("Zzfd", "Zzcd Shared A")
+    EXPECT(t:find("\n|cff808080On cooldown: ready in 48m|r |cff808080(never synced)|r", 1, true), "order, never: " .. t)
+    t = open("Zzalt", "Zzcd Own")
+    EXPECT(t:find("\n|cff00ff00Cooldown ready|r", 1, true) and not t:find("synced", 1, true), "order, alt: " .. t)
+    t = open("Zzfa", "Zzcd Plain")
+    EXPECT(not t:find("synced", 1, true), "order, plain: " .. t)
+    -- the composer is there for a cooldown craft too
+    open("Zzfa", "Zzcd Shared A")
+    EXPECT(st._viewCharKey == key("Zzfa"), "not viewing the friend")
+
+    -- 2.2.10 TEST-F is WoW: Forever only: here the bag check still asks the
+    -- game's IsBagOpen, and a recipe flat at the top skill is gray at it
+    local keepOpen, asked = IsBagOpen, 0
+    IsBagOpen = function(bag) asked = asked + 1; return bag == 2 end
+    TSF._bagTrackerUpdate(TSF._bagTracker)
+    EXPECT(asked == 5 and TSF._bagTracker._cur[2] and not TSF._bagTracker._cur[0], "the bag check changed on TBC Anniversary")
+    IsBagOpen = keepOpen
+    wipe(TSF._bagTracker._cur); wipe(TSF._bagTracker._prev)
+    EXPECT(PB.Source.IsBagOpen == nil and PB.Source.MayReopenBags == nil, "Forever's bag reader on TBC Anniversary")
+    EXPECT(PB.SkillRange.Diff({ 375, 375, 375, 375 }, 375) == "trivial", "the 375 color changed on TBC Anniversary")
+
+    TSF.frame:Hide(); FLUSH()
+    OP.findBox:SetText(""); OP.findFrame:Hide()
+    time = keepTime
+    PB.db.contacts, PB.db.settings.cooldownStaleDays = keepContacts, keepDays
+    for k in pairs(chars) do if keepChars[k] == nil then chars[k] = nil end end
+end)()
+print("  PASS " .. TAG .. "55 2.2.10 CD-G on TBC Anniversary: Find a Crafter shows Ready or the time left after each crafter, ready first, then soonest, then old syncs in gray (never synced too); a shared timer counts for all its recipes; the hover, the 30 s countdown, the days setting; the order view says when a friend synced, not an alt; a recipe without a cooldown as before")
+
+-- U56/C56 2.2.10 CD-H: the item tooltip's Cooldowns lines
+;(function()
+    local PB = ProfBuddy
+    local function TIPLINES(id)
+        local L, keepItem, keepAdd = {}, rawget(GameTooltip, "GetItem"), rawget(GameTooltip, "AddLine")
+        rawset(GameTooltip, "GetItem", function() return "x", "|cffffffff|Hitem:" .. id .. "::::::::|h[x]|h|r" end)
+        rawset(GameTooltip, "AddLine", function(_, l) L[#L + 1] = l end)
+        GameTooltip._h.OnTooltipSetItem(GameTooltip)
+        rawset(GameTooltip, "GetItem", keepItem); rawset(GameTooltip, "AddLine", keepAdd)
+        return L
+    end
+    local TSF, CDP, RDB, DB = PB.TradeSkillFrame, PB.CooldownsPanel, PB.RecipeDB, PB.db
+    -- the item rule, over every item a recipe makes
+    local names, ids, n = {}, {}, 0
+    for id in pairs(RDB.itemToRecipe) do
+        local got = TSF:CooldownItemRecipes(id)
+        if got then
+            n = n + 1
+            for _, ref in ipairs(got) do names[#names + 1] = ref.recipeName; ids[ref.recipeName] = id end
+        end
+    end
+    table.sort(names)
+    EXPECT(n == 9 and table.concat(names, ", ") == "Brilliant Glass, Primal Mooncloth, Prismatic Sphere, Shadowcloth, Spellcloth, Transmute: Earthstorm Diamond, Transmute: Primal Might, Transmute: Skyfire Diamond, Void Sphere", n .. " items: " .. table.concat(names, ", "))
+
+    local RECIPE, PROF = "Primal Mooncloth", "Tailoring"
+    local ITEM, SPELL = ids[RECIPE], RDB.data[PROF][RECIPE].spellID
+    local me, chars, S = PB:PlayerKey(), DB.characters, DB.settings
+    local realm = me:match("%-(.*)$")
+    local keepChars, keepContacts, keepTime, keepGuild = {}, DB.contacts, time, PB.Comm.IsGuildMember
+    for k, v in pairs(chars) do keepChars[k] = v end
+    local keepS = { S.showAltInTooltips, S.showRemoteInTooltips, S.tooltipMaxHeldBy, S.cooldownStaleDays }
+    S.showAltInTooltips, S.showRemoteInTooltips, S.tooltipMaxHeldBy, S.cooldownStaleDays = true, true, 8, nil
+    local now, H, D = 5000000, 3600, 86400
+    time = function() return now end
+    local fac = chars[me].faction
+    local function key(x) return x .. "-" .. realm end
+    -- a material another cooldown recipe uses: its maker knows it too
+    local PPROF, PLAIN = "Alchemy", "Transmute: Primal Air to Fire"
+    local pinfo = RDB.data[PPROF][PLAIN]
+    local function mk(remote, synced, readyAt)
+        local profs = { [PPROF] = { skillLevel = 300, maxSkill = 300, recipes = { [PLAIN] = { isKnown = true, spellID = pinfo.spellID } } } }
+        profs[PROF] = profs[PROF] or { skillLevel = 300, maxSkill = 300, recipes = {} }
+        profs[PROF].recipes[RECIPE] = { isKnown = true, spellID = SPELL, cooldownReadyAt = readyAt }
+        return { isRemote = remote, class = "MAGE", faction = fac, recipesSync = synced, lastSync = synced, professions = profs }
+    end
+    for k in pairs(chars) do if k ~= me then chars[k] = nil end end
+    local myProfs = chars[me].professions
+    chars[me].professions = mk().professions
+    chars[key("Zzalt")]    = mk(nil, nil, now + 5 * H + 12 * 60)
+    chars[key("Zzfriend")] = mk(true, now - 2 * H, nil)
+    chars[key("Zzold")]    = mk(true, now - 4 * D, nil)
+    chars[key("Zzguild")]  = mk(true, now - 2 * H, now + H)
+    chars[key("Aastray")]  = mk(true, now - 2 * H, nil)     -- neither a friend nor in the guild
+    DB.contacts = { [key("Zzfriend")] = {}, [key("Zzold")] = {} }
+    PB.Comm.IsGuildMember = function(_, k) return k == key("Zzguild") end
+
+    local meShort, keepColor = PB:ShortName(me), PB.ClassColor
+    PB.ClassColor = function() return "|cffabcdef" end
+    local function cds(id)
+        local out, on = {}, false
+        for _, l in ipairs(TIPLINES(id or ITEM)) do
+            if l == "Cooldowns (ProfessionBuddy):" then on = true
+            elseif on and l == " " then on = false
+            elseif on then
+                l = l:gsub("|cffabcdef([^|]+)|r", function(n2)
+                    if n2 == meShort then return "Me" elseif n2:find("^Zz") then return n2 end
+                end)
+                out[#out + 1] = l
+            end
+        end
+        return table.concat(out, "\n")
+    end
+    local FULL = "  Me |cff00ff00(you)|r - |cff00ff00Ready|r\n  Zzalt - |cffff8800Ready in 5h 12m|r\nFriends:\n"
+        .. "  Zzfriend - |cff00ff00Ready|r\n  Zzold - |cff808080Ready, synced 4d ago|r\nGuildmates:\n  Zzguild - |cffff8800Ready in 1h 0m|r"
+    EXPECT(cds() == FULL, "lines:\n" .. cds())
+    S.tooltipMaxHeldBy = 3
+    EXPECT(cds():find("Zzfriend - |cff00ff00Ready|r\n|cff666666... and 2 more|r", 1, true), "cap 3:\n" .. cds())
+    S.tooltipMaxHeldBy = 21
+    EXPECT(cds() == FULL, "All:\n" .. cds())
+    -- the two boxes: you always count while either is on
+    S.showRemoteInTooltips = false
+    EXPECT(cds():find("Zzalt", 1, true) and not cds():find("Zzfriend", 1, true) and not cds():find("Guildmates", 1, true), "friends off:\n" .. cds())
+    S.showAltInTooltips, S.showRemoteInTooltips = false, true
+    EXPECT(cds():find("Me ", 1, true) and not cds():find("Zzalt", 1, true) and cds():find("Zzguild", 1, true), "alts off:\n" .. cds())
+    S.showRemoteInTooltips = false
+    EXPECT(cds() == "", "both off")
+    S.showAltInTooltips, S.showRemoteInTooltips = true, true
+    S.cooldownStaleDays = 7
+    EXPECT(cds():find("Zzold - |cff00ff00Ready|r", 1, true), "7 days:\n" .. cds())
+    -- a plain material gets no section, though it is made on a cooldown
+    EXPECT(PB.Cooldowns[pinfo.spellID] and pinfo.itemID and cds(pinfo.itemID) == "", "a plain material:\n" .. cds(pinfo.itemID))
+    -- nobody knows it: no section
+    for k in pairs(chars) do if k ~= me then chars[k] = nil end end
+    chars[me].professions = {}
+    EXPECT(cds() == "", "nobody:\n" .. cds())
+
+    PB.ClassColor = keepColor
+    chars[me].professions = myProfs
+    for k, v in pairs(keepChars) do chars[k] = v end
+    DB.contacts, time, PB.Comm.IsGuildMember = keepContacts, keepTime, keepGuild
+    S.showAltInTooltips, S.showRemoteInTooltips, S.tooltipMaxHeldBy, S.cooldownStaleDays = keepS[1], keepS[2], keepS[3], keepS[4]
+end)()
+print("  PASS " .. TAG .. "56 2.2.10 CD-H on TBC Anniversary: 9 items get a Cooldowns section: you, alts, friends and guildmates with Ready or the time left, old syncs gray, the line limit and both boxes; plain materials and items nobody makes get none")
+
+-- U57/C57 2.2.10: ROI (Merder)
+;(function()
+    local PB = ProfBuddy
+    local P, S, SP, TSF = PB.Prices, PB.db.settings, PB.ShufflePanel, PB.TradeSkillFrame
+    local G, R, X = "|cff00ff00", "|cffff4444", "|cff808080"
+    local keep = S.priceROIGray
+    S.priceROIGray = nil
+    EXPECT(P:ROIGray() == 1000, "the default is not 10s")
+    -- profit, cost, text: whole percents, the cap, a loss, gray under 10s
+    for _, c in ipairs({ { 3500, 10000, G .. "35%|r" }, { 3549, 10000, G .. "35%|r" }, { 3550, 10000, G .. "36%|r" },
+            { 99900, 10000, G .. "999%|r" }, { 99950, 10000, G .. ">999%|r" }, { -1200, 10000, R .. "-12%|r" }, { -1, 10000, R .. "0%|r" },
+            { 999, 1000, X .. "100%|r" }, { 1000, 1000, G .. "100%|r" }, { 0, 1000, X .. "0%|r" }, { -5, 10, R .. "-50%|r" } }) do
+        EXPECT((P:ROIText(c[1], c[2])) == c[3], c[1] .. "/" .. c[2] .. ": " .. tostring((P:ROIText(c[1], c[2]))))
+    end
+    EXPECT(P:ROIText(500, 0) == nil and P:ROIText(nil, 5) == nil, "no cost or no profit")
+    S.priceROIGray = 0
+    EXPECT((P:ROIText(1, 10)) == G .. "10%|r" and (P:ROIText(0, 10)) == G .. "0%|r", "Never: " .. P:ROIText(1, 10))
+    S.priceROIGray = nil
+
+    -- the detail line: in brackets after the profit, which keeps its color;
+    -- none on the totals line, or with a material that has no price
+    local r = { missing = 0, total = 100, cost = 100, sell = 200, yield = 1, profit = 90, parts = {}, itemID = 5, missingNames = {}, profitFrom = "auction" }
+    local t = P:DetailText(r)
+    EXPECT(t:find(P:SignedMoney(90) .. " " .. X .. "(90% ROI)|r", 1, true) and P:SignedMoney(90):find(G, 1, true), "detail: " .. t)
+    EXPECT(not P:TotalsText(r, 3):find("ROI", 1, true), "totals: " .. P:TotalsText(r, 3))
+    r.missing = 1
+    EXPECT(not P:DetailText(r):find("ROI", 1, true), "missing: " .. P:DetailText(r))
+    r.missing = 0
+    local function tipOf(fn)
+        local L = {}
+        local tt = setmetatable({ AddLine = function(_, a) L[#L + 1] = a end, AddDoubleLine = function(_, a, b) L[#L + 1] = a .. " = " .. b end },
+            { __index = function() return function() end end })
+        fn(tt)
+        return table.concat(L, "\n")
+    end
+    local tip = tipOf(function(tt) P:FillTooltip(tt, r) end)
+    EXPECT(tip:find("ROI (profit / cost) = " .. X .. "90%|r\nROI is gray: one craft's profit is under " .. P:Money(1000) .. ".", 1, true), "hover: " .. tip)
+    r.cost, r.total, r.profit = 10000, 10000, 5000
+    tip = tipOf(function(tt) P:FillTooltip(tt, r) end)
+    EXPECT(tip:find("ROI (profit / cost) = " .. G .. "50%|r", 1, true) and not tip:find("ROI is gray", 1, true), "hover, not gray: " .. tip)
+
+    -- the Shuffle column: the text, and its sort by the exact share
+    PB.UI:Show()
+    for i, tab in ipairs(PB.UI.frame.tabs) do if tab.name == "shuffle" then PB.UI:SelectTab(i) end end
+    if SP.SetView then SP:SetView("shuffle") end
+    local keepAll, keepKey, keepAsc, keepMin, keepWho = SP.all, SP.sortKey, SP.sortAsc, S.shuffleMinProfit, SP.whoFilter
+    local keepProf, keepVendor, keepPrices = SP.profFilter, SP.vendorOnly, S.showPrices
+    SP.whoFilter, SP.profFilter, SP.vendorOnly, S.shuffleMinProfit, S.showPrices = "Everyone", nil, false, 0, true
+    local function e(name, cost, profit) return { name = name, prof = "Tailoring", who = { { key = PB:PlayerKey(), rel = "you" } },
+        v = { cost = cost, sell = cost + profit, profit = profit, perHour = profit, seconds = 1, yield = 1, parts = {} } } end
+    local LIST = { e("Low", 10000, 2000), e("High", 100, 400), e("Mid", 10000, 2040), e("Huge", 1000, 90000) }
+    SP.all = LIST
+    SP.sortKey = "recipe"; SP:SetSort("roi")
+    local function col() local o = {}; for i = 1, #SP.list do o[i] = SP.rows[i].nameText:GetText() .. " " .. SP.rows[i].roiText:GetText() end; return table.concat(o, ", ") end
+    EXPECT(col() == "Huge " .. G .. ">999%|r, High " .. X .. "400%|r, Mid " .. G .. "20%|r, Low " .. G .. "20%|r", "highest first: " .. col())
+    SP:SetSort("roi")
+    EXPECT(col():find("^Low .*Mid .*High .*Huge") and SP.headerBtns.roi.label:GetText() == "ROI ^", "lowest first: " .. col())
+    local lines = {}
+    local keepAdd = rawget(GameTooltip, "AddDoubleLine")
+    rawset(GameTooltip, "AddDoubleLine", function(_, a, b) lines[#lines + 1] = a .. " = " .. b end)
+    SP:ShowRowTip(SP.rows[1])
+    rawset(GameTooltip, "AddDoubleLine", keepAdd)
+    EXPECT(table.concat(lines, "\n"):find("ROI (profit / cost) = " .. G .. "20%|r", 1, true), "a row's tooltip: " .. table.concat(lines, "\n"))
+
+    -- Settings > Prices: the menu saves, and the open Shuffle list repaints
+    TSF:OpenSettings("main")
+    local dd = TSF.roiGrayDD
+    EXPECT(dd and #P.ROI_GRAYS == 5 and P:ROIGrayLabel(0) == "Never", "the ROI menu")
+    local function pick(val)
+        SP.all = LIST
+        if #dd.optionBtns == 0 then dd.btn:GetScript("OnClick")(dd.btn) end
+        local hit
+        for _, b in ipairs(dd.optionBtns) do if b.value == val then hit = b end end
+        EXPECT(hit, "no choice " .. val)
+        hit:GetScript("OnClick")(hit)
+    end
+    pick("Never")
+    EXPECT(S.priceROIGray == 0 and col():find("High " .. G .. "400%", 1, true), "Never picked: " .. tostring(S.priceROIGray) .. " " .. col())
+    pick(P:Money(5000))
+    EXPECT(S.priceROIGray == 5000 and col():find("Low " .. X .. "20%", 1, true), "50s picked: " .. tostring(S.priceROIGray) .. " " .. col())
+    TSF:CloseSettings()
+    S.priceROIGray, S.shuffleMinProfit, S.showPrices = keep, keepMin, keepPrices
+    SP.all, SP.sortKey, SP.sortAsc, SP.whoFilter, SP.profFilter, SP.vendorOnly = keepAll, keepKey, keepAsc, keepWho, keepProf, keepVendor
+    SP:Repaint()
+    PB.UI.frame:Hide()
+end)()
+print("  PASS " .. TAG .. "57 2.2.10 on TBC Anniversary: ROI on the detail line, its tooltip and a sorted Shuffle column, gray under the Settings amount, red for a loss")
+
+print("ALL TBC WINDOW TESTS PASS (" .. LOOK .. ", 57)")

@@ -70,6 +70,8 @@
 --                                 (Comm.lua), not AceComm's ordered ones
 --   Source.SKILL_CAP              a number: the highest profession skill,
 --                                 when it is not Classic's 375 (addon:SkillCap)
+--   Source.TOP_RANGE_ORANGE       true: a recipe that stays orange up to
+--                                 SKILL_CAP is orange at it, not gray
 --   Source.FULL_NAMES             true: characters are "First Surname"; our
 --                                 own name joins UnitFullName's two values
 --                                 (addon:PlayerName) and a typed contact may
@@ -77,6 +79,9 @@
 --   Source:BankBags()             the containers that make up the character's
 --                                 bank, for a client whose bank is not
 --                                 Classic's bag -1 plus bank bags 5 to 11
+--   Source:IsBagOpen(bag)         whether bags 0 to 4 are open, for a client
+--                                 where the global IsBagOpen is not safe
+--   Source:MayReopenBags()        with it: whether PB may open the bags again
 --   Source:TabSkillLine(profName) the skill line a profession tab opens,
 --                                 or nil for a tab that stays a /cast macro
 --   Source:OpenProfession(skillLine)
