@@ -197,6 +197,7 @@ function F:GetChecked() return false end
 function F:Disable() rawset(self, "_disabled", true) end
 function F:Enable() rawset(self, "_disabled", false) end
 function F:IsEnabled() return rawget(self, "_disabled") ~= true end
+function F:SetEnabled(on) if on then self:Enable() else self:Disable() end end
 function F:GetValue() return 0 end
 -- alpha is not protected (SetAlpha isn't in the game's protected list)
 function F:SetAlpha(a) rawset(self, "_alpha", a) end

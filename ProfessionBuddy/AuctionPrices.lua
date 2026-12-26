@@ -10,6 +10,10 @@
 --     Waylaid Crates your characters hold and what their crates and writs
 --     ask for, one at a time, within the game's search limits. It can be
 --     stopped.
+--   * Scan and Scan list in the profession window (2.2.11, Avo): the
+--     selected recipe's prices, or every recipe the list shows, through
+--     Auctionator's own search when PB uses Auctionator, else one at a
+--     time as Scan my materials.
 --   * Full scan: the whole auction house at once, through the game's own
 --     full-scan request, behind a warning (it can freeze the game for a
 --     few seconds, and the game allows one about every 15 minutes).
@@ -28,13 +32,20 @@
 local addon = ProfBuddy
 local AP = addon:NewModule("AuctionPrices")
 
-local GetItemInfo = GetItemInfo or (C_Item and C_Item.GetItemInfo)
+-- The game's name for an item, or nil until it has loaded it
+local function ItemName(id)
+    local getInfo = GetItemInfo or (C_Item and C_Item.GetItemInfo)
+    return getInfo and (getInfo(id)) or nil
+end
 
 AP.SEARCH_GAP = 0.7  -- seconds between searches (Forever: 100 a minute)
 AP.WAIT = 5          -- seconds to wait for one search's results
 AP.FULL_WAIT = 60    -- seconds to wait for a full scan's results
 AP.CHUNK = 500       -- full scan auctions read per frame
 AP.PAGE = 50         -- the classic auction house's page size
+AP.LOAD_TRIES = 10   -- looks for item names the game hasn't loaded, 0.3 s apart
+AP.AUC_PAUSE = 2     -- seconds without a new Auctionator price before a redraw
+AP.AUC_REDRAWS = 10  -- redraws per Auctionator search, at most
 
 local function Say(text) print("|cff00ccffProfessionBuddy:|r " .. text) end
 
@@ -135,12 +146,22 @@ function AP:OnShow()
     self._record = not self:AtNeutralHouse()
     -- the auction house window is built as it opens
     C_Timer.After(0, function() AP:UpdateTab() end)
+    self:UpdateButtons()
 end
 
 function AP:OnClose()
     self._open = false
     self:StopScan(true)
-    if (self._noted or 0) > 0 and addon.Prices then addon.Prices:Changed() end
+    self._prep = nil
+    if self._ask then
+        self._ask = nil
+        if StaticPopup_Hide then StaticPopup_Hide("PROFBUDDY_SCAN_LIST") end
+    end
+    -- Auctionator prices still waiting for their redraw
+    local fresh = self._aucSearch and self._aucSearch.waiting
+    self._aucSearch = nil
+    if ((self._noted or 0) > 0 or fresh) and addon.Prices then addon.Prices:Changed() end
+    self:UpdateButtons()
 end
 
 -- WoW: Forever, the Browse list: one lowest price per item
@@ -252,7 +273,7 @@ function AP:MaterialList()
     local function add(id, name)
         id = tonumber(id)
         if not id or id <= 0 or seen[id] then return end
-        name = name or (GetItemInfo and (GetItemInfo(id)))
+        name = name or ItemName(id)
         seen[id] = true
         list[#list + 1] = { id = id, name = name }
     end
@@ -304,9 +325,16 @@ function AP:StartTargeted()
         Say("No materials to scan yet: open your professions once so ProfessionBuddy knows your recipes.")
         return
     end
-    self._scan = { list = list, i = 0, before = self._noted }
+    self:StartItems(list)
+end
+
+-- PB's own scan of a list of { id, name }. from: the profession window's
+-- button that started it ("recipe" or "list"); nil for Scan my materials
+function AP:StartItems(list, from)
+    self._scan = { list = list, i = 0, before = self._noted, from = from }
     self:UpdateTab()
     self:NextSearch()
+    self:UpdateButtons()
 end
 
 function AP:NextSearch()
@@ -329,6 +357,7 @@ function AP:NextSearch()
     if not e then self:FinishScan(); return end
     sc.waiting = e.id
     self:Status("Scanning " .. sc.i .. " of " .. #sc.list .. "...")
+    self:UpdateButtons()
     if self:Modern() then
         local order = Enum and Enum.AuctionHouseSortOrder and Enum.AuctionHouseSortOrder.Price or 0
         C_AuctionHouse.SendSearchQuery(C_AuctionHouse.MakeItemKey(e.id), { { sortOrder = order, reverseSort = false } }, false)
@@ -358,13 +387,236 @@ function AP:FinishScan()
     self:Status("Scan done: " .. (self._noted - (sc and sc.before or 0)) .. " prices recorded.")
     self:UpdateTab()
     if addon.Prices then addon.Prices:Changed() end
+    self:UpdateButtons()
 end
 
 function AP:StopScan(quiet)
-    if not self._scan then return end
+    local sc = self._scan
+    if not sc then return end
     self._scan = nil
     if not quiet then self:Status("Scan stopped.") end
     self:UpdateTab()
+    -- stopped from the profession window: show the prices found so far
+    if sc.from and not quiet and self._noted > sc.before and addon.Prices then addon.Prices:Changed() end
+    self:UpdateButtons()
+end
+
+----------------------------------------------------------------------
+-- Scan and Scan list in the profession window (2.2.11, Avo)
+----------------------------------------------------------------------
+
+-- Who runs the search: "auctionator", "pb", or nil when the buttons are
+-- hidden. Auctionator when PB uses it. PB's own scan needs neither price
+-- addon (the auction house tab's rule), Show prices on, and an auction
+-- house PB records.
+function AP:ScanRoute()
+    local P = addon.Prices
+    if not (self._open and P) then return nil end
+    if P:UsesAuctionator() then
+        return type(Auctionator.API.v1.MultiSearchExact) == "function" and "auctionator" or nil
+    end
+    return self:ScansShown() and self._record and "pb" or nil
+end
+
+-- What the recipes' costs and sale prices need from the auction house, no
+-- item twice: each product, each material, and the materials of every part
+-- one of your characters crafts, followed as Prices.lua's MaterialPrice
+-- follows them. Left out: what binds when picked up, and materials a
+-- vendor sells (a part left out still has its own materials looked at).
+-- Then how many items the game has not loaded yet.
+function AP:RecipeItems(recipes, profName)
+    local P = addon.Prices
+    local list, listed, asked, unloaded = {}, {}, {}, 0
+    local function add(id, name, material)
+        if listed[id] then return end
+        local own = ItemName(id)
+        if not own and not asked[id] then
+            asked[id] = true
+            unloaded = unloaded + 1
+        end
+        -- IsBoP asks the game for an item it hasn't loaded
+        if P:IsBoP(id) or (material and P:VendorBuy(id)) then return end
+        listed[id] = true
+        list[#list + 1] = { id = id, name = own or name }
+    end
+    local function walk(reagents, seen, depth)
+        for _, rg in ipairs(reagents or {}) do
+            local id = tonumber(rg.itemID)
+            if id and id > 0 then
+                add(id, rg.name, true)
+                if depth < P.MAX_DEPTH and not seen[id] then
+                    local _, data = P:Producer(id)
+                    if data then
+                        seen[id] = true
+                        walk(data.reagents, seen, depth + 1)
+                        seen[id] = nil
+                    end
+                end
+            end
+        end
+    end
+    for _, recipe in ipairs(recipes) do
+        local reagents, data = P:RecipeData(recipe, profName)
+        local id = tonumber(recipe.itemID) or (data and tonumber(data.itemID))
+        local seen = {}
+        if id and id > 0 then
+            add(id)
+            seen[id] = true
+        end
+        walk(reagents, seen, 0)
+    end
+    return list, unloaded
+end
+
+-- The items to search, once the game has loaded them (names, and what
+-- binds when picked up) or LOAD_TRIES is over. An item with no name can
+-- only be searched by WoW: Forever's own search, which goes by item ID.
+function AP:PrepareItems(recipes, profName, done)
+    if self._prep or self._scan or self._full then return end
+    local prep, tries = {}, 0
+    self._prep = prep
+    local function look()
+        if self._prep ~= prep then return end
+        local list, unloaded = self:RecipeItems(recipes, profName)
+        if unloaded > 0 and tries < self.LOAD_TRIES then
+            tries = tries + 1
+            C_Timer.After(0.3, look)
+            return
+        end
+        self._prep = nil
+        local route = self:ScanRoute()
+        if not route then return end
+        if route == "auctionator" then
+            list = self:AuctionatorItems(list)
+        elseif not self:Modern() then
+            local named = {}
+            for _, e in ipairs(list) do if e.name then named[#named + 1] = e end end
+            list = named
+        end
+        if #list == 0 then
+            Say("Nothing to search for: vendors sell these materials, or they can't be sold at auction.")
+            return
+        end
+        done(list, route)
+    end
+    look()
+end
+
+-- The items Auctionator can search by name: it splits a search at ; and ^
+-- and refuses one wrapped in quotes. No name twice.
+function AP:AuctionatorItems(list)
+    local out, seen = {}, {}
+    for _, e in ipairs(list) do
+        local n = e.name
+        if n and not seen[n] and not n:find("[;^]") and not n:find('^%s*".*"%s*$') then
+            seen[n] = true
+            out[#out + 1] = e
+        end
+    end
+    return out
+end
+
+function AP:ScanItems(list, from)
+    if self._scan or self._full then return end
+    local route = self:ScanRoute()
+    if route == "auctionator" then
+        self:SearchAuctionator(list)
+    elseif route == "pb" then
+        self:StartItems(list, from)
+    end
+end
+
+-- Auctionator's own exact-name search. It opens its Shopping tab, shows
+-- its progress there, and saves the prices PB reads. It raises an error
+-- when it can't start, so the call is guarded.
+function AP:SearchAuctionator(list)
+    local api, names = Auctionator.API.v1, {}
+    for _, e in ipairs(self:AuctionatorItems(list)) do names[#names + 1] = e.name end
+    if #names == 0 then return end
+    if not self._aucHooked and type(api.RegisterForDBUpdate) == "function" then
+        self._aucHooked = pcall(api.RegisterForDBUpdate, addon.Prices.CALLER, function() AP:OnAuctionatorPrices() end)
+    end
+    self._aucSearch = { gen = 0, redraws = 0 }
+    local ok, err = pcall(api.MultiSearchExact, addon.Prices.CALLER, names)
+    if not ok then
+        self._aucSearch = nil
+        Say("Auctionator couldn't start the search: " .. tostring(err))
+    end
+end
+
+-- Auctionator saved prices; it can say so once per item. PB redraws its
+-- costs after a pause, which grows with each redraw, up to AUC_REDRAWS
+-- times a search. Closing the auction house shows anything left over.
+function AP:OnAuctionatorPrices()
+    local s = self._aucSearch
+    if not s then return end
+    s.waiting = true
+    s.gen = s.gen + 1
+    if s.redraws >= self.AUC_REDRAWS then return end
+    local gen = s.gen
+    C_Timer.After(self.AUC_PAUSE * (1 + s.redraws), function()
+        if AP._aucSearch ~= s or s.gen ~= gen then return end
+        s.redraws, s.waiting = s.redraws + 1, nil
+        if addon.Prices then addon.Prices:Changed() end
+    end)
+end
+
+-- The Scan button: the selected recipe. A second click stops PB's scan.
+function AP:ScanRecipe(recipe, profName)
+    if self._scan and self._scan.from == "recipe" then self:StopScan(); return end
+    if not recipe then return end
+    self:PrepareItems({ recipe }, profName, function(list) AP:ScanItems(list, "recipe") end)
+end
+
+local function Duration(seconds)
+    if seconds < 60 then
+        local s = math.max(1, math.ceil(seconds))
+        return s .. (s == 1 and " second" or " seconds")
+    end
+    local m = math.ceil(seconds / 60)
+    return m .. (m == 1 and " minute" or " minutes")
+end
+
+-- What Scan list asks before it starts
+function AP:ListQuestion(n, route)
+    local items = n .. (n == 1 and " item" or " items")
+    if route == "auctionator" then
+        return "Search the auction house for " .. items .. " with Auctionator? The results open in its Shopping tab."
+    end
+    return "Search the auction house for " .. items .. "? ProfessionBuddy searches one at a time, so it takes at least "
+        .. Duration(n * self.SEARCH_GAP) .. ". You can stop it."
+end
+
+-- The Scan list button: every recipe the list shows, after a question.
+function AP:ScanRecipes(recipes, profName)
+    if self._scan and self._scan.from == "list" then self:StopScan(); return end
+    self:PrepareItems(recipes, profName, function(list, route)
+        if not StaticPopupDialogs["PROFBUDDY_SCAN_LIST"] then
+            StaticPopupDialogs["PROFBUDDY_SCAN_LIST"] = {
+                text = "%s",
+                button1 = "Scan",
+                button2 = "Cancel",
+                OnAccept = function()
+                    local ask = AP._ask
+                    AP._ask = nil
+                    if ask then AP:ScanItems(ask, "list") end
+                end,
+                OnCancel = function() AP._ask = nil end,
+                timeout = 0,
+                whileDead = true,
+                hideOnEscape = true,
+                preferredIndex = 3,
+            }
+        end
+        StaticPopup_Show("PROFBUDDY_SCAN_LIST", AP:ListQuestion(#list, route))
+        AP._ask = list
+    end)
+end
+
+-- Show, hide and label the profession window's two buttons
+function AP:UpdateButtons()
+    local tsf = addon.TradeSkillFrame
+    if tsf and tsf.UpdateScanButtons then tsf:UpdateScanButtons() end
 end
 
 ----------------------------------------------------------------------
@@ -573,6 +825,7 @@ function AP:TabTooltip(tab)
 end
 
 function AP:UpdateTab()
+    self:UpdateButtons()
     if not self._open then return end
     local shown = self:ScansShown()
     if not self.tab and shown then

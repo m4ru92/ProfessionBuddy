@@ -3231,4 +3231,9 @@ print("  PASS " .. TAG .. "56 2.2.10 CD-H on TBC Anniversary: 9 items get a Cool
 end)()
 print("  PASS " .. TAG .. "57 2.2.10 on TBC Anniversary: ROI on the detail line, its tooltip and a sorted Shuffle column, gray under the Settings amount, red for a loss")
 
-print("ALL TBC WINDOW TESTS PASS (" .. LOOK .. ", 57)")
+-- U58 2.2.11: Scan and Scan list (Avo), tests/scan_buttons.lua
+dofile("tests/scan_buttons.lua")
+SCAN_BUTTON_TESTS(function() OPEN_TRADE(); FLUSH() end)
+print("  PASS " .. TAG .. "58 2.2.11 on TBC Anniversary: Scan and Scan list: the items searched, who searches, the question, Stop, the auction house closing, Auctionator's names, error and few redraws, room in the header; Scan my materials as before")
+
+print("ALL TBC WINDOW TESTS PASS (" .. LOOK .. ", 58)")

@@ -4210,6 +4210,66 @@ function TSF:CooldownReadySuffix(recipe)
     return "\n" .. (old and "|cff808080" or "|cff00ff00") .. "Cooldown ready|r" .. note
 end
 
+-- The Scan button's width, and while it reads "Stop 3/12"
+TSF.SCAN_W, TSF.SCAN_STOP_W = 50, 80
+
+-- The two Scan buttons' tooltip: what is searched, then who runs it
+function TSF:ScanTooltip(btn, title, what)
+    GameTooltip:SetOwner(btn, "ANCHOR_RIGHT")
+    GameTooltip:SetText(title, 1, 1, 1)
+    GameTooltip:AddLine(what, nil, nil, nil, true)
+    if addon.AuctionPrices:ScanRoute() == "auctionator" then
+        GameTooltip:AddLine("Auctionator runs the search and opens its Shopping tab.", 0.7, 0.7, 0.7, true)
+    else
+        GameTooltip:AddLine("ProfessionBuddy searches one item at a time. Click again to stop.", 0.7, 0.7, 0.7, true)
+    end
+    GameTooltip:Show()
+end
+
+-- The Scan buttons show while the auction house is open and something can
+-- run the search (AuctionPrices.lua ScanRoute). The one that started PB's
+-- own scan reads "Stop 3/12"; the other waits.
+function TSF:UpdateScanButtons()
+    local one, list, AP = self.scanBtn, self.scanListBtn, addon.AuctionPrices
+    if not (one and list and AP) then return end
+    local sc = AP._scan
+    local from = sc and sc.from
+    local shown = from ~= nil or AP:ScanRoute() ~= nil
+    local busy = sc ~= nil or AP._full ~= nil
+    local stop = from and ("Stop " .. math.max(sc.i, 1) .. "/" .. #sc.list)
+    one:SetText(from == "recipe" and stop or "Scan")
+    one:SetWidth(from == "recipe" and self.SCAN_STOP_W or self.SCAN_W)
+    local text = from == "list" and stop or "Scan list"
+    local flat = not Theme:IsClassic()
+    if flat then list.label:SetText(text) else list:SetText(text) end
+    one:SetEnabled(not busy or from == "recipe")
+    list:SetEnabled(not busy or from == "list")
+    if flat then
+        -- Modern's own button has no disabled look
+        if list:IsEnabled() then list.label:SetTextColor(1, 0.82, 0) else list.label:SetTextColor(0.5, 0.5, 0.5) end
+    end
+    one:SetShown(shown)
+    list:SetShown(shown)
+    self:FitDetailName()
+end
+
+-- The recipe name ends before the Scan button while that shows. A name
+-- too long for two lines there uses the smaller font.
+function TSF:FitDetailName()
+    local name, scan = self.detName, self.scanBtn
+    local shown = scan:IsShown()
+    name:SetPoint("RIGHT", shown and scan or self.favBtn, "LEFT", -6, 0)
+    local r, g, b = name:GetTextColor()
+    name:SetFontObject(GameFontNormalLarge)
+    if shown then
+        -- the scroll child, less the icon, Share, the star and their gaps
+        local room = DETAIL_W - 40 - 44 - 90 - 6 - 4 - scan:GetWidth()
+        local used = tonumber(name.GetUnboundedStringWidth and name:GetUnboundedStringWidth() or name:GetStringWidth())
+        if used and used > room * 1.7 then name:SetFontObject(GameFontNormal) end
+    end
+    if type(r) == "number" then name:SetTextColor(r, g, b) end
+end
+
 function TSF:BuildDetailPanel(parent)
     local topOffset = -106
 
@@ -4311,6 +4371,22 @@ function TSF:BuildDetailPanel(parent)
     end)
     favBtn:SetScript("OnLeave", function() GameTooltip:Hide() end)
     self.favBtn = favBtn
+
+    -- Scan (2.2.11, Avo): this recipe's auction prices, while the auction
+    -- house is open (UpdateScanButtons)
+    local scanBtn = CreateFrame("Button", nil, sc, "UIPanelButtonTemplate")
+    scanBtn:SetSize(TSF.SCAN_W, 20)
+    scanBtn:SetPoint("RIGHT", favBtn, "LEFT", -4, 0)
+    scanBtn:SetText("Scan")
+    scanBtn:SetScript("OnClick", function()
+        addon.AuctionPrices:ScanRecipe(self:GetSelectedRecipe(), state.profName)
+    end)
+    scanBtn:SetScript("OnEnter", function(btn)
+        self:ScanTooltip(btn, "Scan", "Search the auction house for this recipe's item and materials, and the materials of any part your characters can craft.")
+    end)
+    scanBtn:SetScript("OnLeave", function() GameTooltip:Hide() end)
+    scanBtn:Hide()
+    self.scanBtn = scanBtn
 
     local detName = sc:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
     detName:SetPoint("LEFT", detIcon, "RIGHT", 6, 0)
@@ -4786,6 +4862,7 @@ function TSF:RefreshDetailPanel(preserveScroll)
     end
     self.detName:SetText(recipe.name)
     self.detName:SetTextColor(dc.r, dc.g, dc.b)
+    self:UpdateScanButtons()
     self.detDiff:SetTextColor(dc.r, dc.g, dc.b)
 
     local sr = GetSkillRange(recipe)
@@ -7812,62 +7889,75 @@ function TSF:BuildBottomBar(parent)
     summary:SetPoint("LEFT", 11, 0)
     self.summaryText = summary
 
-    -- Material Calculator toggle button (right side of bottom bar)
-    if Theme:IsClassic() then
-        -- Classic: Blizzard's red button, its highlight locked on while the
-        -- calculator is open (UpdateCalcBtnState).
-        local calcBtn = CreateFrame("Button", nil, bar, "UIPanelButtonTemplate")
-        calcBtn:SetSize(120, 20)
-        calcBtn:SetPoint("RIGHT", -3, 0)
-        calcBtn:SetText("Material Calculator")
-        calcBtn:SetNormalFontObject(GameFontNormalSmall)
-        calcBtn:SetHighlightFontObject(GameFontHighlightSmall)
-        calcBtn:SetScript("OnClick", function()
-            self:ToggleCalcPanel()
-            self:UpdateCalcBtnState()
-        end)
-        self.calcBtn = calcBtn
-        self.bottomBar = bar
-        return
-    end
-    local calcBtn = CreateFrame("Button", nil, bar)
-    calcBtn:SetSize(120, 18)
-    calcBtn:SetPoint("RIGHT", -5, 0)
-
-    local calcBg = calcBtn:CreateTexture(nil, "BACKGROUND")
-    calcBg:SetAllPoints()
-    Theme:Fill(calcBg, "calcButton")
-    calcBtn.bg = calcBg
-
-    local calcBorder = CreateFrame("Frame", nil, calcBtn, "BackdropTemplate")
-    calcBorder:SetAllPoints()
-    calcBorder:EnableMouse(false)
-    Theme:SetBackdrop(calcBorder, "calcButtonBorder")
-    Theme:BorderColor(calcBorder, "calcButton")
-    calcBtn.border = calcBorder
-
-    local calcText = calcBtn:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
-    calcText:SetPoint("CENTER")
-    calcText:SetText("Material Calculator")
-    calcBtn.label = calcText
-
+    -- Material Calculator toggle button (right side of bottom bar); its
+    -- highlight stays on while the calculator is open (UpdateCalcBtnState)
+    local calcBtn = self:NewBarButton(bar, 120, "Material Calculator")
+    calcBtn:SetPoint("RIGHT", Theme:IsClassic() and -3 or -5, 0)
     calcBtn:SetScript("OnClick", function()
         self:ToggleCalcPanel()
         self:UpdateCalcBtnState()
     end)
-    calcBtn:SetScript("OnEnter", function(self)
-        if not self._depressed then
-            Theme:Fill(self.bg, "calcButtonHover")
-        end
-    end)
-    calcBtn:SetScript("OnLeave", function(self)
-        if not self._depressed then
-            Theme:Fill(self.bg, "calcButton")
-        end
-    end)
-
     self.calcBtn = calcBtn
+
+    -- Scan list (2.2.11, Avo): auction prices for every recipe the list
+    -- shows, while the auction house is open (UpdateScanButtons)
+    local scanBtn = self:NewBarButton(bar, 84, "Scan list")
+    scanBtn:SetPoint("RIGHT", calcBtn, "LEFT", -4, 0)
+    scanBtn:SetScript("OnClick", function()
+        local shown = {}
+        for _, r in ipairs(state.recipes or {}) do
+            if not r.isHeader then shown[#shown + 1] = r end
+        end
+        addon.AuctionPrices:ScanRecipes(shown, state.profName)
+    end)
+    scanBtn:HookScript("OnEnter", function(btn)
+        self:ScanTooltip(btn, "Scan list", "Search the auction house for the items and materials of every recipe the list shows, and the materials of any part your characters can craft. Filters and closed groups leave recipes out. It asks before it starts.")
+    end)
+    scanBtn:HookScript("OnLeave", function() GameTooltip:Hide() end)
+    scanBtn:Hide()
+    self.scanListBtn = scanBtn
     self.bottomBar = bar
+end
+
+-- A bottom bar button. Classic: Blizzard's red button. Modern: PB's flat
+-- one, with its own hover color (kept off while _depressed).
+function TSF:NewBarButton(bar, width, text)
+    if Theme:IsClassic() then
+        local btn = CreateFrame("Button", nil, bar, "UIPanelButtonTemplate")
+        btn:SetSize(width, 20)
+        btn:SetText(text)
+        btn:SetNormalFontObject(GameFontNormalSmall)
+        btn:SetHighlightFontObject(GameFontHighlightSmall)
+        btn:SetDisabledFontObject(GameFontDisableSmall)
+        return btn
+    end
+    local btn = CreateFrame("Button", nil, bar)
+    btn:SetSize(width, 18)
+
+    local bg = btn:CreateTexture(nil, "BACKGROUND")
+    bg:SetAllPoints()
+    Theme:Fill(bg, "calcButton")
+    btn.bg = bg
+
+    local border = CreateFrame("Frame", nil, btn, "BackdropTemplate")
+    border:SetAllPoints()
+    border:EnableMouse(false)
+    Theme:SetBackdrop(border, "calcButtonBorder")
+    Theme:BorderColor(border, "calcButton")
+    btn.border = border
+
+    local label = btn:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+    label:SetPoint("CENTER")
+    label:SetText(text)
+    btn.label = label
+
+    btn:SetScript("OnEnter", function(b)
+        if not b._depressed then Theme:Fill(b.bg, "calcButtonHover") end
+    end)
+    btn:SetScript("OnLeave", function(b)
+        if not b._depressed then Theme:Fill(b.bg, "calcButton") end
+    end)
+    return btn
 end
 
 function TSF:UpdateCalcBtnState()

@@ -2,6 +2,18 @@
 
 Every ProfessionBuddy release, newest first. Each entry lists what is new, what changed and what was fixed, and whether it works with older versions.
 
+## 2.2.11 - 2026-12-26
+
+Look up auction prices for a recipe, or for your whole recipe list, from the profession window.
+
+<!-- more -->
+
+**New**
+
+- Scan: at the auction house, a Scan button next to the selected recipe's name looks up prices for the item it makes and its materials, including the materials of any part one of your characters can craft. Materials a vendor sells, and items that can't be auctioned, are left out. Asked for by Avo.
+- Scan list: a button at the bottom of the profession window does the same for every recipe the list shows, so filters, the search box, and closed groups decide what is searched. It says how many items there are and asks before it starts.
+- With Auctionator, both buttons use Auctionator's own search and open its Shopping tab. Without it, ProfessionBuddy searches one item at a time, and you can click the button again to stop. With TSM and no Auctionator, the buttons don't show.
+
 ## 2.2.10 - 2026-12-26
 
 See whose cooldowns are ready in Find a Crafter and on item tooltips, and what a craft earns as a share of its cost.

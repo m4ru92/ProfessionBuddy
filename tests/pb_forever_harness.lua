@@ -13392,4 +13392,13 @@ print("  PASS F150 2.2.10 CD-H: 5 items get a Cooldowns section: you, alts, frie
 end)()
 print("  PASS F151 2.2.10: ROI is whole percents up to >999%, red for a loss, gray under the Settings amount, on the detail line, its tooltip and a sorted Shuffle column, not on the totals line")
 
-print("ALL FOREVER TESTS PASS (152)")
+-- F152 2.2.11: Scan and Scan list (Avo), tests/scan_buttons.lua
+dofile("tests/scan_buttons.lua")
+SCAN_BUTTON_TESTS(function()
+    C_TradeSkillUI.OpenTradeSkill(165)
+    TS_LIST_READY()
+    FLUSH()
+end)
+print("  PASS F152 2.2.11: Scan and Scan list: the items searched, who searches, the question, Stop, the auction house closing, Auctionator's names, error and few redraws, room in the header; Scan my materials as before")
+
+print("ALL FOREVER TESTS PASS (153)")

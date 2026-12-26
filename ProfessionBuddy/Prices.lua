@@ -370,6 +370,9 @@ local function RecipeData(recipe, profName)
     return reagents, data
 end
 
+-- The same materials for the Scan buttons (AuctionPrices.lua)
+function P:RecipeData(recipe, profName) return RecipeData(recipe, profName) end
+
 -- Cost, sale price and profit of one craft:
 --   cost, missing, missingNames, bopMissing, bopNames,
 --   parts, stale                                  (ReagentsCost)
