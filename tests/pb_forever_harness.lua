@@ -13594,4 +13594,28 @@ print("  PASS F152 2.2.11: Scan and Scan list: the items searched, who searches,
 end)()
 print("  PASS F153 2.2.11: ore and herb records that look wrong: the rule, left out of tooltips and sharing, one login line, Review gathering loot (remove, keep, friends' shown or hidden, closing changes nothing), sent again after a choice")
 
-print("ALL FOREVER TESTS PASS (154)")
+-- F154 2.2.11: the column chooser, tests/column_chooser.lua
+dofile("tests/column_chooser.lua")
+;(function()
+    local UI = ProfBuddy.UI
+    UI:Show()
+    for i, tab in ipairs(UI.frame.tabs) do if tab.name == "shuffle" then UI:SelectTab(i) end end
+    FLUSH()
+    COLUMN_CHOOSER_TESTS()
+    UI:Hide(); FLUSH()
+end)()
+print("  PASS F154 2.2.11: column chooser: today's places until used, every mix on both Shuffle views ends in place, button and right-click, sort moves off a hidden column, saved per view, Show all, menu closes")
+
+-- F155 2.2.11: since the 12-17 hotfix high herbs hold a bonus Black Lotus
+;(function()
+    local KN = ProfBuddy.Knowledge
+    for _, node in ipairs({ "Gromsblood", "Golden Sansam", "Dreamfoil", "Mountain Silversage", "Plaguebloom", "Icecap", "Black Lotus" }) do
+        EXPECT(ProfBuddy.NodeLoot[node], node .. " is not a node")
+        EXPECT(not KN:IsSuspect(node, 13468), "Black Lotus suspect on " .. node)
+    end
+    EXPECT(KN:IsSuspect("Mageroyal", 13468) and KN:IsSuspect("Copper Vein", 13468), "Black Lotus from a low herb or a vein not suspect")
+    EXPECT(KN:IsSuspect("Mountain Silversage", 8831), "another herb's item no longer suspect there")
+end)()
+print("  PASS F155 2.2.11: a bonus Black Lotus is kept on the high herbs, and suspect elsewhere")
+
+print("ALL FOREVER TESTS PASS (156)")

@@ -2,9 +2,9 @@
 
 Every ProfessionBuddy release, newest first. Each entry lists what is new, what changed and what was fixed, and whether it works with older versions.
 
-## 2.2.11 - 2026-12-26
+## 2.2.11 - 2026-12-27
 
-Look up auction prices for a recipe, or for your whole recipe list, from the profession window. On WoW: Forever, loot you gather is no longer recorded under the wrong herb or ore vein.
+Look up auction prices for a recipe, or for your whole recipe list, from the profession window. Choose which columns the Shuffle tab shows. On WoW: Forever, loot you gather is no longer recorded under the wrong herb or ore vein.
 
 <!-- more -->
 
@@ -14,11 +14,16 @@ Look up auction prices for a recipe, or for your whole recipe list, from the pro
 - Scan list: a button at the bottom of the profession window does the same for every recipe the list shows, so filters, the search box, and closed groups decide what is searched. It says how many items there are and about how long that takes, and asks before it starts.
 - With Auctionator, both buttons use Auctionator's own search and open its Shopping tab. Without it, ProfessionBuddy searches one item at a time, and you can click the button again to stop. With TSM and no Auctionator, the buttons don't show.
 - WoW: Forever: a Review gathering loot button in Settings lists the herb and ore records that look wrong, yours and your friends'. Pick which of yours to remove or keep, and which of your friends' to show or hide. Nothing you saved changes until you click the button in that window. A chat line at login tells you when you have some to look at.
+- Choose your columns: on the Shuffle tab, a button at the end of the column headers, or a right-click on any header, lists the columns of Vendor shuffle, or of Crates and writs, to show or hide. Each view remembers its own, for the whole account.
 
 **Fixed**
 
 - WoW: Forever: what you gathered could be recorded under another herb or ore vein, if your mouse had moved to a different one by the time you started gathering. Mageroyal could then list Bruiseweed on its tooltip. ProfessionBuddy now uses the name the game gives for what you clicked. Reported by Jaxyl.
-- WoW: Forever: records that already look wrong, such as Bruiseweed from Mageroyal, are left out of tooltips and are no longer shared with friends.
+- WoW: Forever: records that already look wrong, such as Bruiseweed from Mageroyal, are left out of tooltips and are no longer shared with friends. A bonus Black Lotus from a high-level herb is not counted as wrong.
+
+**Note**
+
+- WoW: Forever: the herb counts ProfessionBuddy ships, such as x1-3, were collected before the hotfix of December 17 that raised how many herbs a node gives. Counts from your own gathers, and your friends', show what you really get.
 
 ## 2.2.10 - 2026-12-26
 

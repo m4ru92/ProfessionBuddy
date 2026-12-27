@@ -50,6 +50,7 @@ UI/CharacterPanel.lua
 UI/FriendsPanel.lua
 UI/GuildPanel.lua
 UI/OrdersPanel.lua
+UI/ColumnChooser.lua
 UI/ShufflePanel.lua
 UI/CooldownsPanel.lua
 UI/MailHelper.lua

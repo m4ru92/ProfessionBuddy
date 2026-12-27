@@ -50,6 +50,9 @@ local COLS = {
 }
 local COL = {}
 for _, c in ipairs(COLS) do COL[c.key] = c end
+-- each column's cell in a row, for the column chooser
+local CELLS = { name = "nameText", needs = "needsText", hold = "holdText", cost = "costText",
+    by = "byText", sells = "sellsText" }
 
 -- Which way a column sorts on its first click (as the Shuffle tab):
 -- names A to Z, To buy cheapest first, You hold and Auction highest
@@ -496,6 +499,10 @@ function CV:Create(parent)
         btn.sortKey = c.key
         self.headerBtns[c.key] = btn
     end
+    local CC = addon.ColumnChooser
+    self.columns = { view = "crates", cols = COLS, grow = { "name", "needs" }, headers = self.headerBtns,
+        cells = CELLS, inset = { name = 20, by = 6 }, changed = function() self:Repaint() end }
+    self.columnsBtn = CC:Attach(headerBar, self.columns, function(key) self:SetSort(key) end)
 
     local listFrame = CreateFrame("Frame", nil, f)
     listFrame:SetPoint("TOPLEFT", headerBar, "BOTTOMLEFT", 0, -2)
@@ -605,6 +612,12 @@ end
 
 function CV:Repaint()
     if not self.frame then return end
+    -- a sort kept on a hidden column (perhaps hidden on another character)
+    local CC = addon.ColumnChooser
+    local instead = CC:SortInstead("crates", self.sortKey, "cost", "name")
+    if instead then self.sortKey, self.sortAsc = instead, SORT_DEFAULT_ASC[instead] and true or false end
+    self.columns.rows = self.rows
+    CC:Place(self.columns)
     self:Filter()
     for _, btn in pairs(self.headerBtns or {}) do
         btn.label:SetText(btn.colLabel .. addon.ShufflePanel.SortMark(btn.sortKey == self.sortKey, self.sortAsc))

@@ -26,6 +26,8 @@ function addon.CloseAllPopups()
     if fp and fp._orderMenu then fp._orderMenu:Hide() end
     local gp = addon.GuildPanel
     if gp and gp._memberMenu then gp._memberMenu:Hide() end
+    local cc = addon.ColumnChooser
+    if cc and cc.menu then cc.menu:Hide() end
 end
 
 ----------------------------------------------------------------------

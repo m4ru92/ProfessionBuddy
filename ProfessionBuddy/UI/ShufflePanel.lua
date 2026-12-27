@@ -36,6 +36,9 @@ local COLS = {
 }
 local COL = {}
 for _, c in ipairs(COLS) do COL[c.key] = c end
+-- each column's cell in a row, for the column chooser
+local CELLS = { recipe = "nameText", who = "whoText", cost = "costText", sell = "sellText",
+    profit = "profitText", roi = "roiText", hour = "hourText" }
 
 -- Who knows a recipe, nearest first
 local WHO_ORDER = { you = 1, alt = 2, friend = 3, guild = 4 }
@@ -512,6 +515,10 @@ function SP:CreateContent(parent)
         end
         self.headerBtns[c.key] = btn
     end
+    local CC = addon.ColumnChooser
+    self.columns = { view = "shuffle", cols = COLS, grow = { "recipe" }, headers = self.headerBtns,
+        cells = CELLS, inset = { recipe = 20 }, changed = function() self:Repaint() end }
+    self.columnsBtn = CC:Attach(headerBar, self.columns, function(key) self:SetSort(key) end)
 
     local listFrame = CreateFrame("Frame", nil, parent)
     listFrame:SetPoint("TOPLEFT", headerBar, "BOTTOMLEFT", 0, -2)
@@ -639,6 +646,12 @@ end
 -- Filters, sort, headers and rows from the list worked out last
 function SP:Repaint()
     if not self.parent then return end
+    -- a sort kept on a hidden column (perhaps hidden on another character)
+    local CC = addon.ColumnChooser
+    local instead = CC:SortInstead("shuffle", self.sortKey, "profit", "recipe")
+    if instead then self.sortKey, self.sortAsc = instead, SORT_DEFAULT_ASC[instead] and true or false end
+    self.columns.rows = self.rows
+    CC:Place(self.columns)
     self:Filter()
     for key, btn in pairs(self.headerBtns or {}) do
         btn.label:SetText(btn.colLabel .. SP.SortMark(key == self.sortKey, self.sortAsc))

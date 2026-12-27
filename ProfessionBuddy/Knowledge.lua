@@ -976,7 +976,16 @@ end
 -- An item that is another node's main item (the first row of its list in
 -- Data/Forever/Gather.lua) and is not in this node's own list. Until
 -- 2.2.11 PB could take one node for another, so such a record is suspect.
+-- Since the 2026-12-17 Forever hotfix these herbs can also hold a bonus
+-- Black Lotus, so it is a real find there
+local LOTUS = 13468
+local LOTUS_HERBS = {
+    ["Gromsblood"] = true, ["Golden Sansam"] = true, ["Dreamfoil"] = true,
+    ["Mountain Silversage"] = true, ["Plaguebloom"] = true, ["Icecap"] = true,
+}
+
 function KN:IsSuspect(node, itemID)
+    if itemID == LOTUS and LOTUS_HERBS[node] then return false end
     if not self._mainItems then
         self._mainItems = {}
         for _, idx in pairs(addon.NodeLoot or {}) do
