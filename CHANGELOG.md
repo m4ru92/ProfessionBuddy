@@ -4,15 +4,21 @@ Every ProfessionBuddy release, newest first. Each entry lists what is new, what 
 
 ## 2.2.11 - 2026-12-26
 
-Look up auction prices for a recipe, or for your whole recipe list, from the profession window.
+Look up auction prices for a recipe, or for your whole recipe list, from the profession window. On WoW: Forever, loot you gather is no longer recorded under the wrong herb or ore vein.
 
 <!-- more -->
 
 **New**
 
 - Scan: at the auction house, a Scan button next to the selected recipe's name looks up prices for the item it makes and its materials, including the materials of any part one of your characters can craft. Materials a vendor sells, and items that can't be auctioned, are left out. Asked for by Avo.
-- Scan list: a button at the bottom of the profession window does the same for every recipe the list shows, so filters, the search box, and closed groups decide what is searched. It says how many items there are and asks before it starts.
+- Scan list: a button at the bottom of the profession window does the same for every recipe the list shows, so filters, the search box, and closed groups decide what is searched. It says how many items there are and about how long that takes, and asks before it starts.
 - With Auctionator, both buttons use Auctionator's own search and open its Shopping tab. Without it, ProfessionBuddy searches one item at a time, and you can click the button again to stop. With TSM and no Auctionator, the buttons don't show.
+- WoW: Forever: a Review gathering loot button in Settings lists the herb and ore records that look wrong, yours and your friends'. Pick which of yours to remove or keep, and which of your friends' to show or hide. Nothing you saved changes until you click the button in that window. A chat line at login tells you when you have some to look at.
+
+**Fixed**
+
+- WoW: Forever: what you gathered could be recorded under another herb or ore vein, if your mouse had moved to a different one by the time you started gathering. Mageroyal could then list Bruiseweed on its tooltip. ProfessionBuddy now uses the name the game gives for what you clicked. Reported by Jaxyl.
+- WoW: Forever: records that already look wrong, such as Bruiseweed from Mageroyal, are left out of tooltips and are no longer shared with friends.
 
 ## 2.2.10 - 2026-12-26
 

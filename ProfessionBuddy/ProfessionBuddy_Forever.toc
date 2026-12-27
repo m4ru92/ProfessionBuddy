@@ -64,4 +64,5 @@ UI/MailHelper.lua
 UI/TradeSkillFrame.lua
 UI/Trainer.lua
 UI/ProfessionLink.lua
+UI/GatherReview.lua
 UI/Launcher.lua

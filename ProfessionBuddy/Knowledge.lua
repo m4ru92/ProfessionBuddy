@@ -42,7 +42,12 @@
 -- ProfBuddyDB.nodeLoot holds the same for ore veins and herbs (Phase
 -- 3b-4), keyed by node name (the loot window names no node, and one name
 -- covers several game objects), with prof = "Mining" | "Herbalism".
--- Peers share theirs as knowledgeShared[peer].nodeLoot.
+-- Peers share theirs as knowledgeShared[peer].nodeLoot. A record whose
+-- item is another node's (SuspectLoot) is left out of tooltips and of what
+-- is shared until the player decides on it (UI/GatherReview.lua):
+-- items[itemID].kept = true on one of yours that was kept, and
+-- knowledgeShared[peer].nodeShown[node][itemID] = true on a friend's
+-- that is shown anyway.
 --
 -- ProfBuddyDB.gatheredMobs[npcID] = "Mining" | "Herbalism" | "Engineering":
 -- a mob this account gathered from with one of Forever's corpse gathering
@@ -128,9 +133,10 @@ local NODE_SPELLS = {
     [2366] = "Herbalism", [2368] = "Herbalism", [2369] = "Herbalism",
     [2371] = "Herbalism", [3570] = "Herbalism", [11993] = "Herbalism",
 }
--- How recent the node tooltip PB last drew (lastGather) must be to name
--- the node a cast opens, when the tooltip is no longer showing it.
-local NODE_NAME_AGE = 10
+-- How long the game's word on what a node cast was sent at (OnNodeSent)
+-- waits for that cast to start, and how many of them are kept.
+local SENT_AGE = 5
+local MAX_SENT = 20
 -- A loot window this long after a Skinning cast succeeds is its loot; so
 -- is one that opens while the cast is still under way (no later than
 -- SKIN_CAST_MAX after it started), in case the loot event comes first.
@@ -148,15 +154,18 @@ function KN:Init()
     addon:RegisterEvent("TRAINER_SHOW", function() self:OnTrainerShow() end)
     addon:RegisterEvent("TRAINER_CLOSED", function() self._trainerOpen = false end)
     addon:RegisterEvent("MERCHANT_SHOW", function() self:ScanMerchant() end)
-    addon:RegisterEvent("UNIT_SPELLCAST_START", function(_, unit, _, spellID)
-        if unit == "player" then self:OnSkinCast("start", spellID) end
+    addon:RegisterEvent("UNIT_SPELLCAST_SENT", function(_, unit, target, castGUID, spellID)
+        if unit == "player" then self:OnNodeSent(target, castGUID, spellID) end
     end)
-    addon:RegisterEvent("UNIT_SPELLCAST_SUCCEEDED", function(_, unit, _, spellID)
-        if unit == "player" then self:OnSkinCast("done", spellID) end
+    addon:RegisterEvent("UNIT_SPELLCAST_START", function(_, unit, castGUID, spellID)
+        if unit == "player" then self:OnSkinCast("start", spellID, castGUID) end
+    end)
+    addon:RegisterEvent("UNIT_SPELLCAST_SUCCEEDED", function(_, unit, castGUID, spellID)
+        if unit == "player" then self:OnSkinCast("done", spellID, castGUID) end
     end)
     for _, ev in ipairs({ "UNIT_SPELLCAST_FAILED", "UNIT_SPELLCAST_INTERRUPTED" }) do
-        addon:RegisterEvent(ev, function(_, unit, _, spellID)
-            if unit == "player" then self:OnSkinCast("stop", spellID) end
+        addon:RegisterEvent(ev, function(_, unit, castGUID, spellID)
+            if unit == "player" then self:OnSkinCast("stop", spellID, castGUID) end
         end)
     end
     addon:RegisterEvent("LOOT_OPENED", function()
@@ -568,44 +577,75 @@ local function NpcIDOf(guid)
     return tonumber(id)
 end
 
+-- Which node a Mining or Herbalism cast opens is what the game says the
+-- cast was sent at (UNIT_SPELLCAST_SENT; m4ru checked an herb on Forever,
+-- 2026-12-26). Never the cursor or the last tooltip: those named another
+-- node once the cursor had moved on (Jaxyl, 2026-12-26). The event can
+-- come more than once for a cast. No name, a secret or a node PB does not
+-- know counts as unnamed.
+function KN:OnNodeSent(target, castGUID, spellID)
+    if IsSecret(spellID) then return end
+    local prof = NODE_SPELLS[spellID]
+    if not prof then return end
+    local known = (prof == "Mining") and addon.MiningNodes or addon.HerbNodes
+    local name = not IsSecret(target) and type(target) == "string" and known and known[target] and target
+    local sent = self._sent
+    if not sent or #sent >= MAX_SENT then sent = {}; self._sent = sent end
+    sent[#sent + 1] = { name = name or false, prof = prof, at = GetTime(),
+                        guid = not IsSecret(castGUID) and castGUID or nil }
+end
+
+-- The node those name for a `prof` cast starting now, or nil. Two that
+-- disagree name none: no record is better than a wrong one.
+function KN:SentNode(prof)
+    local name
+    for _, s in ipairs(self._sent or {}) do
+        if s.prof == prof and GetTime() - s.at <= SENT_AGE then
+            if not s.name or (name and s.name ~= name) then return nil end
+            name = s.name
+        end
+    end
+    return name
+end
+
+-- A failed cast names nothing: its own entries go, or all of them when the
+-- game does not say which cast it was.
+function KN:DropSent(castGUID)
+    local left = {}
+    for _, s in ipairs(castGUID and self._sent or {}) do
+        if s.guid and s.guid ~= castGUID then left[#left + 1] = s end
+    end
+    self._sent = left
+end
+
 -- A Skinning cast: at its start the corpse is still under the cursor
 -- (the fallback when the game cannot name a loot slot's source); when it
 -- succeeds, the next loot window is the skin's.
--- The node a Mining or Herbalism cast is opening: the name on the game
--- tooltip under the cursor (out of combat; in combat it is secret), else
--- the node PB drew its lines on moments ago. nil when neither is a node
--- PB knows for that profession.
-local function NodeUnderCursor(prof)
-    local known = (prof == "Mining") and addon.MiningNodes or addon.HerbNodes
-    if not known then return nil end
-    local fs = GameTooltip and GameTooltip:IsShown() and _G.GameTooltipTextLeft1
-    local name = fs and fs:GetText()
-    if type(name) == "string" and not IsSecret(name) and known[name] then return name end
-    local g = addon.db and addon.db.lastGather
-    if g and g.kind == "node" and known[g.name] and g.seen and (time() - g.seen) <= NODE_NAME_AGE then
-        return g.name
-    end
-    return nil
-end
-
-function KN:OnSkinCast(phase, spellID)
+function KN:OnSkinCast(phase, spellID, castGUID)
     if IsSecret(spellID) then return end
     local nodeProf = NODE_SPELLS[spellID]
     if not (GATHER_SPELLS[spellID] or nodeProf) then return end
+    if IsSecret(castGUID) then castGUID = nil end
     if phase == "start" then
         local guid = UnitGUID("mouseover")
         self._skinGUID = (UnitIsDead("mouseover") and not IsSecret(guid)) and guid or nil
         self._skinStart = GetTime()
         self._skinProf = GATHER_SPELLS[spellID] or nodeProf
-        self._skinNode = nodeProf and NodeUnderCursor(nodeProf) or nil
+        self._skinNode = nodeProf and self:SentNode(nodeProf) or nil
         self._skinIsNode = nodeProf and true or nil
+        self._skinCast, self._sent = castGUID, nil
     elseif phase == "done" then
+        self._sent = nil
         -- its loot window already came, while the cast was under way
         local used = self._skinUsed
         self._skinUsed, self._skinStart = nil, nil
         if used and (GetTime() - used) <= SKIN_CAST_MAX then return end
         self._skinDone = GetTime()
     else
+        self:DropSent(castGUID)
+        -- a second click during the cast fails as a cast of its own: the
+        -- one under way goes on
+        if castGUID and self._skinCast and castGUID ~= self._skinCast then return end
         self._skinStart, self._skinGUID, self._skinNode, self._skinIsNode = nil, nil, nil, nil
     end
 end
@@ -929,6 +969,123 @@ function KN:RecordNode(name, prof, items)
     RecordLoot("nodeLoot", name, items).prof = prof
 end
 
+----------------------------------------------------------------------
+-- Ore vein and herb records that look wrong (2.2.11)
+----------------------------------------------------------------------
+
+-- An item that is another node's main item (the first row of its list in
+-- Data/Forever/Gather.lua) and is not in this node's own list. Until
+-- 2.2.11 PB could take one node for another, so such a record is suspect.
+function KN:IsSuspect(node, itemID)
+    if not self._mainItems then
+        self._mainItems = {}
+        for _, idx in pairs(addon.NodeLoot or {}) do
+            local list = addon.NodeLootTables[idx]
+            if list and list[1] then self._mainItems[list[1][1]] = true end
+        end
+    end
+    local idx = addon.NodeLoot and addon.NodeLoot[node]
+    local list = idx and addon.NodeLootTables[idx]
+    if not (list and self._mainItems[itemID]) then return false end
+    for _, row in ipairs(list) do
+        if row[1] == itemID then return false end
+    end
+    return true
+end
+
+-- A gather count without `wrong` gathers, never under what is left
+local function CountLess(n, wrong, items)
+    local most = 0
+    for _, e in pairs(items) do most = math.max(most, e.c or 0) end
+    return math.max((n or 0) - wrong, most)
+end
+
+-- The record `rec` of `node` as PB uses it: without its suspect items and
+-- the gathers they came from, except the ones the player kept (yours) or
+-- chose to see (`shown`, a friend's). `rec` itself is never changed. nil
+-- when nothing is left.
+local function Trusted(node, rec, shown)
+    local items, wrong, any = {}, 0, false
+    for id, e in pairs(rec.items or {}) do
+        if KN:IsSuspect(node, id) and not (e.kept or (shown and shown[id])) then
+            wrong, any = wrong + (e.c or 0), true
+        else
+            items[id] = e
+        end
+    end
+    if not any then return rec end
+    local n = CountLess(rec.n, wrong, items)
+    if n <= 0 then return nil end
+    return { n = n, items = items, at = rec.at, prof = rec.prof }
+end
+
+-- Every suspect record: yours not decided on, and all of your friends'
+-- with hidden = whether PB leaves it out. Rows { node, itemID, name, c,
+-- min, max, peer, hidden }, by friend, node and item.
+function KN:SuspectLoot()
+    local getInfo = GetItemInfo or (C_Item and C_Item.GetItemInfo)
+    local own, friends = {}, {}
+    local function collect(out, store, peer, shown)
+        for node, rec in pairs(store or {}) do
+            for id, e in pairs(rec.items or {}) do
+                if self:IsSuspect(node, id) and not e.kept then
+                    local meta = addon.NodeItems and addon.NodeItems[id]
+                    out[#out + 1] = { node = node, itemID = id, c = e.c or 0, min = e.min, max = e.max, peer = peer,
+                                      name = (getInfo and getInfo(id)) or (meta and meta[1]) or e.name or ("item:" .. id),
+                                      hidden = not (shown and shown[node] and shown[node][id]) }
+                end
+            end
+        end
+    end
+    collect(own, addon.db.nodeLoot)
+    for peer, shared in pairs(addon.db.knowledgeShared or {}) do
+        collect(friends, shared.nodeLoot, peer, shared.nodeShown)
+    end
+    local function order(a, b)
+        if a.peer ~= b.peer then return a.peer < b.peer end
+        if a.node ~= b.node then return a.node < b.node end
+        return a.itemID < b.itemID
+    end
+    table.sort(own, order)
+    table.sort(friends, order)
+    return own, friends
+end
+
+-- The player's choices for SuspectLoot's rows. Yours: ticked = removed
+-- with its gathers, unticked = kept for good; either way the record counts
+-- as new, so friends get it again. A friend's: ticked = hidden, unticked =
+-- shown. Returns how many were removed, kept and changed (friends').
+function KN:DecideSuspects(own, friends)
+    local removed, kept, changed = 0, 0, 0
+    for _, r in ipairs(own) do
+        local rec = addon.db.nodeLoot and addon.db.nodeLoot[r.node]
+        local e = rec and rec.items[r.itemID]
+        if e then
+            if r.ticked then
+                rec.items[r.itemID] = nil
+                rec.n = CountLess(rec.n, e.c or 0, rec.items)
+                removed = removed + 1
+            else
+                e.kept = true
+                kept = kept + 1
+            end
+            rec.at = time()
+            if rec.n <= 0 then addon.db.nodeLoot[r.node] = nil end
+        end
+    end
+    for _, r in ipairs(friends) do
+        local shared = addon.db.knowledgeShared and addon.db.knowledgeShared[r.peer]
+        if shared and r.ticked ~= r.hidden then
+            shared.nodeShown = shared.nodeShown or {}
+            local shown = shared.nodeShown[r.node] or {}
+            shared.nodeShown[r.node] = shown
+            shown[r.itemID] = not r.ticked or nil
+            changed = changed + 1
+        end
+    end
+    return removed, kept, changed
+end
+
 -- What skinning `npcID` yields, from your skins and peers' together, once
 -- there are LEARNED_MIN of them: n, then one row per item, most frequent
 -- first, in the Classic list's shape ({ itemID, pct, min, max }) plus
@@ -941,9 +1098,11 @@ function KN:LearnedLoot(npcID, kind)
     if kind == "node" then ownStore, sharedField = "nodeLoot", "nodeLoot" end
     local recs = {}
     local own = addon.db and addon.db[ownStore] and addon.db[ownStore][npcID]
+    if own and kind == "node" then own = Trusted(npcID, own) end
     if own then recs[#recs + 1] = own end
     for _, shared in pairs(addon.db and addon.db.knowledgeShared or {}) do
         local p = shared[sharedField] and shared[sharedField][npcID]
+        if p and kind == "node" then p = Trusted(npcID, p, shared.nodeShown and shared.nodeShown[npcID]) end
         if p then recs[#recs + 1] = p end
     end
     local n, byItem = 0, {}
@@ -1100,7 +1259,8 @@ function KN:BuildShare(since, profs, maxRecipes, maxPerRecipe, maxMobs, maxItems
         local loot, m = {}, 0
         for key, rec in pairs(store or {}) do
             local at = rec.at or 1
-            if at > since and (rec.n or 0) > 0 then
+            if withProf then rec = Trusted(key, rec) end
+            if rec and at > since and (rec.n or 0) > 0 then
                 m = m + 1
                 if m > max then break end
                 local items = {}

@@ -577,14 +577,24 @@ local function Duration(seconds)
     return m .. (m == 1 and " minute" or " minutes")
 end
 
+-- Seconds per item, as m4ru measured them on lists of 68 to 408 items
+-- (2026-12-26): Auctionator 0.71 on WoW: Forever and 0.47 on TBC
+-- Anniversary, PB's own scan 0.88 and 0.85.
+function AP:SecondsPerItem(route)
+    if route == "auctionator" then return self:Modern() and 0.7 or 0.5 end
+    return 0.9
+end
+
 -- What Scan list asks before it starts
 function AP:ListQuestion(n, route)
     local items = n .. (n == 1 and " item" or " items")
+    local takes = "takes about " .. Duration(n * self:SecondsPerItem(route))
     if route == "auctionator" then
-        return "Search the auction house for " .. items .. " with Auctionator? The results open in its Shopping tab."
+        return "Search the auction house for " .. items .. " with Auctionator? The results open in its Shopping tab. It "
+            .. takes .. "."
     end
-    return "Search the auction house for " .. items .. "? ProfessionBuddy searches one at a time, so it takes at least "
-        .. Duration(n * self.SEARCH_GAP) .. ". You can stop it."
+    return "Search the auction house for " .. items .. "? ProfessionBuddy searches one at a time, so it " .. takes
+        .. ". You can stop it."
 end
 
 -- The Scan list button: every recipe the list shows, after a question.

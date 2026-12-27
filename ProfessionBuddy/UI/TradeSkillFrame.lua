@@ -815,10 +815,8 @@ local function NoteGather(t)
     local last = addon.db.lastGather
     if last and last.kind == t.kind and last.name == t.name and last.shown == t.shown
        and last.yours == t.yours and last.loot == t.loot and last.npcID == t.npcID then
-        last.seen = time()   -- when it was last drawn (Knowledge.lua names a node from it)
         return
     end
-    t.seen = time()
     -- the node hook overwrites the game's line on its first pass only
     if last and last.kind == t.kind and last.name == t.name and not t.gameLine then
         t.gameLine = last.gameLine
@@ -8540,6 +8538,26 @@ function TSF:BuildSettingsPanel(parent)
     end)
     lootUnlearnedCB:SetScript("OnLeave", function() GameTooltip:Hide() end)
     yRight = yRight - 24
+
+    -- Ore vein and herb records that look wrong (UI/GatherReview.lua)
+    if addon.GatherReview then
+        yRight = yRight - 4
+        local reviewBtn = CreateFrame("Button", nil, content, "UIPanelButtonTemplate")
+        reviewBtn:SetSize(170, 22)
+        reviewBtn:SetPoint("TOPLEFT", COL_RIGHT + 24, yRight)
+        reviewBtn:SetText("Review gathering loot")
+        reviewBtn:SetScript("OnClick", function() addon.GatherReview:Toggle() end)
+        reviewBtn:SetScript("OnEnter", function(self)
+            GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+            GameTooltip:SetText("Review gathering loot", 1, 1, 1)
+            GameTooltip:AddLine("See the herb and ore records that look wrong, and pick which to remove or keep.",
+                nil, nil, nil, true)
+            GameTooltip:Show()
+        end)
+        reviewBtn:SetScript("OnLeave", function() GameTooltip:Hide() end)
+        self.gatherReviewBtn = reviewBtn
+        yRight = yRight - 26
+    end
 
     -- A placed camp item's benefit on its tooltip (2.2.2, m4ru). Only WoW:
     -- Forever has camping, so TBC Anniversary does not show the box.

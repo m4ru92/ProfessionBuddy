@@ -119,7 +119,7 @@ An item's tooltip lists the recipes that use it, who can craft it, and who holds
 - **Camp item tooltips.** Hover a placed camp item, such as a Camp Chair or a First Aid Kit, to see what it gives at your level.
 - **Pick the item an enchant goes on.** For an enchant, click the slot at the right of the craft bar and choose a worn item or one in your bags. Each Craft then enchants that item. Tick Leveling mode under Craft and ProfessionBuddy answers the game's replace prompt for you when the same enchant goes over itself on that item.
 - **Where patterns drop.** ProfessionBuddy records the mob or zone each recipe pattern drops from, from your own loot and from group loot rolls, and shows it on the recipe's Source line. Type `/pb drops` for a copy box of everything you recorded, to send in so drops can go into ProfessionBuddy's data.
-- **Gathering loot from play.** Ore veins, herbs, and skinnable mobs start from Classic data and switch to what you and your friends gathered once you have gathered them 10 times together.
+- **Gathering loot from play.** Ore veins, herbs, and skinnable mobs start from Classic data and switch to what you and your friends gathered once you have gathered them 10 times together. If a record looks wrong, such as one herb listed under another, ProfessionBuddy hides it, and Review gathering loot in Settings lets you remove or keep it.
 
 The profession window covers Blacksmithing, Leatherworking, Tailoring, Engineering, Alchemy, Enchanting, Cooking, First Aid, and Mining and Smelting. Rogues get Poisons on both games. TBC Classic Anniversary adds Jewelcrafting. WoW: Forever adds Herbalism, Skinning, and Fishing. Gathering tooltips cover Mining, Herbalism, and Skinning on both games.
 
