@@ -3,7 +3,7 @@
 ## Notes: Cross-character profession management for WoW: Forever.
 ## IconTexture: Interface\Icons\INV_Camelot_Camping_WelcomingCampfire
 ## Author: m4ru
-## Version: 2.2.10
+## Version: 2.2.11
 ## SavedVariables: ProfBuddyDB
 ## OptionalDeps: Auctionator, TradeSkillMaster
 ## DefaultState: enabled
@@ -57,6 +57,7 @@ UI/CharacterPanel.lua
 UI/FriendsPanel.lua
 UI/GuildPanel.lua
 UI/OrdersPanel.lua
+UI/ColumnChooser.lua
 UI/ShufflePanel.lua
 UI/CratesView.lua
 UI/CooldownsPanel.lua
@@ -64,4 +65,5 @@ UI/MailHelper.lua
 UI/TradeSkillFrame.lua
 UI/Trainer.lua
 UI/ProfessionLink.lua
+UI/GatherReview.lua
 UI/Launcher.lua

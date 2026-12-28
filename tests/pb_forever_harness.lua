@@ -2408,11 +2408,11 @@ end
 print("  PASS F41 /pb bug: the last node, mob or corpse PB added gathering lines to, with what it showed, why, and the game's line; kept until it changes")
 
 -- F42: Phase 3b-4, ore vein and herb loot learned as you gather. A Mining
--- or Herbalism cast (Forever's OPEN_LOCK spells) names its node from the
--- tooltip under the cursor, else from the node tooltip PB drew in the last
--- 10 s; its loot window counts under that name. In combat (secret
--- tooltip) or for a node PB does not know, nothing is recorded, and a node
--- is never taken for a mob.
+-- or Herbalism cast (Forever's OPEN_LOCK spells) names its node from what
+-- the game says the cast was sent at (2.2.11), never from the cursor or the
+-- last node tooltip; its loot window counts under that name. No name, a
+-- secret one, a node PB does not know or two that disagree: nothing is
+-- recorded, and a node is never taken for a mob.
 do
     local real = { GetTime = GetTime, time = time, GetNumLootItems = GetNumLootItems,
                    GetLootSlotLink = GetLootSlotLink, GetLootSlotInfo = GetLootSlotInfo,
@@ -2429,67 +2429,129 @@ do
     local function item(id, name, qty) return { link = "|cffffffff|Hitem:" .. id .. "::::::::|h[" .. name .. "]|h|r", name = name, qty = qty } end
     local tl1 = _G.GameTooltipTextLeft1 or CreateFrame("Frame", "GameTooltipTextLeft1")
     rawset(tl1, "GetText", function(self) return self._text end)
-    local shown = true
-    rawset(GameTooltip, "IsShown", function() return shown end)
-    local function gather(spell, loot)
-        FIRE("UNIT_SPELLCAST_START", "player", "Cast-N", spell); now = now + 2
-        FIRE("UNIT_SPELLCAST_SUCCEEDED", "player", "Cast-N", spell); now = now + 0.5
+    rawset(GameTooltip, "IsShown", function() return true end)
+    local casts = 0
+    local function sent(target, spell, guid) FIRE("UNIT_SPELLCAST_SENT", "player", target, guid, spell) end
+    local function start(spell, guid) now = now + 0.2; FIRE("UNIT_SPELLCAST_START", "player", guid, spell) end
+    local function finish(spell, guid, loot)
+        now = now + 2; FIRE("UNIT_SPELLCAST_SUCCEEDED", "player", guid, spell); now = now + 0.5
         slots = loot
         FIRE("LOOT_OPENED", false, false); now = now + 10
+    end
+    -- one gather, the event sent twice as on Forever
+    local function gather(spell, target, loot)
+        casts = casts + 1
+        local guid = "Cast-" .. casts
+        sent(target, spell, guid); sent(target, spell, guid)
+        start(spell, guid)
+        finish(spell, guid, loot)
     end
     ProfBuddyDB.nodeLoot, ProfBuddyDB.gatheredMobs, ProfBuddyDB.lastGather = nil, nil, nil
     local mobsBefore = ProfBuddyDB.skinLoot
 
-    tl1._text = "Copper Vein"
-    gather(2575, { item(2770, "Copper Ore", 1), item(2835, "Rough Stone", 2) })
+    -- the cursor is on another vein, whose tooltip PB also drew last
+    tl1._text = "Tin Vein"
+    ProfBuddyDB.lastGather = { kind = "node", name = "Tin Vein", at = clock }
+    gather(2575, "Copper Vein", { item(2770, "Copper Ore", 1), item(2835, "Rough Stone", 2) })
     local r = ProfBuddyDB.nodeLoot and ProfBuddyDB.nodeLoot["Copper Vein"]
     EXPECT(r and r.n == 1 and r.prof == "Mining" and r.items[2770].c == 1 and r.items[2835].max == 2
-           and r.seenBy[ProfBuddy:PlayerKey()], "Copper Vein gather")
-    gather(10248, { item(2770, "Copper Ore", 1) })
+           and r.seenBy[ProfBuddy:PlayerKey()] and not ProfBuddyDB.nodeLoot["Tin Vein"], "Copper Vein gather")
+    gather(10248, "Copper Vein", { item(2770, "Copper Ore", 1) })
     EXPECT(r.n == 2 and r.items[2770].c == 2 and r.items[2835].c == 1, "a second gather (another Mining rank)")
     EXPECT(ProfBuddyDB.gatheredMobs == nil and ProfBuddyDB.skinLoot == mobsBefore, "a node taken for a mob")
+    -- herbs, with the cursor on another herb
+    tl1._text = "Mageroyal"
+    gather(2366, "Bruiseweed", { item(2453, "Bruiseweed", 2) })
+    local h = ProfBuddyDB.nodeLoot["Bruiseweed"]
+    EXPECT(h and h.n == 1 and h.prof == "Herbalism" and not ProfBuddyDB.nodeLoot["Mageroyal"], "Bruiseweed with the cursor on Mageroyal")
 
-    -- in combat the tooltip is secret: nothing, no error
+    -- no name, though the cursor and the last tooltip name a node: nothing
+    local function total() local n = 0; for _, x in pairs(ProfBuddyDB.nodeLoot) do n = n + x.n end return n end
+    local ore = { item(2770, "Copper Ore", 1) }
+    tl1._text = "Copper Vein"
+    ProfBuddyDB.lastGather = { kind = "node", name = "Copper Vein", at = clock }
+    gather(2575, nil, ore)
+    gather(2575, "", ore)
+    gather(2575, "Mystery Vein", ore)
+    gather(2575, "Bruiseweed", ore)   -- an herb is no Mining node
+    casts = casts + 1
+    start(2575, "Cast-" .. casts); finish(2575, "Cast-" .. casts, ore)   -- the event never came
+    EXPECT(total() == 3, "an unnamed node counted: " .. total())
+    -- a secret name, or a secret cast GUID: no error
     local SECRET = newproxy(true)
     getmetatable(SECRET).__index = function() error("secret indexed") end
+    getmetatable(SECRET).__eq = function() error("secret compared") end
     issecretvalue = function(v) return rawequal(v, SECRET) end
     local realType = type
     type = function(v) if rawequal(v, SECRET) then return "string" end return realType(v) end
-    tl1._text = SECRET
-    local okS, errS = pcall(gather, 2575, { item(2770, "Copper Ore", 1) })
+    -- looking a secret up in a table is an error in the game too
+    setmetatable(ProfBuddy.MiningNodes, { __index = function(_, k) if rawequal(k, SECRET) then error("secret key") end end })
+    local okS, errS = pcall(gather, 2575, SECRET, ore)
+    setmetatable(ProfBuddy.MiningNodes, nil)
+    EXPECT(okS and total() == 3 and ProfBuddyDB.gatheredMobs == nil, "a secret node: " .. tostring(errS))
+    okS, errS = pcall(function()
+        sent("Copper Vein", 2575, SECRET); start(2575, SECRET); finish(2575, SECRET, ore)
+        sent("Copper Vein", 2575, SECRET); FIRE("UNIT_SPELLCAST_FAILED", "player", SECRET, 2575)
+        start(2575, SECRET); finish(2575, SECRET, ore)
+    end)
     type = realType
     issecretvalue = nil
-    EXPECT(okS and r.n == 2 and ProfBuddyDB.gatheredMobs == nil, "a secret node: " .. tostring(errS))
+    EXPECT(okS and total() == 4 and r.n == 3, "a secret cast GUID: " .. tostring(errS) .. " " .. total())
 
-    -- the tooltip already gone: the node PB drew moments ago
-    shown = false
-    ProfBuddyDB.lastGather = { kind = "node", name = "Peacebloom", seen = clock - 3 }
-    gather(2366, { item(2447, "Peacebloom", 2) })
-    local h = ProfBuddyDB.nodeLoot["Peacebloom"]
-    EXPECT(h and h.n == 1 and h.prof == "Herbalism", "Peacebloom from the last node tooltip")
-    -- too old, or the wrong profession's node: nothing
-    ProfBuddyDB.lastGather.seen = clock - 30
-    gather(2366, { item(2447, "Peacebloom", 2) })
-    shown = true
-    tl1._text = "Peacebloom"
-    gather(2575, { item(2447, "Peacebloom", 2) })
-    tl1._text = "Mystery Vein"
-    gather(2575, { item(2770, "Copper Ore", 1) })
-    EXPECT(h.n == 1 and r.n == 2 and ProfBuddyDB.nodeLoot["Mystery Vein"] == nil, "a node that should not count")
+    -- a click that failed leaves no name behind for the next cast
+    sent("Copper Vein", 2575, "F1"); FIRE("UNIT_SPELLCAST_FAILED", "player", "F1", 2575)
+    start(2575, "F2"); finish(2575, "F2", ore)
+    EXPECT(total() == 4, "a failed click named the next cast")
+    sent("Copper Vein", 2575, "F3"); FIRE("UNIT_SPELLCAST_FAILED", "player", "F3", 2575)
+    sent("Tin Vein", 2575, "F4"); start(2575, "F4"); finish(2575, "F4", { item(2771, "Tin Ore", 1) })
+    EXPECT(total() == 5 and ProfBuddyDB.nodeLoot["Tin Vein"].n == 1, "the click after a failed one")
+    -- two nodes named with no word on which failed: nothing
+    sent("Copper Vein", 2575, "G1"); sent("Tin Vein", 2575, "G2"); start(2575, "G2"); finish(2575, "G2", ore)
+    EXPECT(total() == 5, "guessed between two nodes")
+    -- an old name is not used
+    sent("Copper Vein", 2575, "H1"); now = now + 6; start(2575, "H1"); finish(2575, "H1", ore)
+    EXPECT(total() == 5, "a name from 6 s ago")
+    -- clicking again during the cast, on the same vein or another: that
+    -- click fails and the cast under way still counts, under its own name
+    for i, other in ipairs({ "Copper Vein", "Tin Vein" }) do
+        local a, b = "J" .. i, "K" .. i
+        sent("Copper Vein", 2575, a); start(2575, a); now = now + 0.5
+        sent(other, 2575, b); FIRE("UNIT_SPELLCAST_FAILED", "player", b, 2575)
+        finish(2575, a, ore)
+        EXPECT(total() == 5 + i and r.n == 3 + i, "a second click on " .. other .. " during the cast")
+    end
+    -- the cast itself interrupted: its loot never comes, and a loot window
+    -- right after (a corpse) is not its
+    sent("Copper Vein", 2575, "L1"); start(2575, "L1"); FIRE("UNIT_SPELLCAST_INTERRUPTED", "player", "L1", 2575)
+    slots = ore; FIRE("LOOT_OPENED", false, false); now = now + 10
+    EXPECT(total() == 7, "an interrupted cast counted")
+    -- the first of two clicks fails, by its own cast GUID: the second names
+    sent("Copper Vein", 2575, "N1"); sent("Tin Vein", 2575, "N2"); FIRE("UNIT_SPELLCAST_FAILED", "player", "N1", 2575)
+    start(2575, "N2"); finish(2575, "N2", ore)
+    EXPECT(total() == 8 and ProfBuddyDB.nodeLoot["Tin Vein"].n == 2, "the second of two clicks")
+    -- a Mining click just before says nothing about a Herbalism cast
+    sent("Copper Vein", 2575, "P1"); sent("Bruiseweed", 2366, "P2"); start(2366, "P2")
+    finish(2366, "P2", { item(2453, "Bruiseweed", 1) })
+    EXPECT(total() == 9 and h.n == 2, "a Mining click named an herb")
+    -- never failed, never started: capped
+    for i = 1, 100 do sent("Copper Vein", 2575, "M" .. i) end
+    EXPECT(#ProfBuddy.Knowledge._sent <= 20, "clicks pile up")
+    now = now + 10
     -- an unnamed node with a corpse under the cursor and no loot source
     -- from the game: still not taken for that mob
     GetLootSourceInfo = nil
     local realGUID = UnitGUID
     UnitIsDead = function() return true end
     UnitGUID = function() return "Creature-0-1-2-3-3130-0000" end
-    gather(2575, { item(2770, "Copper Ore", 1) })
+    gather(2575, "Mystery Vein", ore)
     UnitGUID = realGUID
     UnitIsDead = function() return false end
-    EXPECT(ProfBuddyDB.gatheredMobs == nil, "an unnamed node recorded as a mob")
+    EXPECT(ProfBuddyDB.gatheredMobs == nil and total() == 9, "an unnamed node recorded as a mob")
     rawset(GameTooltip, "IsShown", nil)
+    ProfBuddyDB.lastGather = nil
     for k, v in pairs(real) do _G[k] = v end
 end
-print("  PASS F42 ore vein and herb loot learned as you gather: named from the tooltip or the last node tooltip, counted per node name, nothing in combat or for an unknown node, never taken for a mob")
+print("  PASS F42 ore vein and herb loot learned as you gather: named by the game's cast target, never the cursor or the last tooltip; nothing for a missing, secret, unknown, stale, failed or doubtful name; a second click keeps the cast; never taken for a mob")
 
 -- F43: the node tooltip gets its loot list (Classic data, or "seen N
 -- times" at 10 gathers, yours and friends'), once per tooltip, under the
@@ -13392,4 +13454,168 @@ print("  PASS F150 2.2.10 CD-H: 5 items get a Cooldowns section: you, alts, frie
 end)()
 print("  PASS F151 2.2.10: ROI is whole percents up to >999%, red for a loss, gray under the Settings amount, on the detail line, its tooltip and a sorted Shuffle column, not on the totals line")
 
-print("ALL FOREVER TESTS PASS (152)")
+-- F152 2.2.11: Scan and Scan list (Avo), tests/scan_buttons.lua
+dofile("tests/scan_buttons.lua")
+SCAN_BUTTON_TESTS(function()
+    C_TradeSkillUI.OpenTradeSkill(165)
+    TS_LIST_READY()
+    FLUSH()
+end)
+print("  PASS F152 2.2.11: Scan and Scan list: the items searched, who searches, the question, Stop, the auction house closing, Auctionator's names, error and few redraws, room in the header; Scan my materials as before")
+
+-- F153: 2.2.11: ore vein and herb records that look wrong (another node's
+-- main item, not in this node's own list) are left out of tooltips and of
+-- what is shared, saved data untouched, until the player picks in Settings,
+-- Review gathering loot.
+;(function()
+    local KN, GR, TSF = ProfBuddy.Knowledge, ProfBuddy.GatherReview, ProfBuddy.TradeSkillFrame
+    local realTime, clock = time, 50000
+    time = function() return clock end
+    local keepNode, keepShared = ProfBuddyDB.nodeLoot, ProfBuddyDB.knowledgeShared
+    local function it(c, min, max) return { c = c, min = min, max = max or min } end
+    local function fresh()
+        ProfBuddyDB.nodeLoot = {
+            Mageroyal = { n = 22, prof = "Herbalism", at = 100, seenBy = {},
+                          items = { [785] = it(20, 1, 3), [2452] = it(4, 1, 3), [2453] = it(2, 5, 6) } },
+            Peacebloom = { n = 1, prof = "Herbalism", at = 100, seenBy = {}, items = { [765] = it(1, 2) } },
+            ["Copper Vein"] = { n = 3, prof = "Mining", at = 100, seenBy = {},
+                                items = { [2770] = it(3, 1), [2835] = it(1, 1), [99999] = it(1, 1) } },
+        }
+        ProfBuddyDB.knowledgeShared = { ["Pal One-X"] = { records = {}, since = 5, at = clock, nodeLoot = {
+            Mageroyal = { n = 12, prof = "Herbalism", at = 90, items = { [785] = it(10, 1, 3), [2449] = it(2, 1, 4) } } } } }
+    end
+    -- the rule, over all of PB's lists: no node suspects its own items; a
+    -- side item, or one PB does not know, is never suspect
+    for node, idx in pairs(ProfBuddy.NodeLoot) do
+        for _, row in ipairs(ProfBuddy.NodeLootTables[idx]) do EXPECT(not KN:IsSuspect(node, row[1]), node .. " suspects its own " .. row[1]) end
+    end
+    EXPECT(KN:IsSuspect("Mageroyal", 2453) and KN:IsSuspect("Tin Vein", 2770) and KN:IsSuspect("Copper Vein", 785), "a wrong item not suspect")
+    EXPECT(not KN:IsSuspect("Earthroot", 2452) and not KN:IsSuspect("Copper Vein", 99999) and not KN:IsSuspect("Mystery Vein", 2770)
+           and not KN:IsSuspect("Ooze Covered Gold Vein", 2776), "a good item suspect")
+
+    -- tooltips: left out, with the gathers they came from
+    fresh()
+    local function rows(node)
+        local n, list = KN:LearnedLoot(node, "node")
+        local t = {}
+        for _, x in ipairs(list or {}) do t[#t + 1] = x[1] .. "=" .. x[2] end
+        return tostring(n) .. ":" .. table.concat(t, ",")
+    end
+    EXPECT(rows("Mageroyal") == "30:785=100,2452=13", "the tooltip's rows: " .. rows("Mageroyal"))
+    -- shared: left out, and a record with nothing else is not sent
+    local function share(since) return KN:BuildShare(since, {}, 10, 10, 10, 10, 10) end
+    local g = share(0).g
+    EXPECT(g.Mageroyal.n == 20 and #g.Mageroyal.i == 2 and g.Mageroyal.p == "Herbalism" and not g.Peacebloom
+           and g["Copper Vein"].n == 3 and #g["Copper Vein"].i == 3, "what is shared")
+    local M = ProfBuddyDB.nodeLoot.Mageroyal
+    EXPECT(M.n == 22 and M.items[2453].c == 2 and M.at == 100 and ProfBuddyDB.nodeLoot.Peacebloom.n == 1, "saved data changed by itself")
+
+    -- the login line: once, yours only
+    PRINTS = {}
+    GR._reminded = nil
+    FIRE("PLAYER_LOGIN"); FLUSH()
+    GR:Remind()
+    local said = 0
+    for _, l in ipairs(PRINTS) do if l:find("2 gathering loot records look wrong and are hidden", 1, true) then said = said + 1 end end
+    EXPECT(said == 1 and PRINTED("Review gathering loot"), "the login line, " .. said .. " times")
+
+    -- the window: every row ticked, the button counts; closing changes nothing
+    GR:Toggle()
+    local w = GR.window
+    if not w:IsShown() then w:Show() end
+    GR:Load()
+    local function shown() local t = {}; for _, x in ipairs(w.rows) do if x:IsShown() then t[#t + 1] = x end end return t end
+    local list = shown()
+    EXPECT(#list == 3 and #GR.own == 2 and #GR.friends == 1, "rows: " .. #list)
+    EXPECT(GR:RowText(GR.own[1]):find("^Mageroyal: .-, seen 2 times, 5 to 6 each$")
+           and GR:RowText(GR.own[2]):find("^Peacebloom: .-, seen 1 time, 2 each$"), "row text: " .. GR:RowText(GR.own[1]))
+    EXPECT(GR.own[1].ticked and GR.own[2].ticked and GR.friends[1].ticked, "not all ticked at the start")
+    local label
+    rawset(w.apply, "SetText", function(_, t) label = t end)
+    GR:UpdateButton()
+    EXPECT(label == "Remove 2", "button: " .. tostring(label))
+    local function click(row, on)
+        rawset(row, "GetChecked", function() return on end)
+        row:GetScript("OnClick")(row)
+        rawset(row, "GetChecked", nil)
+    end
+    click(list[1], false); EXPECT(label == "Remove 1", "button after one: " .. label)
+    click(list[2], false); EXPECT(label == "Keep 2", "button with none ticked: " .. label)
+    w:Hide()
+    EXPECT(M.n == 22 and M.items[2453] and not M.items[2453].kept and ProfBuddyDB.nodeLoot.Peacebloom, "closing changed something")
+    w:Show(); GR:Load()
+    EXPECT(GR.own[1].ticked and label == "Remove 2", "opened again: not all ticked")
+
+    -- remove Mageroyal's, keep Peacebloom's, show the friend's
+    click(list[2], false); click(list[3], false)
+    PRINTS = {}
+    GR:Apply()
+    EXPECT(PRINTED("removed 1, kept 1, changed 1 from friends"), "the result line: " .. table.concat(PRINTS, "|"))
+    EXPECT(M.items[2453] == nil and M.n == 20 and M.items[785].c == 20 and M.items[2452].c == 4 and M.at == clock, "Mageroyal after Remove")
+    local P = ProfBuddyDB.nodeLoot.Peacebloom
+    EXPECT(P.n == 1 and P.items[765].kept and P.at == clock, "Peacebloom after Keep")
+    EXPECT(ProfBuddyDB.knowledgeShared["Pal One-X"].nodeLoot.Mageroyal.items[2449].c == 2, "a friend's record changed")
+    -- friends get both again, the friend's row shows on the tooltip
+    g = share(100).g
+    EXPECT(g.Mageroyal.n == 20 and g.Peacebloom and g.Peacebloom.i[1][1] == 765 and not g["Copper Vein"], "not sent again")
+    EXPECT(rows("Mageroyal") == "32:785=94,2452=13,2449=6", "with the friend's shown: " .. rows("Mageroyal"))
+    -- never asked about again; the friend's stays listed, unticked
+    EXPECT(#GR.own == 0 and #GR.friends == 1 and not GR.friends[1].ticked and label == "Save", "after the choice")
+    P.items[765].c, P.n = 9, 9
+    EXPECT(#KN:SuspectLoot() == 0, "a kept record flagged again")
+    PRINTS = {}; GR._reminded = nil; GR:Remind()
+    EXPECT(#PRINTS == 0, "reminded about a friend's record: " .. table.concat(PRINTS, "|"))
+    -- the friend sends the record again: the choice holds; hide it again
+    KN:StoreShared("Pal One-X", { at = 95, records = {}, nodeLoot = { Mageroyal = { n = 13, at = 95, items = { [785] = it(10, 1, 3), [2449] = it(3, 1, 4) } } } })
+    EXPECT(rows("Mageroyal"):find("2449", 1, true), "the choice went with a new record")
+    GR:Load(); click(shown()[1], true); GR:Apply()
+    EXPECT(not rows("Mageroyal"):find("2449", 1, true) and GR.friends[1].hidden, "hidden again")
+    -- a record with only a wrong item goes entirely
+    fresh(); GR:Load(); GR:Apply()
+    EXPECT(ProfBuddyDB.nodeLoot.Peacebloom == nil and ProfBuddyDB.nodeLoot.Mageroyal.n == 20, "Peacebloom after Remove")
+    -- a gather while the window is open is counted, not lost
+    fresh(); GR:Load()
+    ProfBuddyDB.nodeLoot.Mageroyal.n, ProfBuddyDB.nodeLoot.Mageroyal.items[785].c = 23, 21
+    GR:Apply()
+    EXPECT(ProfBuddyDB.nodeLoot.Mageroyal.n == 21, "a gather while open: " .. ProfBuddyDB.nodeLoot.Mageroyal.n)
+    -- nothing wrong: says so
+    ProfBuddyDB.nodeLoot, ProfBuddyDB.knowledgeShared = nil, nil
+    GR:Load()
+    EXPECT(#shown() == 0 and w.empty:IsShown() and label == "Save", "nothing to review")
+    w:Hide()
+    -- the Settings button opens it
+    TSF:BuildSettingsPanel()
+    EXPECT(TSF.gatherReviewBtn, "no button in Settings")
+    TSF.gatherReviewBtn:GetScript("OnClick")(TSF.gatherReviewBtn)
+    EXPECT(w:IsShown(), "the button did not open the window")
+    w:Hide()
+    ProfBuddyDB.nodeLoot, ProfBuddyDB.knowledgeShared = keepNode, keepShared
+    time = realTime
+end)()
+print("  PASS F153 2.2.11: ore and herb records that look wrong: the rule, left out of tooltips and sharing, one login line, Review gathering loot (remove, keep, friends' shown or hidden, closing changes nothing), sent again after a choice")
+
+-- F154 2.2.11: the column chooser, tests/column_chooser.lua
+dofile("tests/column_chooser.lua")
+;(function()
+    local UI = ProfBuddy.UI
+    UI:Show()
+    for i, tab in ipairs(UI.frame.tabs) do if tab.name == "shuffle" then UI:SelectTab(i) end end
+    FLUSH()
+    COLUMN_CHOOSER_TESTS()
+    UI:Hide(); FLUSH()
+end)()
+print("  PASS F154 2.2.11: column chooser: today's places until used, every mix on both Shuffle views ends in place, button and right-click, sort moves off a hidden column, saved per view, Show all, menu closes")
+
+-- F155 2.2.11: since the 12-17 hotfix high herbs hold a bonus Black Lotus
+;(function()
+    local KN = ProfBuddy.Knowledge
+    for _, node in ipairs({ "Gromsblood", "Golden Sansam", "Dreamfoil", "Mountain Silversage", "Plaguebloom", "Icecap", "Black Lotus" }) do
+        EXPECT(ProfBuddy.NodeLoot[node], node .. " is not a node")
+        EXPECT(not KN:IsSuspect(node, 13468), "Black Lotus suspect on " .. node)
+    end
+    EXPECT(KN:IsSuspect("Mageroyal", 13468) and KN:IsSuspect("Copper Vein", 13468), "Black Lotus from a low herb or a vein not suspect")
+    EXPECT(KN:IsSuspect("Mountain Silversage", 8831), "another herb's item no longer suspect there")
+end)()
+print("  PASS F155 2.2.11: a bonus Black Lotus is kept on the high herbs, and suspect elsewhere")
+
+print("ALL FOREVER TESTS PASS (156)")
