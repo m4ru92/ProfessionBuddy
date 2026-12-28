@@ -4503,6 +4503,14 @@ do
     for _, g in pairs(D.groups) do EXPECT(g.skill == nil, "a Forever group carries a skill") end
     local g = TSF:DisenchantGroup(821)
     EXPECT(g and g.loot[1][1] == 10940, "item 821 is not in the Strange Dust group")
+    -- green off-hands and shields are armor: mostly dust, not essence
+    for _, id in ipairs({ 15938, 6223 }) do
+        local og = TSF:DisenchantGroup(id)
+        local top = og and og.loot[1]
+        for _, r in ipairs(og and og.loot or {}) do if r[2] > top[2] then top = r end end
+        local dust = { [10940] = true, [11083] = true, [11137] = true, [11176] = true, [16204] = true }
+        EXPECT(top and dust[top[1]] and top[2] >= 70, "item " .. id .. " does not disenchant mostly into dust")
+    end
     rawset(GameTooltip, "AddLine", nil); rawset(GameTooltip, "AddDoubleLine", nil); rawset(GameTooltip, "Show", nil)
     local lines = SHOW_ITEM_TOOLTIP(GameTooltip, 821)
     local head, dust

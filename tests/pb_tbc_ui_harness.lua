@@ -185,6 +185,13 @@ print("  PASS " .. TAG .. "6 Replace off: PB opens until the reload, then stays 
 -- U7: "Disenchants into" on TBC Anniversary: the skill line, grey when one
 -- of your characters has it (Enchanting 50 here), red when none does
 local D = PB.Disenchant
+for _, id in ipairs({ 15938, 6223 }) do   -- green off-hand and shield: armor results
+    local og = TSF:DisenchantGroup(id)
+    local top = og and og.loot[1]
+    for _, r in ipairs(og and og.loot or {}) do if r[2] > top[2] then top = r end end
+    local dust = { [10940] = true, [11083] = true, [11137] = true, [11176] = true, [16204] = true }
+    EXPECT(top and dust[top[1]] and top[2] >= 70, "item " .. id .. " does not disenchant mostly into dust")
+end
 EXPECT(D and D.source:find("^cmangos TBCDB ") and TSF:DisenchantGroup(821) and TSF:DisenchantGroup(21852),
        "TBC disenchant data not loaded")
 local tipLines = {}

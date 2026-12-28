@@ -2,6 +2,16 @@
 
 Every ProfessionBuddy release, newest first. Each entry lists what is new, what changed and what was fixed, and whether it works with older versions.
 
+## 2.3.0 - 2026-12-28
+
+Green shields and held off-hand items now show armor disenchant results.
+
+<!-- more -->
+
+**Fixed**
+
+- "Disenchants into" on green shields and held off-hand items showed mostly essence, like a weapon. It now shows mostly dust, like armor. On TBC Anniversary this also covers three green relics. Sushicats reported it on Mystical Orb of the Prophet.
+
 ## 2.2.11 - 2026-12-27
 
 Look up auction prices for a recipe, or for your whole recipe list, from the profession window. Choose which columns the Shuffle tab shows. On WoW: Forever, loot you gather is no longer recorded under the wrong herb or ore vein.

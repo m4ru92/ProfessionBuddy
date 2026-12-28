@@ -17,6 +17,11 @@ Anniversary the Enchanting skill the group needs (the most common
 RequiredDisenchantSkill of its items). WoW: Forever needs no Enchanting skill
 to disenchant, so its file has none.
 
+Green shields and off-hands: both databases point them at a weapon's
+loot group (mostly essence). They are armor, and logged disenchants give them
+armor results (mostly dust), so every green armor item in a weapon's group
+moves to the armor group with the same materials (armor_greens).
+
   --check   compare the databases baked into both files against the newest
             releases. Exits 0 = up to date, 10 = a newer database exists.
   --regen   rebuild one file (--source tbc|classic), validate known anchors,
@@ -152,6 +157,27 @@ def forever_estimates(groups, csvdir, build):
     for d in est: est[d].sort()
     return est, unmapped
 
+def armor_greens(items, loot):
+    """items with every green armor item that sits in a weapon's loot group
+    moved to the armor group with the same materials (the closest item level
+    when several match), and how many moved. A green group holding any green
+    weapon is a weapon's group."""
+    levels, weapon = collections.defaultdict(list), set()
+    for q, cl, il, d, _ in items.values():
+        if q != 2 or d not in loot: continue
+        levels[d].append(il)
+        if cl == 2: weapon.add(d)
+    mats = {d: frozenset(r[0] for r in G.loot_rows(d, loot, {}) if not r[4] and r[1] > 0) for d in levels}
+    out, moved = dict(items), 0
+    for e, (q, cl, il, d, sk) in items.items():
+        if q != 2 or cl != 4 or d not in weapon: continue
+        twins = [a for a in sorted(levels) if a not in weapon and mats[a] == mats[d]]
+        if not twins: G.die("no armor loot group matches weapon group %d" % d)
+        a = min(twins, key=lambda a: (max(min(levels[a]) - il, il - max(levels[a]), 0), -len(levels[a])))
+        out[e] = (q, cl, il, a, sk)
+        moved += 1
+    return out, moved
+
 def build(items, loot, meta, with_skill):
     """groups = group -> {skill, loot, items}; materials = itemID -> (name, q)."""
     groups, used = {}, set()
@@ -249,6 +275,8 @@ def regen(addon_dir, source, from_file, write, forever_csv=None):
             zipfile.ZipFile(io.BytesIO(raw)).extract("sqlite-dump/mangos.sqlite", tmp)
             items, loot, meta = classic_tables(os.path.join(tmp, "sqlite-dump", "mangos.sqlite"))
         label, path, anchors, with_skill, rel = "VMaNGOS db %s" % version, classic_path, CLASSIC_ANCHORS, False, "Data/Forever/Disenchant.lua"
+    items, moved = armor_greens(items, loot)
+    log("  %d green armor items moved from weapon groups to armor groups" % moved)
     groups, materials = build(items, loot, meta, with_skill)
     check_anchors(items, groups, anchors)
     n = sum(len(g["items"]) for g in groups.values())
