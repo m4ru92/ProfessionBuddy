@@ -68,7 +68,10 @@ local Comm = addon:NewModule("Comm")
 -- (Phase 3b-4): KNOW_REQ gains `g` (send your node loot); KNOW_DATA gains
 -- `g`, the loot per node name with its profession. A rev-11 peer ignores
 -- both and answers as before.
-local COMM_REV = 12
+-- rev 13 = WoW: Forever trainer ranks (2.3.0): KNOW_REQ gains `k` (send
+-- the profession ranks you saw trainers teach); KNOW_DATA gains `k`, per
+-- rank spell ID. A rev-12 peer ignores both and answers as before.
+local COMM_REV = 13
 addon.COMM_REV = COMM_REV
 
 local AceComm
@@ -146,6 +149,9 @@ local MAX_KNOW_PER_RECIPE = 12    -- trainers, or vendors, on one recipe
 local MAX_KNOW_PROFS      = 16
 local LOOT_MIN_REV        = 11
 local NODE_LOOT_MIN_REV   = 12
+local RANK_MIN_REV        = 13
+local MAX_KNOW_RANKS      = 100   -- profession ranks (Forever has 48)
+local MAX_KNOW_RANK_NPCS  = 40    -- trainers on one rank
 local MAX_KNOW_NODES      = 200   -- ore veins and herbs with loot (PB knows 51)
 local MAX_KNOW_SKIN_MOBS  = 1500  -- mobs with skinning loot (Classic has ~900 skinnable)
 local MAX_KNOW_SKIN_ITEMS = 12    -- items on one mob
@@ -2315,7 +2321,7 @@ function Comm:RequestKnowledge(peer)
     local since, profs = KN:RequestFor(peer)
     self._knowAskedProfs = self._knowAskedProfs or {}
     self._knowAskedProfs[peer] = profs
-    self:SendWhisper("KNOW_REQ", { since = since, profs = profs, s = true, g = true }, peer, "BULK")
+    self:SendWhisper("KNOW_REQ", { since = since, profs = profs, s = true, g = true, k = true }, peer, "BULK")
 end
 
 function Comm:HandleKnowReq(sender, data, distribution)
@@ -2343,7 +2349,8 @@ function Comm:HandleKnowReq(sender, data, distribution)
     if tier == "guild" then self:GuildServeBudget(now, true) end
     local loot, nodes = data.s == true, data.g == true
     self:SendWhisper("KNOW_DATA", KN:BuildShare(since, profs, MAX_KNOW_RECIPES, MAX_KNOW_PER_RECIPE,
-        loot and MAX_KNOW_SKIN_MOBS or nil, MAX_KNOW_SKIN_ITEMS, nodes and MAX_KNOW_NODES or nil),
+        loot and MAX_KNOW_SKIN_MOBS or nil, MAX_KNOW_SKIN_ITEMS, nodes and MAX_KNOW_NODES or nil,
+        data.k == true and MAX_KNOW_RANK_NPCS or nil),
         sender, "BULK")
 end
 
@@ -2362,7 +2369,7 @@ function Comm:HandleKnowData(sender, data, distribution)
     -- an older peer never sends that loot, so asking again stays a full ask
     local rev = sanInt(data._commrev, 0, 1000, 0)
     KN:StoreShared(sender, clean, { profs = profs, loot = rev >= LOOT_MIN_REV,
-        nodes = rev >= NODE_LOOT_MIN_REV })
+        nodes = rev >= NODE_LOOT_MIN_REV, ranks = rev >= RANK_MIN_REV })
     self:NotifyUIRefresh()
 end
 
@@ -2467,7 +2474,30 @@ function Comm:SanitizeKnowledge(data)
         return nil
     end)
     if loot == false or nodeLoot == false then return nil end
-    return { at = sanInt(data.at, 0, now + 86400, 0), records = records, loot = loot, nodeLoot = nodeLoot }
+    -- trainer ranks, only for a rank PB knows
+    local ranks
+    if data.k ~= nil then
+        if type(data.k) ~= "table" then return nil end
+        ranks = {}
+        local nK = 0
+        for rawID, rec in pairs(data.k) do
+            nK = nK + 1
+            if nK > MAX_KNOW_RANKS then return nil end
+            local id = sanID(rawID, 10^7)
+            if id and addon.Knowledge.RankOf(id) and type(rec) == "table" and type(rec.t) == "table" then
+                if #rec.t > MAX_KNOW_RANK_NPCS then return nil end
+                local out = { at = sanInt(rec.a, 0, now + 86400, 0), skill = sanInt(rec.l, 0, 450, 0),
+                              level = sanInt(rec.v, 0, 100, 0), teachers = {} }
+                for _, idx in ipairs(rec.t) do
+                    local n = npcs[sanID(idx, MAX_KNOW_NPCS) or 0]
+                    if n then out.teachers[n.id or n.name] = copyNpc(n) end
+                end
+                if next(out.teachers) then ranks[id] = out end
+            end
+        end
+    end
+    return { at = sanInt(data.at, 0, now + 86400, 0), records = records, loot = loot, nodeLoot = nodeLoot,
+             ranks = ranks }
 end
 
 ----------------------------------------------------------------------

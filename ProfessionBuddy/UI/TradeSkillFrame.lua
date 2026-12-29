@@ -2839,6 +2839,17 @@ function TSF:BuildHeader(parent)
 
     self.skillBar = bar
     self.skillBarText = barText
+    -- WoW: Forever: hover for the next rank and who teaches it. Clicks pass
+    -- through, so the window still drags by the bar.
+    if addon.Knowledge and addon.Knowledge.ShowRankTooltip then
+        bar:SetScript("OnEnter", function(b)
+            if state._isLinkedView then return end
+            addon.Knowledge:ShowRankTooltip(b, state.profName, state._viewCharKey, FactionHideOn())
+        end)
+        bar:SetScript("OnLeave", function() GameTooltip:Hide() end)
+        bar:SetMouseMotionEnabled(true)
+        bar:SetMouseClickEnabled(false)
+    end
     if linkRoom > 0 then self:BuildLinkButton(bar, linkX) end
 end
 

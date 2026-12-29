@@ -49,6 +49,13 @@
 -- knowledgeShared[peer].nodeShown[node][itemID] = true on a friend's
 -- that is shown anyway.
 --
+-- ProfBuddyDB.trainerRanks holds the profession ranks trainers listed
+-- (2.3.0), keyed by the rank's spell ID (Data/Forever/Ranks.lua):
+--   [spellID] = { skill, level = what the row asks for, at = time(),
+--                 teachers = { [npcID] = { name, zone, subZone, faction, seen } },
+--                 gone = { [npcID] = time() } }  -- opened, not listed there
+-- Peers share theirs as knowledgeShared[peer].ranks, without gone.
+--
 -- ProfBuddyDB.gatheredMobs[npcID] = "Mining" | "Herbalism" | "Engineering":
 -- a mob this account gathered from with one of Forever's corpse gathering
 -- spells other than Skinning. Local only.
@@ -273,6 +280,8 @@ function KN:TeachIndex()
     return index
 end
 
+local RankOf   -- set under "Profession ranks"
+
 -- The NPC the player is talking to, or nil.
 local function CurrentNpc()
     local name = UnitName("npc")
@@ -426,6 +435,14 @@ function KN:MergeSources(sources, recipeID, faction)
     return out
 end
 
+-- "Mak - Thunder Bluff, Spirit Rise  (from Friend)": one tooltip line.
+local function Place(npc)
+    local where = npc.zone or ""
+    if npc.subZone and npc.subZone ~= "" then where = where .. ", " .. npc.subZone end
+    local from = npc.from and ("  |cff888888(from " .. npc.from .. ")|r") or ""
+    return (npc.name or "?") .. (where ~= "" and (" - " .. where) or "") .. from
+end
+
 local function Money(copper)
     if not copper or copper <= 0 then return nil end
     if GetMoneyString then return GetMoneyString(copper) end
@@ -437,12 +454,7 @@ end
 function KN:TooltipLines(recipeID, faction)
     local e = self:Get(recipeID)
     local lines = {}
-    local function place(npc)
-        local where = npc.zone or ""
-        if npc.subZone and npc.subZone ~= "" then where = where .. ", " .. npc.subZone end
-        local from = npc.from and ("  |cff888888(from " .. npc.from .. ")|r") or ""
-        return (npc.name or "?") .. (where ~= "" and (" - " .. where) or "") .. from
-    end
+    local place = Place
     local trainers = Sorted(Combined(recipeID, "teachers"), faction)
     if #trainers > 0 then
         lines[#lines + 1] = "|cff00ff00Trainers|r"
@@ -1191,8 +1203,9 @@ end
 -- (from their synced record) and then ours, so viewing a friend's
 -- profession shows the trainers they saw; whether we want their skinning
 -- loot; and `since`, the newest record they sent us. A profession or the
--- loot (skinning, or nodes since 3b-4) we have not asked them for before
--- resets `since` to 0, or their older records for it would never come.
+-- loot (skinning, nodes since 3b-4, or trainer ranks since 2.3.0) we have
+-- not asked them for before resets `since` to 0, or their older records
+-- for it would never come.
 function KN:RequestFor(peer)
     local profs, seen = {}, {}
     local function add(prof)
@@ -1208,7 +1221,8 @@ function KN:RequestFor(peer)
     for _, prof in ipairs(self:OurProfessions()) do add(prof) end
     local shared = addon.db.knowledgeShared and addon.db.knowledgeShared[peer]
     local since = shared and shared.since or 0
-    if not (shared and shared.asked and shared.askedLoot and shared.askedNodes) then
+    if not (shared and shared.asked and shared.askedLoot and shared.askedNodes
+            and shared.askedRanks) then
         since = 0
     else
         for _, prof in ipairs(profs) do
@@ -1227,8 +1241,10 @@ end
 --     r = { [recipeID] = { a = at, l = learnLevel, t = { npc index },
 --                          v = { { npc index, itemID, price } }, i = true } },
 --     s = { [npcID] = { a = at, n = skins, i = { { itemID, c, min, max } } } },
---     g = { [node name] = { a = at, n = gathers, p = prof, i = { ... } } } }
-function KN:BuildShare(since, profs, maxRecipes, maxPerRecipe, maxMobs, maxItems, maxNodes)
+--     g = { [node name] = { a = at, n = gathers, p = prof, i = { ... } } },
+--     k = { [rank spell ID] = { a = at, l = skill, v = level, t = { npc index } } } }
+-- k only with maxRankNpcs, at most that many trainers a rank.
+function KN:BuildShare(since, profs, maxRecipes, maxPerRecipe, maxMobs, maxItems, maxNodes, maxRankNpcs)
     local RDB = addon.RecipeDB
     local npcs, index, r, newest, n = {}, {}, {}, since, 0
     local function ref(key, npc)
@@ -1289,12 +1305,27 @@ function KN:BuildShare(since, profs, maxRecipes, maxPerRecipe, maxMobs, maxItems
     end
     if maxMobs then share.s = lootOf(addon.db.skinLoot, maxMobs) end
     if maxNodes then share.g = lootOf(addon.db.nodeLoot, maxNodes, true) end
+    if maxRankNpcs then
+        share.k = {}
+        for id, e in pairs(addon.db.trainerRanks or {}) do
+            local prof, at = RankOf(id), e.at or 1
+            if prof and profs[prof] and at > since and e.skill and next(e.teachers or {}) then
+                local out = { a = at, l = e.skill, v = e.level, t = {} }
+                for key, npc in pairs(e.teachers) do
+                    if #out.t < maxRankNpcs then out.t[#out.t + 1] = ref(key, npc) end
+                end
+                share.k[id] = out
+                if at > share.at then share.at = at end
+            end
+        end
+    end
     return share
 end
 
 -- A sanitized KNOW_DATA (Comm:SanitizeKnowledge) from `peer`. `asked`,
 -- what our request named: { profs = { name, ... }, loot = true when the
--- peer can send skinning loot, nodes = true when it can send node loot }.
+-- peer can send skinning loot, nodes = true when it can send node loot,
+-- ranks = true when it can send trainer ranks }.
 function KN:StoreShared(peer, clean, asked)
     addon.db.knowledgeShared = addon.db.knowledgeShared or {}
     local all = addon.db.knowledgeShared
@@ -1309,11 +1340,16 @@ function KN:StoreShared(peer, clean, asked)
         shared.nodeLoot = shared.nodeLoot or {}
         for name, rec in pairs(clean.nodeLoot) do shared.nodeLoot[name] = rec end
     end
+    if clean.ranks then
+        shared.ranks = shared.ranks or {}
+        for id, rec in pairs(clean.ranks) do shared.ranks[id] = rec end
+    end
     if asked then
         shared.asked = {}
         for _, prof in ipairs(asked.profs or {}) do shared.asked[prof] = true end
         shared.askedLoot = asked.loot or nil
         shared.askedNodes = asked.nodes or nil
+        shared.askedRanks = asked.ranks or nil
     end
     shared.at = time()
     if (clean.at or 0) > (shared.since or 0) then shared.since = clean.at end
@@ -1341,6 +1377,184 @@ function KN:PrunePeers()
         table.sort(kept, function(a, b) return (all[a].at or 0) > (all[b].at or 0) end)
         for i = MAX_SHARED_PEERS + 1, #kept do all[kept[i]] = nil end
     end
+end
+
+----------------------------------------------------------------------
+-- Profession ranks (2.3.0): which trainer teaches Journeyman, Expert and
+-- Artisan, and the skill bar's "Next rank" tooltip.
+----------------------------------------------------------------------
+local RANK_NAMES = { "Apprentice", "Journeyman", "Expert", "Artisan" }
+local RANK_POINTS = 75
+-- Trainers listed in the tooltip before "and N more".
+local MAX_RANK_TRAINERS = 8
+-- Professions whose Expert and Artisan came from a book or a quest in
+-- Classic. Not known for Forever, so the tooltip says only "may".
+local MAYBE_NO_TRAINER = { Cooking = true, ["First Aid"] = true, Fishing = true }
+
+local rankIndex
+-- spell ID -> profession name, rank 1 to 4. nil when it is no rank.
+function RankOf(spellID)
+    if not rankIndex then
+        rankIndex = {}
+        for prof, ids in pairs(addon.ProfRankSpells or {}) do
+            for rank, id in ipairs(ids) do rankIndex[id] = { prof, rank } end
+        end
+    end
+    local r = rankIndex[spellID]
+    if r then return r[1], r[2] end
+end
+KN.RankOf = RankOf
+
+-- The rank a skill maximum stands for: 75 is 1, 300 is 4, none is 0.
+local function RankAtMax(maxSkill)
+    return math.min(#RANK_NAMES, math.floor((maxSkill or 0) / RANK_POINTS + 0.5))
+end
+
+-- Save the rank rows of the open trainer: { [spellID] = { skill, level } }.
+-- A rank above the player's own that a trainer of that profession does not
+-- list is not taught there. One at or below it proves nothing: the game may
+-- leave a rank you have off the list. Nor does a list with a row the game
+-- gave no spell ID for (complete = false): that row may be the rank.
+function KN:RecordRanks(ranks, key, npc, complete)
+    if not next(ranks) then return end
+    addon.db.trainerRanks = addon.db.trainerRanks or {}
+    local store, now, profs = addon.db.trainerRanks, time(), {}
+    for id, need in pairs(ranks) do
+        local e = store[id] or {}
+        store[id] = e
+        e.skill, e.level, e.at = need.skill or 0, need.level or 0, now
+        e.teachers = e.teachers or {}
+        e.teachers[key] = Copy(npc)
+        if e.gone then e.gone[key] = nil end
+        profs[(RankOf(id))] = true
+    end
+    if not complete then return end
+    local char = addon.db.characters and addon.db.characters[addon:PlayerKey()]
+    for prof in pairs(profs) do
+        local have = char and char.professions and char.professions[prof]
+        for rank = RankAtMax(have and have.maxSkill) + 1, #RANK_NAMES do
+            local id = addon.ProfRankSpells[prof][rank]
+            if not ranks[id] then
+                local e = store[id] or {}
+                store[id] = e
+                if e.teachers and e.teachers[key] then
+                    e.teachers[key] = nil
+                    e.at = now   -- so friends get the shorter list
+                end
+                e.gone = e.gone or {}
+                e.gone[key] = now
+            end
+        end
+    end
+end
+
+-- What a rank asks for: skill, level (0 = nothing), as you saw it, else
+-- as the peer who saw it last did, else as the built-in trainers list it.
+-- nil for a part nobody has seen.
+function KN:RankNeed(id)
+    local own = addon.db.trainerRanks and addon.db.trainerRanks[id]
+    if own and own.skill then return own.skill, own.level end
+    local best
+    for _, shared in pairs(addon.db.knowledgeShared or {}) do
+        local p = shared.ranks and shared.ranks[id]
+        if p and p.skill and (not best or (p.at or 0) > (best.at or 0)) then best = p end
+    end
+    if best then return best.skill, best.level end
+    for _, npc in pairs(addon.RankTrainers or {}) do
+        if npc.ranks[id] then return npc.ranks[id], nil end
+    end
+end
+
+-- Every trainer known to teach a rank, one per NPC: yours, then peers'
+-- (`from`, the most recent sighting), then the built-in ones (`builtIn`).
+-- Where you saw that a trainer does not list it, older word is left out.
+function KN:RankTeachers(id)
+    local own = addon.db.trainerRanks and addon.db.trainerRanks[id]
+    local gone, out = own and own.gone or {}, {}
+    for key, npc in pairs(own and own.teachers or {}) do out[key] = npc end
+    for peer, shared in pairs(addon.db.knowledgeShared or {}) do
+        local p = shared.ranks and shared.ranks[id]
+        local at = p and p.at or 0
+        for key, npc in pairs(p and p.teachers or {}) do
+            local have = out[key]
+            if not (gone[key] and gone[key] >= at)
+               and (not have or (have.from and at > have._at)) then
+                local c = Copy(npc)
+                c.from, c._at = addon:ShortName(peer), at
+                out[key] = c
+            end
+        end
+    end
+    for key, npc in pairs(addon.RankTrainers or {}) do
+        if npc.ranks[id] and not out[key] and not gone[key] then
+            out[key] = { name = npc.name, zone = npc.zone, subZone = npc.subZone,
+                         faction = npc.faction, builtIn = true }
+        end
+    end
+    return out
+end
+
+-- The skill bar's tooltip: a title and { text, r, g, b } lines, or nil for
+-- a profession without ranks. skill, maxSkill: 0 when not learned.
+-- faction: the character's side when the other side's trainers are hidden.
+function KN:RankLines(prof, skill, maxSkill, level, faction)
+    local ids = addon.ProfRankSpells and addon.ProfRankSpells[prof]
+    if not ids then return nil end
+    local rank = RankAtMax(maxSkill) + 1
+    if rank > #RANK_NAMES then
+        return prof, { { RANK_NAMES[#RANK_NAMES] .. " is the highest rank.", 0.6, 0.6, 0.6 } }
+    end
+    local id, lines = ids[rank], {}
+    local function add(text, r, g, b) lines[#lines + 1] = { text, r, g, b } end
+    local function need(label, have, want)
+        if not want or want <= 0 then return end
+        if have >= want then add(label .. ": " .. have .. " / " .. want, 0.3, 1, 0.3)
+        else add(label .. ": " .. have .. " / " .. want, 1, 0.3, 0.3) end
+    end
+    local wantSkill, wantLevel = self:RankNeed(id)
+    need("Skill", skill or 0, wantSkill)
+    need("Level", level or 0, wantLevel)
+    if wantSkill == nil then add("The skill it needs has not been seen yet.", 0.6, 0.6, 0.6) end
+    local all = self:RankTeachers(id)
+    local list = Sorted(all, faction)
+    if #list > 0 then
+        add("Trainers", 0, 1, 0)
+        for i = 1, math.min(#list, MAX_RANK_TRAINERS) do
+            add("  " .. Place(list[i]) .. (list[i].builtIn and "  |cff888888(built in)|r" or ""), 1, 1, 1)
+        end
+        if #list > MAX_RANK_TRAINERS then
+            add("  and " .. (#list - MAX_RANK_TRAINERS) .. " more", 0.6, 0.6, 0.6)
+        end
+    else
+        add(next(all) and "Only seen at the other faction's trainers." or "No trainer seen yet.", 0.6, 0.6, 0.6)
+        if rank >= 3 and MAYBE_NO_TRAINER[prof] then
+            add("It may come from a book or quest.", 0.6, 0.6, 0.6)
+        end
+    end
+    return "Next rank: " .. RANK_NAMES[rank] .. " " .. prof, lines
+end
+
+-- Whose rank the skill bar shows: skill, maxSkill, level, faction. charKey
+-- nil is you. nil for a friend's or guildmate's profession.
+function KN:RankStatus(prof, charKey)
+    local key = charKey or addon:PlayerKey()
+    local char = addon.db.characters and addon.db.characters[key]
+    if char and char.isRemote then return nil end
+    local p = char and char.professions and char.professions[prof] or {}
+    local mine = key == addon:PlayerKey()
+    return p.skillLevel or 0, p.maxSkill or 0, (mine and UnitLevel("player")) or (char and char.level) or 0,
+           (char and char.faction) or UnitFactionGroup("player")
+end
+
+function KN:ShowRankTooltip(owner, prof, charKey, hideOther)
+    local skill, maxSkill, level, faction = self:RankStatus(prof, charKey)
+    if not skill then return end
+    local title, lines = self:RankLines(prof, skill, maxSkill, level, hideOther and faction or nil)
+    if not title then return end
+    GameTooltip:SetOwner(owner, "ANCHOR_BOTTOM")
+    GameTooltip:SetText(title, 1, 0.82, 0)
+    for _, l in ipairs(lines) do GameTooltip:AddLine(l[1], l[2], l[3], l[4]) end
+    GameTooltip:Show()
 end
 
 ----------------------------------------------------------------------
@@ -1373,8 +1587,13 @@ function KN:CaptureTrainer()
     local key, npc = CurrentNpc()
     if not key then return 0 end
     local recorded = 0
+    local ranks, complete = {}, true
     for i = 1, n do
         local id, rank = ReadService(i)
+        if not id then complete = false end
+        if id and RankOf(id) then
+            ranks[id] = { skill = rank, level = tonumber((select(4, GetTrainerServiceInfo(i)))) }
+        end
         -- Only a recipe PB has data for: a trainer also lists profession
         -- ranks ("Journeyman Tailoring") and, on a class trainer, spells.
         local ref = id and RDB.spellToRecipe[id]
@@ -1386,6 +1605,7 @@ function KN:CaptureTrainer()
             recorded = recorded + 1
         end
     end
+    self:RecordRanks(ranks, key, npc, complete)
     return recorded
 end
 

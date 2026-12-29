@@ -1073,7 +1073,7 @@ print("  PASS F25 first-open prompt (Escape asks again next session); Learn as y
 -- sighting counts as seen); removing the contact or 30 days drops it
 local Comm = ProfBuddy.Comm
 local AS = LibStub("AceSerializer-3.0")
-EXPECT(ProfBuddy.COMM_REV == 12, "COMM_REV is " .. tostring(ProfBuddy.COMM_REV))
+EXPECT(ProfBuddy.COMM_REV == 13, "COMM_REV is " .. tostring(ProfBuddy.COMM_REV))
 local SENT = {}
 local realWhisper = Comm.SendWhisper
 Comm.SendWhisper = function(_, t, d, target, prio) SENT[#SENT + 1] = { t = t, d = d, to = target, prio = prio } end
@@ -2142,7 +2142,7 @@ do
     -- the round trip, as if Pal sent it
     Comm._knowPending[PAL] = time()
     Comm._knowAskedProfs = { [PAL] = req.d.profs }
-    share._type, share._commrev = "KNOW_DATA", 12
+    share._type, share._commrev = "KNOW_DATA", 13
     deliver(PAL, share)
     local fs = ProfBuddyDB.knowledgeShared[PAL]
     EXPECT(fs and fs.loot and fs.loot[3130] and fs.loot[3130].n == 3 and fs.loot[3130].items[2318].max == 2,
@@ -13649,4 +13649,8 @@ dofile("tests/mail_button.lua")
 MAIL_BUTTON_TESTS(false)
 print("  PASS F156 2.3.0: the mail PB button sits in the title bar above its art, its menu opens down and right, and a pick fills the To field")
 
-print("ALL FOREVER TESTS PASS (157)")
+-- F157 2.3.0: trainer ranks, tests/trainer_ranks.lua
+dofile("tests/trainer_ranks.lua")
+print("  PASS F157 2.3.0: trainer ranks: saved from a trainer, a rank not listed drops that trainer, shared with k, junk refused, a rev-12 peer asked again in full, the skill bar tooltip at every rank")
+
+print("ALL FOREVER TESTS PASS (158)")
