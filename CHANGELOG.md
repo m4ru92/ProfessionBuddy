@@ -4,7 +4,7 @@ Every ProfessionBuddy release, newest first. Each entry lists what is new, what 
 
 ## 2.3.0 - 2026-12-28
 
-Green shields and held off-hand items now show armor disenchant results, and on WoW: Forever, items whose quality or level Forever changed show results to match.
+Green shields and held off-hand items now show armor disenchant results, and on WoW: Forever, items whose quality or level Forever changed show results to match. The mail window's PB button no longer sits under the postage.
 
 <!-- more -->
 
@@ -15,6 +15,7 @@ Green shields and held off-hand items now show armor disenchant results, and on 
 - WoW: Forever: nine items that can't be disenchanted there, such as Lucky Fishing Hat, no longer show disenchant results.
 - WoW: Forever: nine level 15 blue items, such as Glowing Copper Boots, showed no disenchant results. They now show Small Glimmering Shard, marked as an estimate.
 - TBC Anniversary: the Thero-shan set, Rockfist, and Stormshroud Gloves showed the wrong disenchant materials, and three High Warlord's items that can't be disenchanted showed results.
+- The PB contacts button on the Send Mail window was covered by the postage text once postage reached 1 silver. It is now at the left end of the title bar.
 
 ## 2.2.11 - 2026-12-27
 

@@ -3266,4 +3266,9 @@ dofile("tests/column_chooser.lua")
 end)()
 print("  PASS " .. TAG .. "59 2.2.11 on TBC Anniversary: column chooser on Vendor shuffle")
 
-print("ALL TBC WINDOW TESTS PASS (" .. LOOK .. ", 59)")
+-- U60 2.3.0: the mail PB button, tests/mail_button.lua
+dofile("tests/mail_button.lua")
+MAIL_BUTTON_TESTS(true)
+print("  PASS " .. TAG .. "60 2.3.0 on TBC Anniversary: the mail PB button sits in the title bar above its art, at ElvUI's title height too, its menu opens down and right, and a pick fills the To field")
+
+print("ALL TBC WINDOW TESTS PASS (" .. LOOK .. ", 60)")

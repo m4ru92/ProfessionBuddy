@@ -1,6 +1,6 @@
 ----------------------------------------------------------------------
 -- ProfessionBuddy  --  UI/MailHelper.lua
--- Mail recipient helper: a small "PB" button next to the mail "To" field opens a
+-- Mail recipient helper: a small "PB" button in the Send Mail title bar opens a
 -- menu of your saved contacts (favorites first) to fill the recipient without
 -- typing. Attached to the default Send Mail frame; no change to the crowded
 -- Friends/Guild rows.
@@ -117,25 +117,36 @@ local function showMenu(anchor)
     m:SetHeight(24 + n * ROW_H + 8)
     m:ClearAllPoints()
     if addon.UI and addon.UI.MatchScale then addon.UI:MatchScale(m, anchor) end
-    m:SetPoint("TOPRIGHT", anchor, "BOTTOMRIGHT", 0, -2)
+    -- Down and to the right: the button is at the window's left end.
+    m:SetPoint("TOPLEFT", anchor, "BOTTOMLEFT", 0, -2)
     m:Show()
 end
 
--- The PB button aligns with the To field, but the field's box geometry differs by
--- skin: the default InputBoxTemplate frame runs a little below its text (so it
--- wants a few px up), while ElvUI reskins it to a tighter box (so a plain center
--- is right). Pick per environment and re-apply on show, so it lands correctly
--- whether or not a skin loaded or reskinned the field after us.
+-- The PB button sits at the left end of the title bar, between the round
+-- portrait and the title. Beside the To field, the postage text grew over it
+-- once postage reached silver. The other end, by the close button, is where TSM
+-- and Postal put theirs. Re-applied on show, for a skin that loads after us.
+local BTN_X, BTN_Y = 62, -11
 local function positionMailButton()
     local btn = MH._btn
-    if not (btn and SendMailNameEditBox) then return end
-    -- Detect ElvUI by its global table (set whenever ElvUI is loaded). This does
-    -- NOT use IsAddOnLoaded, which is gone from the 2.5.6 Anniversary client
-    -- (moved to C_AddOns) and silently returned nil, leaving the button on the
-    -- base-UI offset in ElvUI.
-    local y = _G.ElvUI and 0 or 3
+    if not btn then return end
+    -- TBC Anniversary: ElvUI lowers the title and anchors it to the window's
+    -- top, so follow it. Blizzard's own title anchors to the center.
+    local y = BTN_Y
+    if SendMailTitleText then
+        local _, _, relPoint, _, titleY = SendMailTitleText:GetPoint(1)
+        if relPoint == "TOP" and type(titleY) == "number" then y = titleY end
+    end
     btn:ClearAllPoints()
-    btn:SetPoint("LEFT", SendMailNameEditBox, "RIGHT", 4, y)
+    btn:SetPoint("LEFT", SendMailFrame, "TOPLEFT", BTN_X, y)
+    -- The title bar's art is drawn hundreds of levels above the window, and
+    -- would cover the button.
+    local level = SendMailFrame:GetFrameLevel() + 10
+    for _, key in ipairs({ "NineSlice", "TitleContainer" }) do
+        local part = MailFrame and MailFrame[key]
+        if part and part.GetFrameLevel then level = math.max(level, part:GetFrameLevel() + 1) end
+    end
+    btn:SetFrameLevel(level)
 end
 
 function MH:Init()
@@ -144,7 +155,7 @@ function MH:Init()
     if not (SendMailFrame and SendMailNameEditBox) then return end
     if self._btn then return end
     local btn = CreateFrame("Button", "ProfBuddyMailButton", SendMailFrame, "UIPanelButtonTemplate")
-    btn:SetSize(28, 20)
+    btn:SetSize(28, 18)
     btn:SetText("PB")
     btn:SetNormalFontObject(GameFontNormalSmall)
     btn:SetHighlightFontObject(GameFontHighlightSmall)
@@ -158,7 +169,5 @@ function MH:Init()
     btn:SetScript("OnLeave", function() GameTooltip:Hide() end)
     self._btn = btn
     positionMailButton()
-    -- Re-apply on each open: ElvUI (or another skin) may have loaded or reskinned
-    -- the To field after our Init ran.
     if SendMailFrame.HookScript then SendMailFrame:HookScript("OnShow", positionMailButton) end
 end

@@ -13644,4 +13644,9 @@ print("  PASS F154 2.2.11: column chooser: today's places until used, every mix 
 end)()
 print("  PASS F155 2.2.11: a bonus Black Lotus is kept on the high herbs, and suspect elsewhere")
 
-print("ALL FOREVER TESTS PASS (156)")
+-- F156 2.3.0: the mail PB button, tests/mail_button.lua
+dofile("tests/mail_button.lua")
+MAIL_BUTTON_TESTS(false)
+print("  PASS F156 2.3.0: the mail PB button sits in the title bar above its art, its menu opens down and right, and a pick fills the To field")
+
+print("ALL FOREVER TESTS PASS (157)")
