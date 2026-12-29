@@ -4519,6 +4519,11 @@ do
         for _, r in ipairs(cg and cg.loot or {}) do if r[2] > top[2] then top = r end end
         EXPECT(top and top[1] == mat and est == true, "item " .. id .. " still uses its 1.12 quality or level")
     end
+    -- a level 15 blue, below any blue the 1.12 database lists
+    for _, id in ipairs({ 250482, 250620, 250621, 252424, 252425, 252426, 252427, 253885, 253887 }) do
+        local cg, est = TSF:DisenchantGroup(id)
+        EXPECT(cg and cg.loot[1][1] == 10978 and est == true, "level 15 blue " .. id .. " has no Small Glimmering Shard estimate")
+    end
     -- items Forever cannot disenchant have no result: flagged, or no longer
     -- armor or a weapon
     for _, id in ipairs({ 12185, 18984, 18986, 19972, 20487, 20488, 21326, 23558, 23570 }) do

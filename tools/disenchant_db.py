@@ -60,6 +60,20 @@ import gather_db as G
 TBC_ANCHORS = [((2, 4, 18), 10940), ((2, 4, 105), 22445), ((4, 4, 115), 22450)]
 CLASSIC_ANCHORS = [((2, 4, 18), 10940), ((3, 4, 60), 14344)]
 
+# TBC Anniversary items cmangos puts in the wrong group, checked against the
+# client's own item tables (2.5.6.71321): item -> (group it lists, right group
+# or None for no result). The first five carry the client's no-disenchant flag;
+# the rest sit in another item level's or quality's group than every other item
+# of their quality, type and level range.
+TBC_FIXES = {
+    20487: (65, None), 20488: (65, None),                       # deprecated hunter / druid epics
+    23459: (65, None), 23461: (65, None), 23462: (65, None),    # High Warlord's
+    7948: (4, 5), 7951: (4, 5), 7949: (4, 6), 7952: (4, 6), 7950: (4, 7),   # Thero-shan
+    11743: (29, 47),    # Rockfist: a blue in a green weapon group
+    21278: (48, 47),    # Stormshroud Gloves
+    9888: (7, 6),       # Deprecated Elven Protector
+}
+
 def log(m): print(m, flush=True)
 
 def paths(addon_dir):
@@ -155,6 +169,13 @@ def forever_estimates(groups, items, csvdir, build):
     for e, fg, _ in cand:
         if e in listed and e not in changed: votes[fg][listed[e]] += 1
     to_vm = {fg: v.most_common(1)[0][0] for fg, v in votes.items()}
+    # A Forever group with no listed item (level 5 to 15 blues) uses the next
+    # level range up of the same quality and type
+    for g in sorted(idl, key=lambda g: -g["MinLevel"]):
+        if g["ID"] in to_vm: continue
+        up = [h for h in idl if h["Quality"] == g["Quality"] and h["Class"] == g["Class"]
+              and h["MinLevel"] > g["MaxLevel"] and h["ID"] in to_vm]
+        if up: to_vm[g["ID"]] = to_vm[min(up, key=lambda h: h["MinLevel"])["ID"]]
     est, unmapped = collections.defaultdict(list), 0
     for e, fg, flagged in cand:
         if e in listed or flagged: continue
@@ -194,6 +215,17 @@ def armor_greens(items, loot):
         out[e] = (q, cl, il, a, sk)
         moved += 1
     return out, moved
+
+def tbc_fixes(items):
+    """items with TBC_FIXES applied. Stops when cmangos no longer lists an
+    item where the fix expects it, so a stale fix is noticed."""
+    out = dict(items)
+    for e, (was, now) in TBC_FIXES.items():
+        if e not in out or out[e][3] != was:
+            G.die("TBC_FIXES: item %d is in group %s, not %d" % (e, out[e][3] if e in out else None, was))
+        if now is None: del out[e]
+        else: out[e] = out[e][:3] + (now,) + out[e][4:]
+    return out
 
 def build(items, loot, meta, with_skill):
     """groups = group -> {skill, loot, items}; materials = itemID -> (name, q)."""
@@ -295,6 +327,9 @@ def regen(addon_dir, source, from_file, write, forever_csv=None):
         label, path, anchors, with_skill, rel = "VMaNGOS db %s" % version, classic_path, CLASSIC_ANCHORS, False, "Data/Forever/Disenchant.lua"
     items, moved = armor_greens(items, loot)
     log("  %d green armor items moved from weapon groups to armor groups" % moved)
+    if source == "tbc":
+        items = tbc_fixes(items)
+        log("  %d items cmangos lists wrongly fixed" % len(TBC_FIXES))
     groups, materials = build(items, loot, meta, with_skill)
     check_anchors(items, groups, anchors)
     n = sum(len(g["items"]) for g in groups.values())

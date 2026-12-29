@@ -13,6 +13,8 @@ Green shields and held off-hand items now show armor disenchant results, and on 
 - "Disenchants into" on green shields and held off-hand items showed mostly essence, like a weapon. It now shows mostly dust, like armor. On TBC Anniversary this also covers three green relics. Sushicats reported it on Mystical Orb of the Prophet.
 - WoW: Forever: items whose quality or item level Forever changed showed results for their old values. A green item that is now blue, such as Orb of Soran'ruk, showed mostly dust or essence instead of a shard. Some blue items new in Forever, such as Veteran's Chain Shirt, had the same problem. The results now follow Forever's values and are marked as an estimate.
 - WoW: Forever: nine items that can't be disenchanted there, such as Lucky Fishing Hat, no longer show disenchant results.
+- WoW: Forever: nine level 15 blue items, such as Glowing Copper Boots, showed no disenchant results. They now show Small Glimmering Shard, marked as an estimate.
+- TBC Anniversary: the Thero-shan set, Rockfist, and Stormshroud Gloves showed the wrong disenchant materials, and three High Warlord's items that can't be disenchanted showed results.
 
 ## 2.2.11 - 2026-12-27
 

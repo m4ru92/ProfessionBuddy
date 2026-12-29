@@ -192,6 +192,17 @@ for _, id in ipairs({ 15938, 6223 }) do   -- green off-hand and shield: armor re
     local dust = { [10940] = true, [11083] = true, [11137] = true, [11176] = true, [16204] = true }
     EXPECT(top and dust[top[1]] and top[2] >= 70, "item " .. id .. " does not disenchant mostly into dust")
 end
+-- items cmangos lists in the wrong group (disenchant_db.py TBC_FIXES): each
+-- gives its own level's essence or shard, and five give nothing
+for id, mat in pairs({ [7948] = 11134, [7951] = 11134, [7949] = 11135, [7952] = 11135, [7950] = 11174,
+                       [9888] = 11135, [11743] = 14343, [21278] = 14343 }) do
+    local fg, has = TSF:DisenchantGroup(id), false
+    for _, r in ipairs(fg and fg.loot or {}) do has = has or r[1] == mat end
+    EXPECT(has, "item " .. id .. " does not give item " .. mat)
+end
+for _, id in ipairs({ 20487, 20488, 23459, 23461, 23462 }) do
+    EXPECT(TSF:DisenchantGroup(id) == nil, "item " .. id .. " can't be disenchanted but shows a result")
+end
 EXPECT(D and D.source:find("^cmangos TBCDB ") and TSF:DisenchantGroup(821) and TSF:DisenchantGroup(21852),
        "TBC disenchant data not loaded")
 local tipLines = {}
