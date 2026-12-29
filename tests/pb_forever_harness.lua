@@ -4511,6 +4511,19 @@ do
         local dust = { [10940] = true, [11083] = true, [11137] = true, [11176] = true, [16204] = true }
         EXPECT(top and dust[top[1]] and top[2] >= 70, "item " .. id .. " does not disenchant mostly into dust")
     end
+    -- items Forever changed use Forever's quality and level, marked estimate:
+    -- blue on Forever gives a shard, level 46 gives Dream Dust
+    for id, mat in pairs({ [6898] = 10978, [4125] = 11176 }) do
+        local cg, est = TSF:DisenchantGroup(id)
+        local top = cg and cg.loot[1]
+        for _, r in ipairs(cg and cg.loot or {}) do if r[2] > top[2] then top = r end end
+        EXPECT(top and top[1] == mat and est == true, "item " .. id .. " still uses its 1.12 quality or level")
+    end
+    -- items Forever cannot disenchant have no result: flagged, or no longer
+    -- armor or a weapon
+    for _, id in ipairs({ 12185, 18984, 18986, 19972, 20487, 20488, 21326, 23558, 23570 }) do
+        EXPECT(TSF:DisenchantGroup(id) == nil, "item " .. id .. " can't be disenchanted but shows a result")
+    end
     rawset(GameTooltip, "AddLine", nil); rawset(GameTooltip, "AddDoubleLine", nil); rawset(GameTooltip, "Show", nil)
     local lines = SHOW_ITEM_TOOLTIP(GameTooltip, 821)
     local head, dust

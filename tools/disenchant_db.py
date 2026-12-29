@@ -38,8 +38,10 @@ or purple quality that VMaNGOS does not list, and that Forever does not flag
 as not disenchantable (ItemSparse Flags_0 0x8000), goes in as an estimate:
 Forever's own disenchant group for its quality, item level and type picks
 it, and the materials are those of the VMaNGOS group most of that Forever
-group's listed items use. The tooltip marks these as an estimate. --check
-also compares the Forever build the estimates came from with the baked one.
+group's listed items use. A listed item whose quality, type or item level
+Forever changed is placed the same way, and one Forever cannot disenchant is
+left out. The tooltip marks the placed items as an estimate. --check also
+compares the Forever build the estimates came from with the baked one.
 
 Usage:
   python tools/disenchant_db.py --check [--addon-dir <path>]
@@ -123,9 +125,12 @@ def forever_table(csvdir, build, name):
         text = raw.decode("utf-8")
     return list(csv.DictReader(io.StringIO(hotfixes.patch_text(text, name, build), newline="")))
 
-def forever_estimates(groups, csvdir, build):
+def forever_estimates(groups, items, csvdir, build):
     """{vmangos group: [itemID, ...]} for Forever's disenchantable armor and
-    weapons that VMaNGOS does not list, by Forever's own disenchant groups."""
+    weapons that VMaNGOS does not list, by Forever's own disenchant groups.
+    A listed item whose quality, type or item level Forever changed leaves
+    its group in `groups` and is placed the same way. One that Forever
+    cannot disenchant is dropped."""
     cls = {int(r["ID"]): int(r["ClassID"]) for r in forever_table(csvdir, build, "Item")}
     idl = [{k: int(v) for k, v in r.items()} for r in forever_table(csvdir, build, "ItemDisenchantLoot")]
     def fgroup(q, c, il):
@@ -135,18 +140,20 @@ def forever_estimates(groups, csvdir, build):
     listed = {}
     for d, g in groups.items():
         for e in g["items"]: listed[e] = d
-    cand = []
+    cand, changed = [], {}
     for r in forever_table(csvdir, build, "ItemSparse"):
         e, q, il = int(r["ID"]), int(r["OverallQualityID"]), int(r["ItemLevel"])
         c = cls.get(e)
-        if c not in (2, 4) or not 2 <= q <= 4: continue
-        fg = fgroup(q, c, il)
+        fg = fgroup(q, c, il) if c in (2, 4) and 2 <= q <= 4 else None
+        flagged = (int(r["Flags_0"]) & 0xffffffff) & NO_DISENCHANT != 0
+        if e in listed and (fg is None or flagged or items[e][:3] != (q, c, il)):
+            changed[e] = (fg, flagged)
         if fg is None: continue
-        cand.append((e, fg, (int(r["Flags_0"]) & 0xffffffff) & NO_DISENCHANT != 0))
+        cand.append((e, fg, flagged))
     # Forever group -> the VMaNGOS group most of its listed items use
     votes = collections.defaultdict(collections.Counter)
     for e, fg, _ in cand:
-        if e in listed: votes[fg][listed[e]] += 1
+        if e in listed and e not in changed: votes[fg][listed[e]] += 1
     to_vm = {fg: v.most_common(1)[0][0] for fg, v in votes.items()}
     est, unmapped = collections.defaultdict(list), 0
     for e, fg, flagged in cand:
@@ -154,6 +161,16 @@ def forever_estimates(groups, csvdir, build):
         d = to_vm.get(fg)
         if d is None: unmapped += 1; continue
         est[d].append(e)
+    moved, dropped = 0, []
+    for e, (fg, flagged) in sorted(changed.items()):
+        d = None if flagged or fg is None else to_vm.get(fg)
+        if d == listed[e]: continue
+        if d is None and fg is not None and not flagged: continue    # no match: left as listed
+        groups[listed[e]]["items"].remove(e)
+        if d is None: dropped.append(e)
+        else: est[d].append(e); moved += 1
+    log("  Forever changed %d listed items: %d regrouped, %d dropped %s"
+        % (len(changed), moved, len(dropped), dropped))
     for d in est: est[d].sort()
     return est, unmapped
 
@@ -218,8 +235,9 @@ def lua_file(path_label, source_label, groups, materials, with_skill, estimates=
          "-- materials[itemID] = { English name, quality }, used until the client",
          "-- has the item's own name."]
     if estimates is not None:
-        L += ["-- estimates: Forever items the database does not list, placed by Forever's",
-              "-- own disenchant groups (Forever build %s); the tooltip says estimate." % fbuild]
+        L += ["-- estimates: Forever items the database does not list, or lists with a quality",
+              "-- or level Forever changed, placed by Forever's own disenchant groups",
+              "-- (Forever build %s); the tooltip says estimate." % fbuild]
     L += [
          "ProfBuddy.Disenchant = {",
          '    source = "%s",' % qesc(source_label),
@@ -286,7 +304,7 @@ def regen(addon_dir, source, from_file, write, forever_csv=None):
         import bake_forever_db2
         fbuild = bake_forever_db2.baked_build(os.path.join(addon_dir, "Data", "Forever"))
         if not fbuild: G.die("no baked Forever build in Data/Forever (run tools/bake_forever_db2.py first)")
-        estimates, unmapped = forever_estimates(groups, forever_csv, fbuild)
+        estimates, unmapped = forever_estimates(groups, items, forever_csv, fbuild)
         log("  Forever estimates (build %s): %d items in %d groups, %d with no Forever group match"
             % (fbuild, sum(len(v) for v in estimates.values()), len(estimates), unmapped))
     txt = lua_file(rel, label, groups, materials, with_skill, estimates, fbuild)
