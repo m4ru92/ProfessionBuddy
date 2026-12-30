@@ -13657,4 +13657,8 @@ print("  PASS F157 2.3.0: trainer ranks: saved from a trainer, a rank not listed
 dofile("tests/drop_share.lua")
 print("  PASS F158 2.3.0: recipe drops shared with w, junk and over-cap refused, one drop seen by a group counts once and by separate groups each, mob names looked up outside dungeons with a cap, a zone named once")
 
-print("ALL FOREVER TESTS PASS (159)")
+-- F159 2.3.0: recipe counts in HELLO, tests/guild_counts.lua
+dofile("tests/guild_counts.lua")
+print("  PASS F159 2.3.0: the recipe count in HELLO: the same count is not pulled again, a different one is at once, a cooldown recipe, an older version, 0 and junk keep the 12 h pull")
+
+print("ALL FOREVER TESTS PASS (160)")

@@ -71,8 +71,9 @@ local Comm = addon:NewModule("Comm")
 -- rev 13 = WoW: Forever trainer ranks (2.3.0): KNOW_REQ gains `k` (send
 -- the profession ranks you saw trainers teach); KNOW_DATA gains `k`, per
 -- rank spell ID. Also recipe drops: KNOW_REQ gains `w` (send where recipes
--- dropped); a recipe in KNOW_DATA gains `d`, its drops. A rev-12 peer
--- ignores all of it and answers as before.
+-- dropped); a recipe in KNOW_DATA gains `d`, its drops. Both games: a
+-- profession in HELLO and HELLO_ACK gains `n`, how many recipes a sync
+-- would send for it. A rev-12 peer ignores all of it and answers as before.
 local COMM_REV = 13
 addon.COMM_REV = COMM_REV
 
@@ -1653,10 +1654,15 @@ function Comm:BuildHelloPayload()
     -- NOTE: the scanner stores skill as skillLevel/maxSkill, so read those
     -- (reading level/maxLevel here was the bug that sent friends 0/375).
     local profSummary = {}
+    -- n: how many recipes BuildFullPayload would send, so a guildmate asks
+    -- for them only when that changed (UI/GuildPanel.lua, CountState).
     for profName, profData in pairs(sharedProfessions(charData)) do
+        local n = 0
+        for _ in pairs(profData.recipes or {}) do n = n + 1 end
         profSummary[profName] = {
             skillLevel = profData.skillLevel or 0,
             maxSkill = profData.maxSkill or addon:SkillCap(),
+            n = n,
         }
     end
 
@@ -1837,6 +1843,8 @@ function Comm:StoreLightweight(sender, data)
                     char.professions[profName].skillLevel = sanInt(summary.skillLevel, 0, 500, char.professions[profName].skillLevel or 0)
                     char.professions[profName].maxSkill = sanInt(summary.maxSkill, 1, 500, char.professions[profName].maxSkill or addon:SkillCap())
                 end
+                -- nil from a version before 2.3.0
+                char.professions[profName].announced = sanInt(summary.n, 0, MAX_RECIPES_PER_PROF, nil)
             end
         end
         -- A HELLO lists every profession the sender shares, so one it leaves
@@ -1846,6 +1854,9 @@ function Comm:StoreLightweight(sender, data)
             for profName in pairs(char.professions) do
                 if not listed[profName] then char.professions[profName] = nil end
             end
+        end
+        if addon.GuildPanel and addon.GuildPanel.CountsArrived then
+            addon.GuildPanel:CountsArrived(sender, char)
         end
     end
 
@@ -2270,6 +2281,11 @@ function Comm:HandleSyncData(sender, data, distribution)
                     skillLevel = sanInt(profPayload.skillLevel, 0, 500, 0),
                     maxSkill = sanInt(profPayload.maxSkill, 1, 500, addon:SkillCap()),
                     recipes = recipes,
+                    -- how many they sent, to compare with the count in their
+                    -- next HELLO: one refused above must not look like a
+                    -- recipe we are missing, every time
+                    sent = type(profPayload.recipeNames) == "table"
+                           and math.min(#profPayload.recipeNames, MAX_RECIPES_PER_PROF) or 0,
                 }
             end
         end

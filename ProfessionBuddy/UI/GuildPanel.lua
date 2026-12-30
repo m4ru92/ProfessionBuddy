@@ -193,12 +193,20 @@ end
 -- answer per person per 2 minutes); the shared limit (10 answers a minute
 -- per guildmate) only matters when many PB users log in together, and a
 -- skipped guildmate comes up again in the next fill. Setting "Keep
--- guildmates' recipes up to date" (guildKeepRecipes, on). No comm change.
+-- guildmates' recipes up to date" (guildKeepRecipes, on).
+-- 2.3.0 (G3): a guildmate's HELLO says how many recipes they know per
+-- profession. A different count is asked for at once. The same count means
+-- our copy is still right, so FILL_FRESH runs from that HELLO instead of the
+-- last pull, except for a guildmate who knows a recipe with a cooldown:
+-- only a pull brings their cooldown times. Older versions send no count.
 ----------------------------------------------------------------------
 GP.FILL_GAP   = 3
 GP.FILL_FRESH = 12 * 3600
 GP.FILL_RETRY = 600
-GP.FILL_DELAY = 10      -- after login or a roster change, before the fill
+-- After login or a roster change, before the fill. The login HELLO goes out
+-- after 5 s and guildmates answer within 6 more, so their counts come first.
+GP.FILL_DELAY = 15
+GP.SERVE_GAP  = 120     -- a guildmate answers one person once per 2 minutes
 
 function GP:FillOn()
     return addon.db and addon.db.settings and addon.db.settings.guildKeepRecipes ~= false or false
@@ -217,7 +225,85 @@ local function fillNeed(charData)
     return any, any and all
 end
 
--- Who to ask now, in order: { key, has, at }
+-- Our copy against the counts in their last HELLO: "same", "changed", or nil
+-- when it can't tell (an older version, or nothing said since the last pull).
+-- They say 0 for a profession not scanned yet (new saved data): that never
+-- replaces recipes we have ahead of time.
+local function countState(charData)
+    if type(charData) ~= "table" then return nil end
+    local any, unknown = false, false
+    for _, target in pairs(clickTargets(charData, profList(charData))) do
+        any = true
+        local prof = charData.professions[target]
+        local told, have = tonumber(prof.announced), tonumber(prof.sent)
+        if not have then
+            -- pulled before 2.3.0: count what is stored
+            have = 0
+            for _ in pairs(prof.recipes or {}) do have = have + 1 end
+        end
+        if not told or (told == 0 and have > 0) then
+            unknown = true
+        elseif told ~= have then
+            return "changed"
+        end
+    end
+    return any and not unknown and "same" or nil
+end
+
+local function knowsCooldown(charData)
+    local cds = addon.Cooldowns
+    for _, prof in pairs(cds and charData.professions or {}) do
+        for _, rec in pairs(type(prof) == "table" and prof.recipes or {}) do
+            if type(rec) == "table" and rec.spellID and cds[rec.spellID] then return true end
+        end
+    end
+    return false
+end
+
+-- When our copy of their recipes was last known to be right: the last pull,
+-- or a later HELLO with the same counts
+function GP:RecipesAsOf(charData)
+    local at = charData and tonumber(charData.lastSync) or 0
+    if countState(charData) == "same" then
+        at = math.max(at, tonumber(charData.recipesChecked) or 0)
+    end
+    return at
+end
+
+-- What the fill should do about a guildmate: due, has every page's recipes,
+-- when they were last pulled, their count changed, and why when not due
+function GP:FillState(charData)
+    local wants, has = fillNeed(charData)
+    local at = charData and tonumber(charData.lastSync) or 0
+    if not wants then return false, has, at, false, "no professions" end
+    local state = countState(charData)
+    if state == "changed" then return true, has, at, true end
+    local now = time()
+    if has and now - at < self.FILL_FRESH then return false, has, at, false, "fresh" end
+    if state == "same" and now - self:RecipesAsOf(charData) < self.FILL_FRESH
+       and not knowsCooldown(charData) then
+        return false, has, at, false, "same count"
+    end
+    return true, has, at, false
+end
+
+-- A HELLO arrived (Comm:StoreLightweight)
+function GP:CountsArrived(key, charData)
+    local state = countState(charData)
+    if state == "same" then
+        charData.recipesChecked = time()
+    elseif state == "changed" then
+        -- they answered this session's ask and learned something since: ask
+        -- again, once they would answer
+        local asked = self._fillAsked and self._fillAsked[key]
+        if asked and (tonumber(charData.lastSync) or 0) >= asked and time() - asked >= self.SERVE_GAP then
+            self._fillAsked[key] = nil
+        end
+        self:ScheduleFill()
+    end
+end
+
+-- Who to ask now, in order: { key, has, at, changed }
 function GP:FillQueue()
     local C = addon.Comm
     local set = C and C.GuildSet and C:GuildSet()
@@ -228,17 +314,16 @@ function GP:FillQueue()
     for key, info in pairs(set) do
         if info.online and not addon:SameKey(key, me) then
             local char = addon.DataStore and addon.DataStore:GetCharacter(key)
-            local wants, has = fillNeed(char)
-            local at = char and tonumber(char.lastSync) or 0
+            local due, has, at, changed = self:FillState(char)
             local asked = self._fillAsked[key]
-            if wants and not (has and now - at < self.FILL_FRESH)
-               and not (asked and now - asked < self.FILL_RETRY) then
-                list[#list + 1] = { key = key, has = has, at = at }
+            if due and not (asked and now - asked < self.FILL_RETRY) then
+                list[#list + 1] = { key = key, has = has, at = at, changed = changed }
             end
         end
     end
     table.sort(list, function(a, b)
         if a.has ~= b.has then return not a.has end
+        if a.changed ~= b.changed then return a.changed end
         if a.at ~= b.at then return a.at < b.at end
         return a.key < b.key
     end)
@@ -273,16 +358,16 @@ function GP:FillNext()
     f.i = f.i + 1
     local e = f.queue[f.i]
     if not e then self._lastFill, self._fill = f, nil; return end
-    -- still online, and not pulled meanwhile (a click, a link)
+    -- still online, and not pulled meanwhile (a click, a link) or found
+    -- unchanged by a HELLO
     local set = C and C.GuildSet and C:GuildSet()
     local char = addon.DataStore and addon.DataStore:GetCharacter(e.key)
-    local _, has = fillNeed(char)
-    local at = char and tonumber(char.lastSync) or 0
+    local due, _, _, _, why = self:FillState(char)
     if not (set and set[e.key] and set[e.key].online) then
         f.skipped[#f.skipped + 1] = { key = e.key, why = "offline" }
         return self:FillNext()
-    elseif has and time() - at < self.FILL_FRESH then
-        f.skipped[#f.skipped + 1] = { key = e.key, why = "fresh" }
+    elseif not due then
+        f.skipped[#f.skipped + 1] = { key = e.key, why = why }
         return self:FillNext()
     end
     C:RequestGuildSync(e.key)
@@ -437,8 +522,8 @@ function GP:CreateRow(parent)
                 GameTooltip:SetText("View " .. (self._shortName or "?") .. "'s " .. self._openProf)
                 -- how fresh they are (TEST-c, G1)
                 local char = addon.DataStore and addon.DataStore:GetCharacter(self._charKey)
-                local at = char and tonumber(char.lastSync)
-                if at and at > 0 and addon.CharacterPanel and addon.CharacterPanel.TimeAgo then
+                local at = GP:RecipesAsOf(char)
+                if at > 0 and addon.CharacterPanel and addon.CharacterPanel.TimeAgo then
                     GameTooltip:AddLine("Recipes from " .. addon.CharacterPanel:TimeAgo(at), 0.7, 0.7, 0.7)
                 end
             end

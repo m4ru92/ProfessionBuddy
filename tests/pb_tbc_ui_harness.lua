@@ -3271,4 +3271,8 @@ dofile("tests/mail_button.lua")
 MAIL_BUTTON_TESTS(true)
 print("  PASS " .. TAG .. "60 2.3.0 on TBC Anniversary: the mail PB button sits in the title bar above its art, at ElvUI's title height too, its menu opens down and right, and a pick fills the To field")
 
-print("ALL TBC WINDOW TESTS PASS (" .. LOOK .. ", 60)")
+-- 61 2.3.0: recipe counts in HELLO, tests/guild_counts.lua
+dofile("tests/guild_counts.lua")
+print("  PASS " .. TAG .. "61 2.3.0 on TBC Anniversary: the recipe count in HELLO: the same count is not pulled again, a different one is at once, a cooldown recipe, an older version, 0 and junk keep the 12 h pull")
+
+print("ALL TBC WINDOW TESTS PASS (" .. LOOK .. ", 61)")
