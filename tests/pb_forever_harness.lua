@@ -10026,7 +10026,7 @@ print("  PASS F127 2.2.4 enchant target: a slot where Craft 1 to Craft 20 sit; t
 -- the mob it came from (by NPC ID, named by the game's tooltip, else the
 -- target or mouseover, else no name) or, with no mob, the zone. One chat
 -- line per new item and source; the same corpse looted again counts once.
--- The Source line shows up to 3 then "and N more"; drops are not shared yet.
+-- The Source line shows up to 3 then "and N more".
 ;(function()
     local KN = ProfBuddy.Knowledge
     local names = { "GetNumLootItems", "GetLootSlotLink", "GetLootSlotInfo", "GetLootSourceInfo",
@@ -10119,7 +10119,7 @@ print("  PASS F127 2.2.4 enchant target: a slot where Craft 1 to Craft 20 sit; t
     local tip = table.concat(KN:TooltipLines(rid, "Horde") or {}, "\n")
     EXPECT(tip:find("Drops", 1, true) and tip:find("Kresh - Wailing Caverns", 1, true)
            and tip:find("x2", 1, true) and tip:find("Targeted Mob", 1, true), "the tooltip: " .. tip)
-    -- drops alone are not shared (no wire change before COMM_REV 13)
+    -- without `drops` asked for (a peer before COMM_REV 13) none are sent
     local prof = { Leatherworking = true }
     local share = KN:BuildShare(0, prof, 9999, 10, 10, 10, 10)
     EXPECT(not share.r[rid], "a drops-only record was shared")
@@ -13653,4 +13653,8 @@ print("  PASS F156 2.3.0: the mail PB button sits in the title bar above its art
 dofile("tests/trainer_ranks.lua")
 print("  PASS F157 2.3.0: trainer ranks: saved from a trainer, a rank not listed drops that trainer, shared with k, junk refused, a rev-12 peer asked again in full, the skill bar tooltip at every rank")
 
-print("ALL FOREVER TESTS PASS (158)")
+-- F158 2.3.0: shared recipe drops, tests/drop_share.lua
+dofile("tests/drop_share.lua")
+print("  PASS F158 2.3.0: recipe drops shared with w, junk and over-cap refused, one drop seen by a group counts once and by separate groups each, mob names looked up outside dungeons with a cap, a zone named once")
+
+print("ALL FOREVER TESTS PASS (159)")

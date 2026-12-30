@@ -13,7 +13,9 @@
 --                                  itemID, price, stock } },
 --       items      = { [itemID] = true },  -- recipe items seen in your bags
 --       drops      = { [npcID, "e:<encounterID>" or "z:<zone>"] = { name,
---                                  zone, subZone, seen, itemID, n } },
+--                                  zone, subZone, seen, itemID, n,
+--                                  times = { server time of each, the
+--                                  last MAX_DROP_TIMES } } },
 --                                  -- loot windows and loot rolls
 --       seenBy     = { [charKey] = true },  -- who saw it; "*" = everyone
 --       at         = time(),                -- last written, for sharing
@@ -24,7 +26,7 @@
 -- your own records:
 --   [peerKey] = { at = last exchange, since = newest record they sent,
 --                 records = { [recipeID] = { at, learnLevel, teachers,
---                                            vendors, items } } }
+--                                            vendors, items, drops } } }
 -- Reads merge it in: your own learn level wins, else the most recent a
 -- peer saw; trainers and vendors are yours plus theirs; a peer's sighting
 -- counts as seen for Learn as you go.
@@ -76,7 +78,9 @@
 --   * loot rolls: a recipe item rolled on in a group, with the boss the
 --     game's loot history names for it, else the zone (a roll names no
 --     mob).
---     Drops are local only: they are not shared yet.
+--     Friends share theirs (2.3.0). A drop several players saw counts once
+--     (DropLines). In a dungeon the game gives the mob's NPC ID but not its
+--     name; LookUpNames asks for the name once you are outside.
 -- A vendor's or a bag's item is matched to its recipe through the
 -- teachItems in Data/Forever.
 --
@@ -106,6 +110,18 @@ local MAX_NAMES_SHOWN = 2
 -- Mobs named on the Source line's Drop part before "and N more" (m4ru
 -- 2026-11-27). The tooltip lists every one.
 local MAX_DROPS_SHOWN = 3
+-- Two players' sightings of one recipe this many seconds apart or less, in
+-- one zone, are the same drop. A roll counts from its start, when the
+-- corpse was opened (m4ru 2026-12-29).
+local SAME_DROP = 10
+-- Sighting times kept for one recipe and mob, newest last.
+local MAX_DROP_TIMES = 20
+-- Asking the game for the name of a mob known by its NPC ID only: the first
+-- ask can come back empty (m4ru 2026-12-29), so ask again after NAME_WAIT
+-- seconds, NAME_TRIES times a session. NAME_BATCH mobs at once. In combat,
+-- wait NAME_COMBAT_WAIT seconds instead, at most MAX_NAME_WAITS times.
+local NAME_WAIT, NAME_TRIES, NAME_BATCH = 5, 3, 20
+local NAME_COMBAT_WAIT, MAX_NAME_WAITS = 30, 20
 -- Loot slots read for recipe items in one loot window: a hard cap.
 local MAX_LOOT_SLOTS = 40
 -- Corpse and item pairs remembered this session so a corpse looted twice
@@ -186,6 +202,8 @@ function KN:Init()
         end
     end)
     addon:RegisterEvent("MERCHANT_UPDATE", function() self:ScanMerchant() end)
+    -- login, and leaving a dungeon
+    addon:RegisterEvent("PLAYER_ENTERING_WORLD", function() self:LookUpNames() end)
     -- Loot rolls. Registering an event the client lacks is a Lua error, so
     -- each is guarded: without it PB still records loot windows.
     pcall(addon.RegisterEvent, addon, "START_LOOT_ROLL", function(_, rollID, rollTime)
@@ -389,6 +407,115 @@ local function Combined(recipeID, field)
     return any and out or nil
 end
 
+-- How well a drop's key names its mob: an NPC ID, a boss encounter, a zone.
+local function KeyRank(key)
+    if type(key) == "number" then return 1 end
+    return key:sub(1, 2) == "e:" and 2 or 3
+end
+
+-- May sightings under these two keys be one drop? Two different mobs or two
+-- different bosses never are.
+local function SameSource(a, b)
+    return a == b or KeyRank(a) ~= KeyRank(b)
+end
+
+-- When a drop record's sightings were. One from before 2.3.0 has only its
+-- last.
+local function DropTimes(d)
+    return d.times or (d.seen and { d.seen }) or {}
+end
+
+-- Where this recipe dropped, for you and every peer: { [key] = { name,
+-- zone, subZone, seen, n = drops, from } }, or nil. The players of a group
+-- each record the drop they all saw, the one who opened the corpse by its
+-- mob and the others by the boss or the zone, so sightings by different
+-- players within SAME_DROP seconds in one zone count as one drop, under
+-- the key that names it best. `from` as in Combined.
+function KN:DropLines(recipeID)
+    local lines, sightings = {}, {}
+    local function add(who, at, drops)
+        for key, d in pairs(drops or {}) do
+            local line = lines[key]
+            if not line or (line.from and (at > line._at or (at == line._at and who < line.from))) then
+                local had = line
+                line = { name = d.name or (had and had.name), zone = d.zone, subZone = d.subZone,
+                         seen = d.seen, n = had and had.n or 0, from = who or nil, _at = at, key = key }
+                lines[key] = line
+            elseif not line.name then
+                line.name = d.name
+            end
+            local times = DropTimes(d)
+            for _, t in ipairs(times) do
+                sightings[#sightings + 1] = { who = who, key = key, zone = d.zone, name = d.name, t = t,
+                                              rank = KeyRank(key) }
+            end
+            -- yours from before times were kept still count
+            if not who then line.n = line.n + math.max((d.n or 1) - #times, 0)
+            elseif #times == 0 then line.n = line.n + 1 end
+        end
+    end
+    local own = self:Get(recipeID)
+    add(false, 0, own and own.drops)
+    for peer, shared in pairs(addon.db.knowledgeShared or {}) do
+        local p = shared.records and shared.records[recipeID]
+        if p and p.drops then add(addon:ShortName(peer), p.at or 0, p.drops) end
+    end
+    if not next(lines) then return nil end
+
+    -- best named first, so the others join it
+    table.sort(sightings, function(a, b)
+        if a.rank ~= b.rank then return a.rank < b.rank end
+        if a.t ~= b.t then return a.t < b.t end
+        if a.key ~= b.key then return a.key < b.key end
+        return (a.who or "") < (b.who or "")
+    end)
+    local slots = {}   -- the drops so far, by time in SAME_DROP steps
+    for _, s in ipairs(sightings) do
+        local slot, best, bestGap = math.floor(s.t / SAME_DROP), nil, nil
+        for i = slot - 1, slot + 1 do
+            for _, d in ipairs(slots[i] or {}) do
+                local gap = math.abs(d.t - s.t)
+                if gap <= SAME_DROP and (d.zone or "") == (s.zone or "") and not d.who[s.who] and SameSource(d.key, s.key) then
+                    if d.key ~= s.key then gap = gap + SAME_DROP end   -- its own key first
+                    if not best or gap < bestGap then best, bestGap = d, gap end
+                end
+            end
+        end
+        if best then
+            best.who[s.who] = true
+            local line = lines[best.key]
+            if not line.name then line.name = s.name end
+        else
+            slots[slot] = slots[slot] or {}
+            table.insert(slots[slot], { t = s.t, key = s.key, zone = s.zone, who = { [s.who] = true } })
+            lines[s.key].n = lines[s.key].n + 1
+        end
+    end
+
+    -- a mob known by its NPC ID and as a boss is one line
+    local order, byPlace, out = {}, {}, {}
+    for _, line in pairs(lines) do
+        if line.n > 0 then order[#order + 1] = line end
+    end
+    table.sort(order, function(a, b)
+        local ar, br = KeyRank(a.key), KeyRank(b.key)
+        if ar ~= br then return ar < br end
+        return a.key < b.key
+    end)
+    for _, line in ipairs(order) do
+        local place = line.name and (line.name .. "|" .. (line.zone or ""))
+        local first = place and byPlace[place]
+        if first then
+            first.n = first.n + line.n
+            if not line.from then first.from = nil end
+        else
+            if place then byPlace[place] = line end
+            out[line.key] = line
+        end
+    end
+    return out
+end
+
 -- The peers who shared seeing this recipe's item in their bags.
 local function PeerItems(recipeID)
     local names
@@ -414,7 +541,7 @@ function KN:MergeSources(sources, recipeID, faction)
     local trainers = Names(Combined(recipeID, "teachers"), faction)
     local vendors = Names(Combined(recipeID, "vendors"), faction)
     -- a mob serves no side: drops are never hidden by faction
-    local drops = Names(Combined(recipeID, "drops"), nil, true)
+    local drops = Names(self:DropLines(recipeID), nil, true)
     local inBags = (e and e.items and next(e.items) ~= nil) or PeerItems(recipeID) ~= nil
     if not (trainers or vendors or drops or inBags) then return sources end
     local out = {}
@@ -435,11 +562,22 @@ function KN:MergeSources(sources, recipeID, faction)
     return out
 end
 
+-- "Shadowfang Keep, The Courtyard"; a subzone named like its zone is left
+-- out. nil without a zone.
+local function Where(npc)
+    if not npc.zone or npc.zone == "" then return nil end
+    if npc.subZone and npc.subZone ~= "" and npc.subZone ~= npc.zone then
+        return npc.zone .. ", " .. npc.subZone
+    end
+    return npc.zone
+end
+
 -- "Mak - Thunder Bluff, Spirit Rise  (from Friend)": one tooltip line.
-local function Place(npc)
-    local where = npc.zone or ""
-    if npc.subZone and npc.subZone ~= "" then where = where .. ", " .. npc.subZone end
+-- `unnamed`: a drop's mob may have no name, and its zone stands alone.
+local function Place(npc, unnamed)
+    local where = Where(npc) or ""
     local from = npc.from and ("  |cff888888(from " .. npc.from .. ")|r") or ""
+    if unnamed and not npc.name and where ~= "" then return where .. from end
     return (npc.name or "?") .. (where ~= "" and (" - " .. where) or "") .. from
 end
 
@@ -468,19 +606,12 @@ function KN:TooltipLines(recipeID, faction)
             lines[#lines + 1] = "  " .. place(npc) .. (price and ("  " .. price) or "")
         end
     end
-    local drops = Sorted(Combined(recipeID, "drops"), nil)
+    local drops = Sorted(self:DropLines(recipeID), nil)
     if #drops > 0 then
         lines[#lines + 1] = "|cffff8800Drops|r"
         for _, npc in ipairs(drops) do
             local times = (npc.n or 1) > 1 and ("  |cff888888x" .. npc.n .. "|r") or ""
-            local line
-            if npc.name then
-                line = place(npc)
-            else
-                line = npc.zone or "?"
-                if npc.subZone and npc.subZone ~= "" then line = line .. ", " .. npc.subZone end
-            end
-            lines[#lines + 1] = "  " .. line .. times
+            lines[#lines + 1] = "  " .. place(npc, true) .. times
         end
     end
     if e and e.items and next(e.items) then
@@ -678,16 +809,23 @@ end
 -- Recipe items in loot windows
 ----------------------------------------------------------------------
 
+-- The first line of the game's tooltip for a unit GUID, or nil.
+local function GuidName(guid)
+    if not (C_TooltipInfo and C_TooltipInfo.GetHyperlink) then return nil end
+    local ok, data = pcall(C_TooltipInfo.GetHyperlink, "unit:" .. guid)
+    local line = ok and type(data) == "table" and type(data.lines) == "table" and data.lines[1]
+    local text = type(line) == "table" and line.leftText
+    if type(text) == "string" and not IsSecret(text) and text ~= "" and text ~= UNKNOWN
+       and text ~= UNKNOWNOBJECT then return text end
+    return nil
+end
+
 -- The name of the mob with this GUID: the game's own tooltip for it (no
 -- target needed; m4ru checked on Forever 2026-11-27), else your target or
 -- mouseover when it is that mob. nil when neither names it.
 local function MobName(guid)
-    if C_TooltipInfo and C_TooltipInfo.GetHyperlink then
-        local ok, data = pcall(C_TooltipInfo.GetHyperlink, "unit:" .. guid)
-        local line = ok and type(data) == "table" and type(data.lines) == "table" and data.lines[1]
-        local text = type(line) == "table" and line.leftText
-        if type(text) == "string" and not IsSecret(text) and text ~= "" then return text end
-    end
+    local text = GuidName(guid)
+    if text then return text end
     for _, unit in ipairs({ "target", "mouseover" }) do
         local g = UnitGUID(unit)
         if g and not IsSecret(g) and g == guid then
@@ -696,6 +834,79 @@ local function MobName(guid)
         end
     end
     return nil
+end
+
+-- Every drop record, yours and peers', of a mob without a name, by NPC ID:
+-- { [npcID] = { { drop record, your knowledge record or nil }, ... } }.
+local function UnnamedDrops()
+    local out = {}
+    local function add(records, own)
+        for _, e in pairs(records or {}) do
+            for key, d in pairs(e.drops or {}) do
+                if type(key) == "number" and not d.name then
+                    out[key] = out[key] or {}
+                    table.insert(out[key], { d, own and e or nil })
+                end
+            end
+        end
+    end
+    add(addon.db.knowledge, true)
+    for _, shared in pairs(addon.db.knowledgeShared or {}) do add(shared.records) end
+    return out
+end
+
+-- Name the mobs recorded by NPC ID only. The game names one from its ID
+-- alone, even a mob never met, but not always on the first ask and not in
+-- a dungeon (m4ru 2026-12-29). One timer at a time; every pass uses up a
+-- try of each mob it asks for, so it ends.
+function KN:LookUpNames(wait)
+    if self._nameTimer or not addon.db then return end
+    self._nameTimer = true
+    C_Timer.After(wait or NAME_WAIT, function()
+        self._nameTimer = nil
+        local ok, err = pcall(self.NamePass, self)
+        if not ok then
+            print("|cff00ccffProfessionBuddy:|r Mob name lookup failed: " .. tostring(err))
+        end
+    end)
+end
+
+function KN:NamePass()
+    if IsInInstance and IsInInstance() then return end   -- again on leaving
+    local unnamed = UnnamedDrops()
+    if not next(unnamed) then return end
+    if InCombatLockdown() then
+        self._nameWaits = (self._nameWaits or 0) + 1
+        if self._nameWaits <= MAX_NAME_WAITS then self:LookUpNames(NAME_COMBAT_WAIT) end
+        return
+    end
+    self._nameTries, self._npcNames = self._nameTries or {}, self._npcNames or {}
+    local asked, named, again = 0, false, false
+    for id, list in pairs(unnamed) do
+        local name, tries = self._npcNames[id], self._nameTries[id] or 0
+        if not name and tries < NAME_TRIES then
+            if asked < NAME_BATCH then
+                asked = asked + 1
+                self._nameTries[id] = tries + 1
+                name = GuidName("Creature-0-1-1-1-" .. id .. "-0000000001")
+                if not name and tries + 1 < NAME_TRIES then again = true end
+            else
+                again = true
+            end
+        end
+        if name then
+            self._npcNames[id], named = name, true
+            for _, r in ipairs(list) do
+                r[1].name = name
+                if r[2] then r[2].at = time() end   -- so friends get the name
+            end
+        end
+    end
+    if again then self:LookUpNames() end
+    local tsf = addon.TradeSkillFrame
+    if named and tsf and tsf.frame and tsf.frame:IsShown() and tsf.RefreshDetailPanel then
+        tsf:RefreshDetailPanel(true)
+    end
 end
 
 -- Where slot `slot`'s item came from: the key to record it under and
@@ -724,8 +935,7 @@ function KN:DropsReport()
                 local who = type(key) == "number" and ((d.name or "?") .. " (NPC " .. key .. ")")
                     or enc and ((d.name or "?") .. " (boss encounter " .. enc .. ")")
                     or "no mob named"
-                local where = d.zone or "?"
-                if d.subZone and d.subZone ~= "" then where = where .. ", " .. d.subZone end
+                local where = Where(d) or "?"
                 lines[#lines + 1] = "  " .. who .. ", " .. where .. ", x" .. (d.n or 1)
                     .. ", " .. date("%Y-%m-%d", d.seen or 0)
             end
@@ -746,10 +956,16 @@ function KN:DropsReport()
     return table.concat(out, "\n")
 end
 
+-- The server's clock, the same for every player.
+local function ServerTime()
+    return GetServerTime and GetServerTime() or time()
+end
+
 -- Record recipe item `itemID` (`link`, teaching `recipes`) under drop
 -- source `key`, and say so in chat the first time for that item and
--- source. Returns how many recipes were recorded.
-local function RecordDrop(recipes, itemID, link, key, src)
+-- source. `at` is the server time it dropped. Returns how many recipes
+-- were recorded.
+local function RecordDrop(recipes, itemID, link, key, src, at)
     local new = false
     for _, id in ipairs(recipes) do
         local e = Entry(id)
@@ -762,6 +978,9 @@ local function RecordDrop(recipes, itemID, link, key, src)
         end
         d.name = src.name or d.name
         d.zone, d.subZone = src.zone, src.subZone
+        d.times = DropTimes(d)
+        d.times[#d.times + 1] = at
+        while #d.times > MAX_DROP_TIMES do table.remove(d.times, 1) end
         d.itemID, d.seen, d.n = itemID, time(), d.n + 1
     end
     if new then
@@ -808,9 +1027,10 @@ function KN:NoteLootRecipes()
                 self._lootSeen[once] = true
             end
             local key, src = DropSource(slot, guid)
-            recorded = recorded + RecordDrop(recipes, itemID, link, key, src)
+            recorded = recorded + RecordDrop(recipes, itemID, link, key, src, ServerTime())
         end
     end
+    if recorded > 0 then self:LookUpNames() end
     return recorded
 end
 
@@ -834,7 +1054,7 @@ function KN:NoteRollStart(rollID, rollTime)
     self._rollsN = self._rollsN or 0
     if self._rolls[rollID] or self._rollsN >= MAX_ROLLS_PENDING then return false end
     self._rolls[rollID] = { itemID = itemID, link = link, recipes = recipes, at = GetTime(),
-                            zone = GetRealZoneText(), subZone = GetSubZoneText() }
+                            t = ServerTime(), zone = GetRealZoneText(), subZone = GetSubZoneText() }
     self._rollsN = self._rollsN + 1
     -- the roll's time is in milliseconds; a number this small is seconds
     local wait = (type(rollTime) == "number" and not IsSecret(rollTime)) and rollTime or 0
@@ -887,7 +1107,7 @@ function KN:FinishRoll(rollID)
     else
         key, src = "z:" .. (r.zone or "?"), { zone = r.zone, subZone = r.subZone }
     end
-    return RecordDrop(r.recipes, r.itemID, r.link, key, src)
+    return RecordDrop(r.recipes, r.itemID, r.link, key, src, r.t)
 end
 
 function KN:OnLootOpened()
@@ -1203,8 +1423,8 @@ end
 -- (from their synced record) and then ours, so viewing a friend's
 -- profession shows the trainers they saw; whether we want their skinning
 -- loot; and `since`, the newest record they sent us. A profession or the
--- loot (skinning, nodes since 3b-4, or trainer ranks since 2.3.0) we have
--- not asked them for before resets `since` to 0, or their older records
+-- loot (skinning, nodes since 3b-4, or trainer ranks and recipe drops since
+-- 2.3.0) we have not asked them for before resets `since` to 0, or their older records
 -- for it would never come.
 function KN:RequestFor(peer)
     local profs, seen = {}, {}
@@ -1222,7 +1442,7 @@ function KN:RequestFor(peer)
     local shared = addon.db.knowledgeShared and addon.db.knowledgeShared[peer]
     local since = shared and shared.since or 0
     if not (shared and shared.asked and shared.askedLoot and shared.askedNodes
-            and shared.askedRanks) then
+            and shared.askedRanks and shared.askedDrops) then
         since = 0
     else
         for _, prof in ipairs(profs) do
@@ -1239,12 +1459,16 @@ end
 -- most frequent first; with maxNodes, our ore vein and herb loot (3b-4).
 --   { at, npcs = { { npcID, name, zone, subZone, faction } },
 --     r = { [recipeID] = { a = at, l = learnLevel, t = { npc index },
---                          v = { { npc index, itemID, price } }, i = true } },
+--                          v = { { npc index, itemID, price } }, i = true,
+--                          d = { { NPC ID, "e:<encounterID>" or "z", name,
+--                                  zone, subZone, itemID, { times } } } } },
 --     s = { [npcID] = { a = at, n = skins, i = { { itemID, c, min, max } } } },
 --     g = { [node name] = { a = at, n = gathers, p = prof, i = { ... } } },
 --     k = { [rank spell ID] = { a = at, l = skill, v = level, t = { npc index } } } }
--- k only with maxRankNpcs, at most that many trainers a rank.
-function KN:BuildShare(since, profs, maxRecipes, maxPerRecipe, maxMobs, maxItems, maxNodes, maxRankNpcs)
+-- k only with maxRankNpcs, at most that many trainers a rank. d only with
+-- `drops` = { max rows, perRecipe rows, times a row }, newest first; a
+-- record with nothing but drops is left out without it.
+function KN:BuildShare(since, profs, maxRecipes, maxPerRecipe, maxMobs, maxItems, maxNodes, maxRankNpcs, drops)
     local RDB = addon.RecipeDB
     local npcs, index, r, newest, n = {}, {}, {}, since, 0
     local function ref(key, npc)
@@ -1256,11 +1480,31 @@ function KN:BuildShare(since, profs, maxRecipes, maxPerRecipe, maxMobs, maxItems
         end
         return index[k]
     end
+    local dropRows = 0
+    local function dropsOf(e)
+        local list, rows = {}, {}
+        for key, d in pairs(e.drops) do list[#list + 1] = { key, d } end
+        table.sort(list, function(a, b)
+            local as, bs = a[2].seen or 0, b[2].seen or 0
+            if as ~= bs then return as > bs end
+            return tostring(a[1]) < tostring(b[1])
+        end)
+        for i = 1, math.min(#list, drops.perRecipe) do
+            if dropRows >= drops.max then break end
+            dropRows = dropRows + 1
+            local key, d = list[i][1], list[i][2]
+            local all, times = DropTimes(d), {}
+            for t = math.max(#all - drops.times + 1, 1), #all do times[#times + 1] = all[t] end
+            rows[#rows + 1] = { KeyRank(key) == 3 and "z" or key, d.name or "", d.zone or "", d.subZone or "",
+                                d.itemID or 0, times }
+        end
+        return rows[1] and rows or nil
+    end
     for id, e in pairs(addon.db.knowledge or {}) do
         local recipe = RDB and RDB.spellToRecipe[id]
         local at = e.at or 1
-        -- a record with only drops has nothing to share yet (no wire change)
         local any = e.learnLevel or e.teachers or e.vendors or e.items
+                    or (drops and e.drops and next(e.drops))
         if recipe and profs[recipe.profName] and at > since and any then
             n = n + 1
             if n > maxRecipes then break end
@@ -1274,6 +1518,7 @@ function KN:BuildShare(since, profs, maxRecipes, maxPerRecipe, maxMobs, maxItems
                 if #out.v < maxPerRecipe then out.v[#out.v + 1] = { ref(key, v), v.itemID, v.price } end
             end
             if e.items and next(e.items) then out.i = true end
+            if drops and e.drops then out.d = dropsOf(e) end
             r[id] = out
             if at > newest then newest = at end
         end
@@ -1325,7 +1570,8 @@ end
 -- A sanitized KNOW_DATA (Comm:SanitizeKnowledge) from `peer`. `asked`,
 -- what our request named: { profs = { name, ... }, loot = true when the
 -- peer can send skinning loot, nodes = true when it can send node loot,
--- ranks = true when it can send trainer ranks }.
+-- ranks = true when it can send trainer ranks, drops = true when it can
+-- send recipe drops }.
 function KN:StoreShared(peer, clean, asked)
     addon.db.knowledgeShared = addon.db.knowledgeShared or {}
     local all = addon.db.knowledgeShared
@@ -1350,10 +1596,12 @@ function KN:StoreShared(peer, clean, asked)
         shared.askedLoot = asked.loot or nil
         shared.askedNodes = asked.nodes or nil
         shared.askedRanks = asked.ranks or nil
+        shared.askedDrops = asked.drops or nil
     end
     shared.at = time()
     if (clean.at or 0) > (shared.since or 0) then shared.since = clean.at end
     self:PrunePeers()
+    self:LookUpNames()
 end
 
 function KN:ForgetPeer(peer)

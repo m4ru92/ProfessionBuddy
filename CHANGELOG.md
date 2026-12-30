@@ -4,13 +4,15 @@ Every ProfessionBuddy release, newest first. Each entry lists what is new, what 
 
 ## 2.3.0 - 2026-12-28
 
-Green shields and held off-hand items now show armor disenchant results, and on WoW: Forever, items whose quality or level Forever changed show results to match. The mail window's PB button no longer sits under the postage. On WoW: Forever, the skill bar shows your next profession rank and who teaches it.
+Green shields and held off-hand items now show armor disenchant results, and on WoW: Forever, items whose quality or level Forever changed show results to match. The mail window's PB button no longer sits under the postage. On WoW: Forever, the skill bar shows your next profession rank and who teaches it. Friends share where they saw recipes drop.
 
 <!-- more -->
 
 **New**
 
-- WoW: Forever: hover the skill bar in the profession window to see your next rank, the skill and level it needs, and the trainers who teach it. ProfessionBuddy saves the ranks a trainer lists when you open one, and friends and guildmates on 2.3.0 share theirs. Eleven Thunder Bluff trainers are built in.
+- WoW: Forever: hover the skill bar in the profession window to see your next rank, the skill and level it needs, and the trainers who teach it. ProfessionBuddy saves the ranks a trainer lists when you open one, and friends and guildmates on 2.3.0 share theirs. Eleven Thunder Bluff trainers and four Undercity trainers are built in.
+- WoW: Forever: friends and guildmates on 2.3.0 share where they saw recipes drop, and a recipe's Source line and tooltip include their drops. A drop your whole group saw counts once. The same drop in separate groups counts for each. For drops recorded before this update, each friend counts once per mob or zone.
+- WoW: Forever: a recipe that dropped in a dungeon showed only the zone. ProfessionBuddy now looks up the mob's name once you are outside, for drops already recorded too.
 
 **Fixed**
 
@@ -20,6 +22,7 @@ Green shields and held off-hand items now show armor disenchant results, and on 
 - WoW: Forever: nine level 15 blue items, such as Glowing Copper Boots, showed no disenchant results. They now show Small Glimmering Shard, marked as an estimate.
 - TBC Anniversary: the Thero-shan set, Rockfist, and Stormshroud Gloves showed the wrong disenchant materials, and three High Warlord's items that can't be disenchanted showed results.
 - The PB contacts button on the Send Mail window was covered by the postage text once postage reached 1 silver. It is now at the left end of the title bar.
+- WoW: Forever: a recipe drop named its zone twice when the area had the same name, such as "Shadowfang Keep, Shadowfang Keep".
 
 ## 2.2.11 - 2026-12-27
 

@@ -9,9 +9,9 @@
 -- the rank, 1 to 4.
 --
 -- RankTrainers[npcID] = a trainer m4ru opened in Thunder Bluff on
--- 2026-09-24/25, with each rank it listed and the skill the row asked for
--- (0 = none). Trainers seen in game are saved in ProfBuddyDB.trainerRanks
--- and come first.
+-- 2026-09-24/25 or in Undercity on 2026-12-29, with each rank it listed and
+-- the skill the row asked for (0 = none). Trainers seen in game are saved
+-- in ProfBuddyDB.trainerRanks and come first.
 ----------------------------------------------------------------------
 ProfBuddy = ProfBuddy or {}
 ProfBuddy.ProfRankSpells = {
@@ -41,6 +41,14 @@ ProfBuddy.RankTrainers = {
         ranks = { [2550] = 0, [3102] = 50 } },
     [3028] = { name = "Kah Mistrunner", zone = "Thunder Bluff", faction = "Horde",
         ranks = { [7620] = 0, [7731] = 50 } },
+    [4588] = { name = "Arthur Moore", zone = "Undercity", subZone = "Rogues' Quarter", faction = "Horde",
+        ranks = { [2108] = 0, [3104] = 50 } },
+    [4609] = { name = "Doctor Marsh", zone = "Undercity", subZone = "The Apothecarium", faction = "Horde",
+        ranks = { [2259] = 0, [3101] = 50 } },
+    [4614] = { name = "Martha Alliestar", zone = "Undercity", subZone = "The Apothecarium", faction = "Horde",
+        ranks = { [2366] = 0, [2368] = 50, [3570] = 125, [11993] = 200 } },
+    [7087] = { name = "Killian Hagey", zone = "Undercity", subZone = "Rogues' Quarter", faction = "Horde",
+        ranks = { [8613] = 0, [8617] = 50, [8618] = 125, [10768] = 200 } },
     [7089] = { name = "Mooranta", zone = "Thunder Bluff", faction = "Horde",
         ranks = { [8613] = 0, [8617] = 50, [8618] = 125, [10768] = 200 } },
     [10278] = { name = "Thrag Stonehoof", zone = "Thunder Bluff", faction = "Horde",

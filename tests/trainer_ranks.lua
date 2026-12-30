@@ -28,7 +28,7 @@ for _, npc in pairs(PB.RankTrainers) do
     nT = nT + 1
     for id in pairs(npc.ranks) do EXPECT(seen[id], "built-in rank " .. id) end
 end
-EXPECT(nT == 11, nT .. " built-in trainers")
+EXPECT(nT == 15, nT .. " built-in trainers")
 
 local function has(lines, text)
     for _, l in ipairs(lines) do if l[1]:find(text, 1, true) then return l end end
@@ -65,7 +65,8 @@ EXPECT(ranks and ranks[8613] and ranks[8617].skill == 50 and ranks[8618].skill =
        "Mooranta's ranks were not saved")
 EXPECT(ranks[10768].teachers[7089].name == "Mooranta", "no trainer on the rank")
 _, lines = KN:RankLines("Skinning", 43, 75, 6, "Horde")
-EXPECT(has(lines, "Mooranta") and not has(lines, "(built in)"), "seen trainer still marked built in")
+EXPECT(has(lines, "Mooranta") and not has(lines, "Mooranta")[1]:find("(built in)", 1, true)
+       and has(lines, "Killian Hagey")[1]:find("(built in)", 1, true), "seen trainer still marked built in")
 -- the level the row asks for
 local realInfo = GetTrainerServiceInfo
 GetTrainerServiceInfo = function(i) local a, b, c, _, e, f = realInfo(i); return a, b, c, 10, e, f end

@@ -13,7 +13,7 @@
 --   INCR       -> incremental inventory/profession update (debounced)
 --   KNOW_REQ   -> WoW: Forever: ask a peer for the trainers, vendors and
 --                 learn levels they have seen, and the skinning, ore vein
---                 and herb loot they recorded (Knowledge.lua)
+--                 and herb loot and recipe drops they recorded (Knowledge.lua)
 --   KNOW_DATA  -> their own sightings, for their professions and ours,
 --                 newer than the last ones they sent us
 ----------------------------------------------------------------------
@@ -70,7 +70,9 @@ local Comm = addon:NewModule("Comm")
 -- both and answers as before.
 -- rev 13 = WoW: Forever trainer ranks (2.3.0): KNOW_REQ gains `k` (send
 -- the profession ranks you saw trainers teach); KNOW_DATA gains `k`, per
--- rank spell ID. A rev-12 peer ignores both and answers as before.
+-- rank spell ID. Also recipe drops: KNOW_REQ gains `w` (send where recipes
+-- dropped); a recipe in KNOW_DATA gains `d`, its drops. A rev-12 peer
+-- ignores all of it and answers as before.
 local COMM_REV = 13
 addon.COMM_REV = COMM_REV
 
@@ -152,6 +154,9 @@ local NODE_LOOT_MIN_REV   = 12
 local RANK_MIN_REV        = 13
 local MAX_KNOW_RANKS      = 100   -- profession ranks (Forever has 48)
 local MAX_KNOW_RANK_NPCS  = 40    -- trainers on one rank
+local DROP_MIN_REV        = 13
+local MAX_KNOW_DROPS      = 400   -- mobs and zones recipes dropped from, in one message
+local MAX_KNOW_DROP_TIMES = 10    -- sightings of one recipe and mob
 local MAX_KNOW_NODES      = 200   -- ore veins and herbs with loot (PB knows 51)
 local MAX_KNOW_SKIN_MOBS  = 1500  -- mobs with skinning loot (Classic has ~900 skinnable)
 local MAX_KNOW_SKIN_ITEMS = 12    -- items on one mob
@@ -2321,7 +2326,8 @@ function Comm:RequestKnowledge(peer)
     local since, profs = KN:RequestFor(peer)
     self._knowAskedProfs = self._knowAskedProfs or {}
     self._knowAskedProfs[peer] = profs
-    self:SendWhisper("KNOW_REQ", { since = since, profs = profs, s = true, g = true, k = true }, peer, "BULK")
+    self:SendWhisper("KNOW_REQ", { since = since, profs = profs, s = true, g = true, k = true, w = true },
+        peer, "BULK")
 end
 
 function Comm:HandleKnowReq(sender, data, distribution)
@@ -2350,7 +2356,9 @@ function Comm:HandleKnowReq(sender, data, distribution)
     local loot, nodes = data.s == true, data.g == true
     self:SendWhisper("KNOW_DATA", KN:BuildShare(since, profs, MAX_KNOW_RECIPES, MAX_KNOW_PER_RECIPE,
         loot and MAX_KNOW_SKIN_MOBS or nil, MAX_KNOW_SKIN_ITEMS, nodes and MAX_KNOW_NODES or nil,
-        data.k == true and MAX_KNOW_RANK_NPCS or nil),
+        data.k == true and MAX_KNOW_RANK_NPCS or nil,
+        data.w == true and { max = MAX_KNOW_DROPS, perRecipe = MAX_KNOW_PER_RECIPE,
+                             times = MAX_KNOW_DROP_TIMES } or nil),
         sender, "BULK")
 end
 
@@ -2369,7 +2377,8 @@ function Comm:HandleKnowData(sender, data, distribution)
     -- an older peer never sends that loot, so asking again stays a full ask
     local rev = sanInt(data._commrev, 0, 1000, 0)
     KN:StoreShared(sender, clean, { profs = profs, loot = rev >= LOOT_MIN_REV,
-        nodes = rev >= NODE_LOOT_MIN_REV, ranks = rev >= RANK_MIN_REV })
+        nodes = rev >= NODE_LOOT_MIN_REV, ranks = rev >= RANK_MIN_REV,
+        drops = rev >= DROP_MIN_REV })
     self:NotifyUIRefresh()
 end
 
@@ -2382,6 +2391,34 @@ end
 
 local function copyNpc(n)
     return { name = n.name, zone = n.zone, subZone = n.subZone, faction = n.faction }
+end
+
+-- One recipe's drops (`d`) rebuilt: { [key] = drop record }, and how many
+-- rows it had. nil when over a cap. A row without a usable key is skipped.
+local function cleanDrops(rows, now)
+    if type(rows) ~= "table" or #rows > MAX_KNOW_PER_RECIPE then return nil end
+    local out = {}
+    for _, e in ipairs(rows) do
+        if type(e) == "table" and type(e[6]) == "table" then
+            if #e[6] > MAX_KNOW_DROP_TIMES then return nil end
+            local name, zone = sanStr(e[2], 48), sanStr(e[3], 48)
+            local enc = type(e[1]) == "string" and sanID(e[1]:match("^e:(%d+)$"), 10^7)
+            local key = type(e[1]) == "number" and sanID(e[1], 10^7)
+                or (enc and name and "e:" .. enc)
+                or (e[1] == "z" and zone and "z:" .. zone)
+            if key then
+                local times, seen = {}, 0
+                for _, t in ipairs(e[6]) do
+                    t = sanInt(t, 0, now + 86400, 0)
+                    if t > 0 then times[#times + 1] = t end
+                    seen = math.max(seen, t)
+                end
+                out[key] = { name = name, zone = zone, subZone = sanStr(e[4], 48),
+                             itemID = sanID(e[5], 10^7), times = times, seen = seen }
+            end
+        end
+    end
+    return out, #rows
 end
 
 -- Rebuild one KNOW_DATA field by field. nil drops the whole message: the
@@ -2399,7 +2436,7 @@ function Comm:SanitizeKnowledge(data)
         if type(n) ~= "table" then return nil end
         npcs[i] = cleanNpc(n)
     end
-    local now, records, nR = time(), {}, 0
+    local now, records, nR, nD = time(), {}, 0, 0
     for rawID, rec in pairs(data.r) do
         nR = nR + 1
         if nR > MAX_KNOW_RECIPES then return nil end
@@ -2430,8 +2467,14 @@ function Comm:SanitizeKnowledge(data)
                     end
                 end
             end
+            if rec.d ~= nil then
+                local drops, rows = cleanDrops(rec.d, now)
+                nD = nD + (rows or 0)
+                if not drops or nD > MAX_KNOW_DROPS then return nil end
+                if next(drops) then out.drops = drops end
+            end
             -- a record with nothing in it would only mark the recipe seen
-            if out.learnLevel or out.items or out.teachers or out.vendors then
+            if out.learnLevel or out.items or out.teachers or out.vendors or out.drops then
                 records[id] = out
             end
         end
