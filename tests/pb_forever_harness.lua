@@ -4533,7 +4533,7 @@ do
     local lines = SHOW_ITEM_TOOLTIP(GameTooltip, 821)
     local head, dust
     for i, l in ipairs(lines) do
-        if l == "Disenchants into (ProfessionBuddy):" then head = i end
+        if l == "Disenchants into (Classic data):" then head = i end
         if type(l) == "string" and l:find("Strange Dust 1-2 | 80%", 1, true) then dust = i end
     end
     EXPECT(head and dust and dust > head, "no disenchant section on item 821: " .. table.concat(lines, " / "))
@@ -4555,7 +4555,7 @@ do
     EXPECT(g2 == estGroup and isEst == true, "estimate not found as an estimate")
     lines = SHOW_ITEM_TOOLTIP(GameTooltip, estID)
     local estHead
-    for _, l in ipairs(lines) do if l == "Disenchants into (ProfessionBuddy): | estimate" then estHead = true end end
+    for _, l in ipairs(lines) do if l == "Disenchants into (Classic data): | estimate" then estHead = true end end
     EXPECT(estHead, "estimate item " .. estID .. ": " .. table.concat(lines, " / "))
     lines = SHOW_ITEM_TOOLTIP(GameTooltip, 2589)
     for _, l in ipairs(lines) do EXPECT(not tostring(l):find("Disenchants into", 1, true), "Linen Cloth disenchants") end
@@ -13661,4 +13661,8 @@ print("  PASS F158 2.3.0: recipe drops shared with w, junk and over-cap refused,
 dofile("tests/guild_counts.lua")
 print("  PASS F159 2.3.0: the recipe count in HELLO: the same count is not pulled again, a different one is at once, a cooldown recipe, an older version, 0 and junk keep the 12 h pull")
 
-print("ALL FOREVER TESTS PASS (160)")
+-- F160 2.3.0: learned disenchants, tests/disenchant_learn.lua
+dofile("tests/disenchant_learn.lua")
+print("  PASS F160 learned disenchants: once per item, boosted apart, unreadable buff skipped, 25 of a group, not seen yet, Salvager estimate, no-list items, shared with caps")
+
+print("ALL FOREVER TESTS PASS (161)")

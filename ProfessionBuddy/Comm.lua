@@ -71,7 +71,8 @@ local Comm = addon:NewModule("Comm")
 -- rev 13 = WoW: Forever trainer ranks (2.3.0): KNOW_REQ gains `k` (send
 -- the profession ranks you saw trainers teach); KNOW_DATA gains `k`, per
 -- rank spell ID. Also recipe drops: KNOW_REQ gains `w` (send where recipes
--- dropped); a recipe in KNOW_DATA gains `d`, its drops. Both games: a
+-- dropped); a recipe in KNOW_DATA gains `d`, its drops. And disenchant
+-- results: KNOW_REQ gains `d`; KNOW_DATA gains `d`, per item. Both games: a
 -- profession in HELLO and HELLO_ACK gains `n`, how many recipes a sync
 -- would send for it. A rev-12 peer ignores all of it and answers as before.
 local COMM_REV = 13
@@ -158,6 +159,9 @@ local MAX_KNOW_RANK_NPCS  = 40    -- trainers on one rank
 local DROP_MIN_REV        = 13
 local MAX_KNOW_DROPS      = 400   -- mobs and zones recipes dropped from, in one message
 local MAX_KNOW_DROP_TIMES = 10    -- sightings of one recipe and mob
+local DISENCHANT_MIN_REV  = 13
+local MAX_KNOW_DISENCHANTS = 400  -- items someone disenchanted, normal and boosted apart
+local MAX_KNOW_DE_MATS    = 8     -- materials from one item (Classic has at most 4)
 local MAX_KNOW_NODES      = 200   -- ore veins and herbs with loot (PB knows 51)
 local MAX_KNOW_SKIN_MOBS  = 1500  -- mobs with skinning loot (Classic has ~900 skinnable)
 local MAX_KNOW_SKIN_ITEMS = 12    -- items on one mob
@@ -2342,8 +2346,8 @@ function Comm:RequestKnowledge(peer)
     local since, profs = KN:RequestFor(peer)
     self._knowAskedProfs = self._knowAskedProfs or {}
     self._knowAskedProfs[peer] = profs
-    self:SendWhisper("KNOW_REQ", { since = since, profs = profs, s = true, g = true, k = true, w = true },
-        peer, "BULK")
+    self:SendWhisper("KNOW_REQ", { since = since, profs = profs, s = true, g = true, k = true, w = true,
+        d = true }, peer, "BULK")
 end
 
 function Comm:HandleKnowReq(sender, data, distribution)
@@ -2374,7 +2378,8 @@ function Comm:HandleKnowReq(sender, data, distribution)
         loot and MAX_KNOW_SKIN_MOBS or nil, MAX_KNOW_SKIN_ITEMS, nodes and MAX_KNOW_NODES or nil,
         data.k == true and MAX_KNOW_RANK_NPCS or nil,
         data.w == true and { max = MAX_KNOW_DROPS, perRecipe = MAX_KNOW_PER_RECIPE,
-                             times = MAX_KNOW_DROP_TIMES } or nil),
+                             times = MAX_KNOW_DROP_TIMES } or nil,
+        data.d == true and { max = MAX_KNOW_DISENCHANTS, mats = MAX_KNOW_DE_MATS } or nil),
         sender, "BULK")
 end
 
@@ -2394,7 +2399,7 @@ function Comm:HandleKnowData(sender, data, distribution)
     local rev = sanInt(data._commrev, 0, 1000, 0)
     KN:StoreShared(sender, clean, { profs = profs, loot = rev >= LOOT_MIN_REV,
         nodes = rev >= NODE_LOOT_MIN_REV, ranks = rev >= RANK_MIN_REV,
-        drops = rev >= DROP_MIN_REV })
+        drops = rev >= DROP_MIN_REV, disenchants = rev >= DISENCHANT_MIN_REV })
     self:NotifyUIRefresh()
 end
 
@@ -2435,6 +2440,32 @@ local function cleanDrops(rows, now)
         end
     end
     return out, #rows
+end
+
+-- The disenchant results (top `d`) rebuilt: { normal = { [itemID] = loot
+-- record }, boosted = { ... } }. false when over a cap or the wrong shape.
+local function cleanDisenchants(rows, now)
+    if type(rows) ~= "table" or #rows > MAX_KNOW_DISENCHANTS then return false end
+    local out = { normal = {}, boosted = {} }
+    for _, e in ipairs(rows) do
+        if type(e) == "table" then
+            if #e > 4 + 4 * MAX_KNOW_DE_MATS then return false end
+            local itemID, n = sanID(e[1], 10^7), sanInt(e[3], 0, MAX_KNOW_SKINS, 0)
+            local kind = (e[4] == 0 and "normal") or (e[4] == 1 and "boosted")
+            local items = {}
+            for i = 5, #e, 4 do
+                local matID, c = sanID(e[i], 10^7), sanInt(e[i + 1], 0, n, 0)
+                if matID and c > 0 then
+                    local lo = sanInt(e[i + 2], 1, MAX_KNOW_STACK, 1)
+                    items[matID] = { c = c, min = lo, max = sanInt(e[i + 3], lo, MAX_KNOW_STACK, lo) }
+                end
+            end
+            if itemID and kind and next(items) then
+                out[kind][itemID] = { at = sanInt(e[2], 0, now + 86400, 0), n = n, items = items }
+            end
+        end
+    end
+    return out
 end
 
 -- Rebuild one KNOW_DATA field by field. nil drops the whole message: the
@@ -2533,6 +2564,11 @@ function Comm:SanitizeKnowledge(data)
         return nil
     end)
     if loot == false or nodeLoot == false then return nil end
+    local disenchants
+    if data.d ~= nil then
+        disenchants = cleanDisenchants(data.d, now)
+        if not disenchants then return nil end
+    end
     -- trainer ranks, only for a rank PB knows
     local ranks
     if data.k ~= nil then
@@ -2556,7 +2592,7 @@ function Comm:SanitizeKnowledge(data)
         end
     end
     return { at = sanInt(data.at, 0, now + 86400, 0), records = records, loot = loot, nodeLoot = nodeLoot,
-             ranks = ranks }
+             ranks = ranks, disenchants = disenchants }
 end
 
 ----------------------------------------------------------------------

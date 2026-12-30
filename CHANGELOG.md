@@ -4,7 +4,7 @@ Every ProfessionBuddy release, newest first. Each entry lists what is new, what 
 
 ## 2.3.0 - 2026-12-28
 
-Green shields and held off-hand items now show armor disenchant results, and on WoW: Forever, items whose quality or level Forever changed show results to match. The mail window's PB button no longer sits under the postage. On WoW: Forever, the skill bar shows your next profession rank and who teaches it. Friends share where they saw recipes drop. Guildmates' new recipes arrive sooner.
+Green shields and held off-hand items now show armor disenchant results, and on WoW: Forever, items whose quality or level Forever changed show results to match. The mail window's PB button no longer sits under the postage. On WoW: Forever, the skill bar shows your next profession rank and who teaches it. Friends share where they saw recipes drop, and disenchant results are learned from what you and your friends disenchant. Guildmates' new recipes arrive sooner.
 
 <!-- more -->
 
@@ -13,11 +13,14 @@ Green shields and held off-hand items now show armor disenchant results, and on 
 - WoW: Forever: hover the skill bar in the profession window to see your next rank, the skill and level it needs, and the trainers who teach it. ProfessionBuddy saves the ranks a trainer lists when you open one, and friends and guildmates on 2.3.0 share theirs. Eleven Thunder Bluff trainers and four Undercity trainers are built in.
 - WoW: Forever: friends and guildmates on 2.3.0 share where they saw recipes drop, and a recipe's Source line and tooltip include their drops. A drop your whole group saw counts once. The same drop in separate groups counts for each. For drops recorded before this update, each friend counts once per mob or zone.
 - WoW: Forever: a recipe that dropped in a dungeon showed only the zone. ProfessionBuddy now looks up the mob's name once you are outside, for drops already recorded too.
+- WoW: Forever: ProfessionBuddy learns what items disenchant into. Once you, your friends, and guildmates on 2.3.0 have disenchanted 25 items that share the same results, "Disenchants into" shows what you all got instead of the Classic data. A material nobody has seen yet stays listed as "not seen yet". Items with no Classic data show what was seen, with chances after 25.
+- WoW: Forever: while you have an Arcane Salvager's Boosted Disenchanting buff, "Disenchants into" shows boosted results. They are kept apart from normal ones. Until 25 have been seen, it shows an estimate, based on player reports, with one more at the top of each dust and essence range.
 
 **Changed**
 
 - Guildmates' new recipes arrive sooner, with less syncing in the background. ProfessionBuddy now shares how many recipes you know in each profession when you log in. Guildmates download your list right away if that number changed, and skip it if it didn't. Guildmates who know a recipe with a cooldown still refresh every 12 hours, so the Cooldowns tab stays current. This works between players on 2.3.0; anyone on an older version refreshes every 12 hours as before.
 - Guild tab: "Recipes from 2h ago" on a profession's tooltip now counts from the last time ProfessionBuddy confirmed the list was right, not only from the last download.
+- WoW: Forever: the "Disenchants into" heading now says where its numbers come from: "(Classic data)" or "(seen 40 times)".
 
 **Fixed**
 

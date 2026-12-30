@@ -138,6 +138,12 @@ local ROLL_OWN_WINDOW = 10
 -- Skins of one mob, yours and peers' together, before what they yielded
 -- replaces the Classic list on its tooltip (m4ru's decision C, 2026-10-02).
 local LEARNED_MIN = 10
+-- Disenchants of one group of items, yours and friends' together, before
+-- what they gave replaces the Classic list (m4ru 2026-12-29).
+local DISENCHANT_MIN = 25
+-- Disenchant, and the buff of an Arcane Salvager nearby (Hircus checked
+-- both in game on Forever, 2026-12-29).
+local DISENCHANT_SPELL, SALVAGER_BUFF = 13262, 1283701
 -- WoW: Forever's gathering-from-a-corpse spells: every SPELL_EFFECT_SKINNING
 -- (95) spell in Forever's own SpellEffect, with its skill line from
 -- SkillLineAbility (wago.tools, build 1.60.1.70205). Skinning (393) has
@@ -184,12 +190,22 @@ function KN:Init()
         if unit == "player" then self:OnSkinCast("start", spellID, castGUID) end
     end)
     addon:RegisterEvent("UNIT_SPELLCAST_SUCCEEDED", function(_, unit, castGUID, spellID)
-        if unit == "player" then self:OnSkinCast("done", spellID, castGUID) end
+        if unit == "player" then
+            self:OnSkinCast("done", spellID, castGUID)
+            self:OnDisenchantCast(spellID)
+        end
     end)
     for _, ev in ipairs({ "UNIT_SPELLCAST_FAILED", "UNIT_SPELLCAST_INTERRUPTED" }) do
         addon:RegisterEvent(ev, function(_, unit, castGUID, spellID)
             if unit == "player" then self:OnSkinCast("stop", spellID, castGUID) end
         end)
+    end
+    local function noteDisenchant()
+        local ok, err = pcall(self.NoteDisenchant, self)
+        if not ok then
+            self._deCast = nil
+            print("|cff00ccffProfessionBuddy:|r Disenchant record failed: " .. tostring(err))
+        end
     end
     addon:RegisterEvent("LOOT_OPENED", function()
         local okDrop, errDrop = pcall(self.NoteLootRecipes, self)
@@ -200,7 +216,10 @@ function KN:Init()
         if not ok then
             print("|cff00ccffProfessionBuddy:|r Skinning loot record failed: " .. tostring(err))
         end
+        noteDisenchant()
     end)
+    -- before LOOT_OPENED, so a fast auto loot addon has not emptied it yet
+    pcall(addon.RegisterEvent, addon, "LOOT_READY", noteDisenchant)
     addon:RegisterEvent("MERCHANT_UPDATE", function() self:ScanMerchant() end)
     -- login, and leaving a dungeon
     addon:RegisterEvent("PLAYER_ENTERING_WORLD", function() self:LookUpNames() end)
@@ -1157,15 +1176,15 @@ function KN:OnLootOpened()
     end
 end
 
--- One gather from `key` in the store addon.db[storeName] that yielded
+-- One gather from `key` in the table `within`[storeName] that yielded
 -- `items`: { { itemID, quantity, name, quality }, ... }. An item in two
 -- slots counts once, with both stacks.
-local function RecordLoot(storeName, key, items)
-    addon.db[storeName] = addon.db[storeName] or {}
-    local rec = addon.db[storeName][key]
+local function RecordLoot(within, storeName, key, items)
+    within[storeName] = within[storeName] or {}
+    local rec = within[storeName][key]
     if not rec then
         rec = { n = 0, items = {}, seenBy = {} }
-        addon.db[storeName][key] = rec
+        within[storeName][key] = rec
     end
     local got = {}
     for _, it in ipairs(items) do
@@ -1193,12 +1212,81 @@ end
 
 -- One skin of `npcID`.
 function KN:RecordSkin(npcID, items)
-    RecordLoot("skinLoot", npcID, items)
+    RecordLoot(addon.db, "skinLoot", npcID, items)
 end
 
 -- One gather from the ore vein or herb named `name` (Phase 3b-4).
 function KN:RecordNode(name, prof, items)
-    RecordLoot("nodeLoot", name, items).prof = prof
+    RecordLoot(addon.db, "nodeLoot", name, items).prof = prof
+end
+
+----------------------------------------------------------------------
+-- Disenchant results learned as you disenchant (2.3.0). Kept per item, in
+-- db.disenchants.normal, or .boosted when an Arcane Salvager's buff was up;
+-- the tooltip adds up every item of one disenchant group.
+----------------------------------------------------------------------
+
+-- Is the Arcane Salvager buff on you? nil when the game will not say: it
+-- hides auras in combat and some fights, and then answers as if you had
+-- none.
+function KN:SalvagerBuff()
+    local get = C_UnitAuras and C_UnitAuras.GetPlayerAuraBySpellID
+    if not get then return nil end
+    local hidden = C_Secrets and C_Secrets.ShouldSpellAuraBeSecret
+    if hidden then
+        local ok, secret = pcall(hidden, SALVAGER_BUFF)
+        if not ok or IsSecret(secret) or secret then return nil end
+    elseif InCombatLockdown() then
+        return nil
+    end
+    local ok, aura = pcall(get, SALVAGER_BUFF)
+    if not ok or IsSecret(aura) then return nil end
+    return aura ~= nil
+end
+
+-- A Disenchant succeeded: the next loot window is its result.
+function KN:OnDisenchantCast(spellID)
+    if IsSecret(spellID) or spellID ~= DISENCHANT_SPELL then return end
+    self._deCast = { at = GetTime(), boosted = self:SalvagerBuff() }
+end
+
+-- The loot window after a Disenchant. LOOT_READY and LOOT_OPENED both come
+-- here, more than once for one window: the first that can be read counts
+-- and ends the wait. Nothing is saved when the buff could not be read: a
+-- result under the wrong kind is worse than none.
+function KN:NoteDisenchant()
+    local cast = self._deCast
+    if not cast then return end
+    if cast.boosted == nil or GetTime() - cast.at > SKIN_LOOT_WINDOW then
+        self._deCast = nil
+        return
+    end
+    local slots = GetNumLootItems() or 0
+    if slots < 1 or slots > MAX_LOOT_SLOTS then return end
+    local from, items = nil, {}
+    for slot = 1, slots do
+        local guid = GetLootSourceInfo(slot)
+        local link = GetLootSlotLink(slot)
+        local _, name, qty, _, quality = GetLootSlotInfo(slot)
+        -- a disenchanted item is the source of its own materials
+        if type(guid) ~= "string" or IsSecret(guid) or not guid:find("^Item%-")
+           or (from and guid ~= from) then return end
+        if type(link) ~= "string" or IsSecret(link) or IsSecret(qty) or not tonumber(qty) then return end
+        local matID = tonumber(link:match("item:(%d+)"))
+        if not matID then return end
+        if IsSecret(name) then name = nil end
+        if IsSecret(quality) then quality = nil end
+        from = guid
+        items[#items + 1] = { matID, tonumber(qty), name, quality }
+    end
+    local itemID = C_Item.GetItemIDByGUID(from)
+    if IsSecret(itemID) or not itemID then return end
+    self._deCast = nil
+    if from == self._deLast then return end
+    self._deLast = from
+    addon.db.disenchants = addon.db.disenchants or {}
+    RecordLoot(addon.db.disenchants, cast.boosted and "boosted" or "normal", itemID, items)
+    self._deSums = nil
 end
 
 ----------------------------------------------------------------------
@@ -1327,6 +1415,36 @@ function KN:DecideSuspects(own, friends)
     return removed, kept, changed
 end
 
+-- Loot records added up: how many gathers, and one row per item, most
+-- frequent first (the shape LearnedLoot describes).
+local function SumLoot(recs)
+    local n, byItem = 0, {}
+    for _, r in ipairs(recs) do
+        n = n + (r.n or 0)
+        for id, e in pairs(r.items or {}) do
+            local b = byItem[id]
+            if not b then
+                b = { c = 0, min = e.min, max = e.max }
+                byItem[id] = b
+            end
+            b.c = b.c + (e.c or 0)
+            if e.min and (not b.min or e.min < b.min) then b.min = e.min end
+            if e.max and (not b.max or e.max > b.max) then b.max = e.max end
+            b.name, b.q = b.name or e.name, b.q or e.q
+        end
+    end
+    local rows = {}
+    for id, b in pairs(byItem) do
+        local pct = math.floor(math.min(b.c, n) * 100 / n + 0.5)
+        rows[#rows + 1] = { id, math.max(pct, 1), b.min or 1, b.max or 1, name = b.name, q = b.q, c = b.c }
+    end
+    table.sort(rows, function(a, b)
+        if a.c ~= b.c then return a.c > b.c end
+        return a[1] < b[1]
+    end)
+    return n, rows
+end
+
 -- What skinning `npcID` yields, from your skins and peers' together, once
 -- there are LEARNED_MIN of them: n, then one row per item, most frequent
 -- first, in the Classic list's shape ({ itemID, pct, min, max }) plus
@@ -1346,32 +1464,89 @@ function KN:LearnedLoot(npcID, kind)
         if p and kind == "node" then p = Trusted(npcID, p, shared.nodeShown and shared.nodeShown[npcID]) end
         if p then recs[#recs + 1] = p end
     end
-    local n, byItem = 0, {}
-    for _, r in ipairs(recs) do
-        n = n + (r.n or 0)
-        for id, e in pairs(r.items or {}) do
-            local b = byItem[id]
-            if not b then
-                b = { c = 0, min = e.min, max = e.max }
-                byItem[id] = b
+    local n, rows = SumLoot(recs)
+    if n < LEARNED_MIN then return nil end
+    return n, rows
+end
+
+-- What disenchanting `itemID` gave, yours and friends' together, for one
+-- `kind` ("normal" or "boosted"): how many, and rows as LearnedLoot. Every
+-- item of its disenchant `group` counts; an item in no group is on its own.
+-- Added up once, then kept until a record changes (_deSums = nil).
+function KN:LearnedDisenchant(itemID, group, kind)
+    self._deSums = self._deSums or {}
+    local sums = self._deSums[kind]
+    if not sums then
+        sums = {}
+        self._deSums[kind] = sums
+        local function add(all)
+            for id, rec in pairs(all and all[kind] or {}) do
+                local key = addon.TradeSkillFrame:DisenchantGroup(id) or id
+                sums[key] = sums[key] or { recs = {} }
+                table.insert(sums[key].recs, rec)
             end
-            b.c = b.c + (e.c or 0)
-            if e.min and (not b.min or e.min < b.min) then b.min = e.min end
-            if e.max and (not b.max or e.max > b.max) then b.max = e.max end
-            b.name, b.q = b.name or e.name, b.q or e.q
+        end
+        add(addon.db.disenchants)
+        for _, shared in pairs(addon.db.knowledgeShared or {}) do add(shared.disenchants) end
+    end
+    local sum = sums[group or itemID]
+    if not sum then return 0, {} end
+    if not sum.n then sum.n, sum.rows = SumLoot(sum.recs) end
+    return sum.n, sum.rows
+end
+
+-- What the tooltip's "Disenchants into" shows for an item: { head, note,
+-- rows }, or nil for nothing. A row is { itemID, pct, min, max, name, q };
+-- pct false = not seen yet, nil = no chance shown. `group` is the item's
+-- disenchant group or nil, `estimate` whether Forever's tables placed it.
+--   Under DISENCHANT_MIN: the Classic list. From there on: what was seen,
+-- and the list's other materials as not seen yet, because a rare shard is
+-- often missing from 25 disenchants.
+--   With the Arcane Salvager buff up: the boosted results, once there are
+-- enough. Until then the normal ones with 1 more at the top of dust and
+-- essence, an estimate from player reports: the game data has no number.
+--   An item in no group: what was seen, without chances until there are
+-- enough.
+function KN:DisenchantView(itemID, group, estimate)
+    local on = self:SalvagerBuff() == true
+    local n, seen = self:LearnedDisenchant(itemID, group, on and "boosted" or "normal")
+    local note = on and "Arcane Salvager" or nil
+    local raise = false
+    if on and n < DISENCHANT_MIN then
+        local nN, seenN = self:LearnedDisenchant(itemID, group, "normal")
+        if group or nN >= DISENCHANT_MIN then
+            n, seen, raise, note = nN, seenN, true, "Arcane Salvager, estimate"
+        elseif n == 0 then
+            n, seen, note = nN, seenN, nil
         end
     end
-    if n < LEARNED_MIN then return nil end
-    local rows = {}
-    for id, b in pairs(byItem) do
-        local pct = math.floor(math.min(b.c, n) * 100 / n + 0.5)
-        rows[#rows + 1] = { id, math.max(pct, 1), b.min or 1, b.max or 1, name = b.name, q = b.q, c = b.c }
+    local enough = n >= DISENCHANT_MIN
+    local rows, have = {}, {}
+    if enough or not group then
+        if n == 0 then return nil end
+        for _, r in ipairs(seen) do
+            have[r[1]] = true
+            rows[#rows + 1] = { r[1], enough and r[2] or nil, r[3], r[4], name = r.name, q = r.q }
+        end
     end
-    table.sort(rows, function(a, b)
-        if a.c ~= b.c then return a.c > b.c end
-        return a[1] < b[1]
-    end)
-    return n, rows
+    for _, r in ipairs(group and group.loot or {}) do
+        if not have[r[1]] then rows[#rows + 1] = { r[1], not enough and r[2], r[3], r[4] } end
+    end
+    local mats = addon.Disenchant and addon.Disenchant.materials or {}
+    for _, r in ipairs(rows) do
+        local q = mats[r[1]] and mats[r[1]][2] or r.q
+        r.q = q
+        -- dust is common and essence uncommon; shards and crystals are not
+        if raise and q and q <= 2 then r[4] = r[4] + 1 end
+    end
+    local head
+    if group and not enough then
+        head = "Disenchants into (" .. (addon.SkinLootSource or "Classic") .. " data):"
+        note = note or (estimate and "estimate") or nil
+    else
+        head = "Disenchants into (seen " .. n .. (n == 1 and " time):" or " times):")
+    end
+    return { head = head, note = note, rows = rows }
 end
 
 -- The gathering profession a mob is known for from play, or nil: one you
@@ -1423,9 +1598,9 @@ end
 -- (from their synced record) and then ours, so viewing a friend's
 -- profession shows the trainers they saw; whether we want their skinning
 -- loot; and `since`, the newest record they sent us. A profession or the
--- loot (skinning, nodes since 3b-4, or trainer ranks and recipe drops since
--- 2.3.0) we have not asked them for before resets `since` to 0, or their older records
--- for it would never come.
+-- loot (skinning, nodes since 3b-4, or trainer ranks, recipe drops and
+-- disenchants since 2.3.0) we have not asked them for before resets `since`
+-- to 0, or their older records for it would never come.
 function KN:RequestFor(peer)
     local profs, seen = {}, {}
     local function add(prof)
@@ -1442,7 +1617,7 @@ function KN:RequestFor(peer)
     local shared = addon.db.knowledgeShared and addon.db.knowledgeShared[peer]
     local since = shared and shared.since or 0
     if not (shared and shared.asked and shared.askedLoot and shared.askedNodes
-            and shared.askedRanks and shared.askedDrops) then
+            and shared.askedRanks and shared.askedDrops and shared.askedDisenchants) then
         since = 0
     else
         for _, prof in ipairs(profs) do
@@ -1464,11 +1639,14 @@ end
 --                                  zone, subZone, itemID, { times } } } } },
 --     s = { [npcID] = { a = at, n = skins, i = { { itemID, c, min, max } } } },
 --     g = { [node name] = { a = at, n = gathers, p = prof, i = { ... } } },
---     k = { [rank spell ID] = { a = at, l = skill, v = level, t = { npc index } } } }
+--     k = { [rank spell ID] = { a = at, l = skill, v = level, t = { npc index } } },
+--     d = { { itemID, at, disenchants, 1 if boosted else 0,
+--             material, c, min, max, ... } } }
 -- k only with maxRankNpcs, at most that many trainers a rank. d only with
 -- `drops` = { max rows, perRecipe rows, times a row }, newest first; a
--- record with nothing but drops is left out without it.
-function KN:BuildShare(since, profs, maxRecipes, maxPerRecipe, maxMobs, maxItems, maxNodes, maxRankNpcs, drops)
+-- record with nothing but drops is left out without it. The top d only with
+-- `disenchants` = { max rows, mats a row }, the most disenchanted first.
+function KN:BuildShare(since, profs, maxRecipes, maxPerRecipe, maxMobs, maxItems, maxNodes, maxRankNpcs, drops, disenchants)
     local RDB = addon.RecipeDB
     local npcs, index, r, newest, n = {}, {}, {}, since, 0
     local function ref(key, npc)
@@ -1564,6 +1742,33 @@ function KN:BuildShare(since, profs, maxRecipes, maxPerRecipe, maxMobs, maxItems
             end
         end
     end
+    if disenchants then
+        local list = {}
+        for i, kind in ipairs({ "normal", "boosted" }) do
+            for itemID, rec in pairs(addon.db.disenchants and addon.db.disenchants[kind] or {}) do
+                if (rec.at or 1) > since and (rec.n or 0) > 0 then
+                    list[#list + 1] = { itemID, rec.at or 1, rec.n, i - 1, rec = rec }
+                end
+            end
+        end
+        table.sort(list, function(a, b)
+            if a[3] ~= b[3] then return a[3] > b[3] end
+            if a[1] ~= b[1] then return a[1] < b[1] end
+            return a[4] < b[4]
+        end)
+        share.d = {}
+        for i = 1, math.min(#list, disenchants.max) do
+            local row = list[i]
+            local _, mats = SumLoot({ row.rec })
+            row.rec = nil
+            for m = 1, math.min(#mats, disenchants.mats) do
+                local r = mats[m]
+                for _, v in ipairs({ r[1], r.c, r[3], r[4] }) do row[#row + 1] = v end
+            end
+            share.d[i] = row
+            if row[2] > share.at then share.at = row[2] end
+        end
+    end
     return share
 end
 
@@ -1571,7 +1776,7 @@ end
 -- what our request named: { profs = { name, ... }, loot = true when the
 -- peer can send skinning loot, nodes = true when it can send node loot,
 -- ranks = true when it can send trainer ranks, drops = true when it can
--- send recipe drops }.
+-- send recipe drops, disenchants = true when it can send those }.
 function KN:StoreShared(peer, clean, asked)
     addon.db.knowledgeShared = addon.db.knowledgeShared or {}
     local all = addon.db.knowledgeShared
@@ -1590,6 +1795,12 @@ function KN:StoreShared(peer, clean, asked)
         shared.ranks = shared.ranks or {}
         for id, rec in pairs(clean.ranks) do shared.ranks[id] = rec end
     end
+    for kind, recs in pairs(clean.disenchants or {}) do
+        shared.disenchants = shared.disenchants or {}
+        shared.disenchants[kind] = shared.disenchants[kind] or {}
+        for itemID, rec in pairs(recs) do shared.disenchants[kind][itemID] = rec end
+    end
+    self._deSums = nil
     if asked then
         shared.asked = {}
         for _, prof in ipairs(asked.profs or {}) do shared.asked[prof] = true end
@@ -1597,6 +1808,7 @@ function KN:StoreShared(peer, clean, asked)
         shared.askedNodes = asked.nodes or nil
         shared.askedRanks = asked.ranks or nil
         shared.askedDrops = asked.drops or nil
+        shared.askedDisenchants = asked.disenchants or nil
     end
     shared.at = time()
     if (clean.at or 0) > (shared.since or 0) then shared.since = clean.at end
@@ -1606,6 +1818,7 @@ end
 
 function KN:ForgetPeer(peer)
     if addon.db and addon.db.knowledgeShared then addon.db.knowledgeShared[peer] = nil end
+    self._deSums = nil
 end
 
 -- Drop peers past SHARED_TTL (contacts excepted), then the oldest beyond
@@ -1613,6 +1826,7 @@ end
 function KN:PrunePeers()
     local all = addon.db and addon.db.knowledgeShared
     if not all then return end
+    self._deSums = nil
     local now, contacts, kept = time(), addon.db.contacts or {}, {}
     for peer, shared in pairs(all) do
         if not contacts[peer] and (now - (shared.at or 0)) > SHARED_TTL then
