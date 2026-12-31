@@ -2547,6 +2547,10 @@ do
     }
     s.bnetPicks["Picked#1"] = true
     BN:Scan()
+    local nomad = { tag = "N#9", games = { game("Nomad", nil) } }
+    list[3] = nomad; s.bnetPicks["N#9"] = true
+    assert(BN:WhyNot(BN:Friends()[3]) == "the game didn't send their realm", "T93: no reason for a friend without a realm")
+    list[3] = nil; s.bnetPicks["N#9"] = nil
     assert(not C["Pala-TestRealm"], "T93: added with auto-add off")
     BN:SetAutoAdd(true)
     local p = C["Pala-TestRealm"]

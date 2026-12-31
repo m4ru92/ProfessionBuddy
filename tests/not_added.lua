@@ -91,19 +91,37 @@ IsInGuild = function() return false end; C._guildSet = nil
 S.contacts = {}
 BNConnected = function() return true end
 BNGetNumFriends = function() return 1 end
-local char = "Bnet Pal"
+local char, fac = "Bnet Pal"
 C_BattleNet = {
     GetFriendAccountInfo = function() return { battleTag = "Pal#1" } end,
     GetFriendNumGameAccounts = function() return 1 end,
     GetFriendGameAccountInfo = function() return { clientProgram = "WoW", isOnline = true, wowProjectID = WOW_PROJECT_ID,
-        isInCurrentRegion = true, characterName = char, realmName = "Test Realm", factionName = (UnitFactionGroup("player")) } end,
+        isInCurrentRegion = true, characterName = char, realmName = not FOREVER and "Test Realm" or nil, factionName = fac or (UnitFactionGroup("player")) } end,
 }
 S.settings.bnetAutoAdd, S.settings.bnetTrust, S.settings.bnetPicks = false, false, {}
+BN.window = nil                 -- as after a login: the first click builds it
 fresh(); BN:ToggleWindow()
-if not BN.window:IsShown() then BN:ToggleWindow() end
-BN:RefreshWindow()
+EXPECT(BN.window:IsShown(), "the first click on Battle.net did not open the window")
 local function hint() return BN.window.hint:GetText() or "" end
-EXPECT(hint():find("Tick the friends to add", 1, true), "hint with auto-add off: " .. hint())
+local function status() return BN.window.rows[1].status:GetText() or "" end
+EXPECT(hint():find("Also trust them is off", 1, true) and BN.window.trust:IsEnabled(), "auto-add off: " .. hint())
+EXPECT(status():find(FOREVER and "playing Bnet Pal|r" or "playing Bnet Pal (Test Realm)|r", 1, true), "status: " .. status())
+-- Auto-add off: a tick adds the character they are on, and only that one
+local function count() local n = 0; for _ in pairs(S.contacts) do n = n + 1 end return n end
+BN:Scan(); EXPECT(count() == 0, "a scan added someone with auto-add off")
+S.settings.bnetTrust = true; BN:SetPicked("Pal#1", true); BN:RefreshWindow()
+local first = S.contacts[PB:NormKey(FOREVER and "Bnet Pal" or "Bnet Pal-Test Realm")]
+EXPECT(first and first.trusted and first.autoSync and #sent == 1, "a tick with auto-add off did not add and sync them")
+EXPECT(hint():find("they're playing now", 1, true) and status():find("playing", 1, true), "after the tick: " .. hint() .. status())
+char = "Alt Pal"; BN:Scan(); BN:SetTrust(true); BN:RefreshWindow()
+EXPECT(count() == 1, "auto-add off, but a later character was added")
+EXPECT(status():find("not added: Auto-add is off", 1, true), "no reason shown: " .. status())
+-- no reason for someone not ticked; the other faction says so
+S.settings.bnetPicks = {}; BN:RefreshWindow()
+EXPECT(not status():find("not added", 1, true), "a reason for a friend you did not tick")
+S.settings.bnetPicks = { ["Pal#1"] = true }; fac = "Neither"; BN:SetAutoAdd(true); BN:RefreshWindow()
+EXPECT(count() == 1 and status():find("not added: on the other faction", 1, true), "faction: " .. status())
+fac = nil; char = "Bnet Pal"; S.contacts = {}; S.settings.bnetPicks = {}; BN:SetTrust(false); BN:SetAutoAdd(false); fresh()
 BN:SetAutoAdd(true); BN:RefreshWindow()
 EXPECT(hint():find("Also trust them is off", 1, true), "no warning: " .. hint())
 BN:SetPicked("Pal#1", true)

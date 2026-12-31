@@ -3096,6 +3096,11 @@ do
         -- as m4ru's live read: realmName is an internal per-character name
         { tag = "Ann#2", games = { { clientProgram = "WoW", isOnline = true, wowProjectID = WOW_PROJECT_ID,
             isInCurrentRegion = true, characterName = "Ann Wren", realmName = "CAMWOWUS1Realm4PvP", factionName = "Horde" } } },
+        -- since December 2026 (m4ru's /pbt bnet, 7 of 7): no realm at all
+        { tag = "Nor#4", games = { { clientProgram = "WoW", isOnline = true, wowProjectID = WOW_PROJECT_ID,
+            isInCurrentRegion = true, characterName = "Nora Vale", factionName = "Horde" } } },
+        { tag = "Far#5", games = { { clientProgram = "WoW", isOnline = true, wowProjectID = WOW_PROJECT_ID,
+            isInCurrentRegion = false, characterName = "Farley Moss", factionName = "Horde" } } },
         { tag = "Tbc#3", games = { { clientProgram = "WoW", isOnline = true, wowProjectID = 5,
             isInCurrentRegion = true, characterName = "Oldie", realmName = "Dreamscythe", factionName = "Horde" } } },
     }
@@ -3105,10 +3110,23 @@ do
         GetFriendNumGameAccounts = function(i) return #list[i].games end,
         GetFriendGameAccountInfo = function(i, j) return list[i].games[j] end,
     }
-    S.bnetAutoAdd, S.bnetPicks = true, { ["Ann#2"] = true, ["Tbc#3"] = true }
+    S.bnetAutoAdd, S.bnetPicks = true, { ["Ann#2"] = true, ["Tbc#3"] = true, ["Nor#4"] = true, ["Far#5"] = true }
     BN:Scan()
     local ct = ProfBuddy.db.contacts
     EXPECT(ct["Ann Wren-Forever"] and ct["Ann Wren-Forever"].bnet == "Ann#2", "a picked Forever friend was not added")
+    EXPECT(ct["Nora Vale-Forever"] and ct["Nora Vale-Forever"].bnet == "Nor#4", "a friend without a realm was not added on Forever")
+    EXPECT(not ct["Farley Moss-Forever"], "a friend in another region was added")
+    ct["Nora Vale-Forever"] = nil
+    BN.window = nil
+    BN:ToggleWindow()
+    EXPECT(BN.window:IsShown(), "the first click did not open the picker")
+    local why = {}
+    for _, r in ipairs(BN.window.rows) do why[r.tag] = r.status:GetText() end
+    EXPECT(why["Far#5"]:find("not added: in another region", 1, true), "region: " .. why["Far#5"])
+    EXPECT(why["Tbc#3"]:find("not added: in another version of WoW", 1, true), "version: " .. why["Tbc#3"])
+    EXPECT(why["Zed#1"] == "", "an offline friend got a reason: " .. why["Zed#1"])
+    BN.window:Hide()
+    table.remove(list, 4); table.remove(list, 3)
     EXPECT(not ct["Ann Wren-CAMWOWUS1Realm4PvP"], "the internal realm went into the key")
     EXPECT(not ct["Oldie-Forever"] and not ct["Oldie-Dreamscythe"], "a friend in TBC Anniversary was added on Forever")
     ct["Ann Wren-Forever"] = nil
@@ -3124,10 +3142,10 @@ do
            and w.rows[3].label:GetText() == "Zed",
            "friends in this game first, then by name; BattleTag cut at #")
     EXPECT(w.rows[1].status:GetText():find("Ann Wren", 1, true), "no 'playing' line for a friend in game")
-    EXPECT(not w.trust:IsEnabled(), "Also trust them usable with auto-add off")
+    EXPECT(w.trust:IsEnabled(), "Also trust them greyed out with auto-add off, though a tick adds")
     rawset(w.auto, "GetChecked", function() return true end)
     w.auto:GetScript("OnClick")(w.auto)
-    EXPECT(S.bnetAutoAdd == true and w.trust:IsEnabled(), "auto-add box did not save or enable trust")
+    EXPECT(S.bnetAutoAdd == true and w.trust:IsEnabled(), "auto-add box did not save")
     rawset(w.rows[3], "GetChecked", function() return true end)
     w.rows[3]:GetScript("OnClick")(w.rows[3])
     EXPECT(S.bnetPicks["Zed#1"] == true, "ticking a friend did not save the pick")
@@ -4769,7 +4787,7 @@ do
     local p1, p2 = CreateFrame("Frame", nil, UIParent), CreateFrame("Frame", nil, UIParent)
     rawset(p1, "GetWidth", function() return 280 end)
     rawset(p2, "GetWidth", function() return 360 end)
-    p1:Show()
+    p1:Show(); p2:Hide()
     UI:UpdateSideClamp(win2, { p1, p2 })
     EXPECT(clamp and clamp[1] == 0 and clamp[2] == 284 and clamp[3] == 0 and clamp[4] == 0,
            "the clamp area does not cover the open panel: " .. tostring(clamp and clamp[2]))

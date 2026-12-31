@@ -11,7 +11,8 @@
 -- one, and never while Battle.net is down or the list reads empty.
 -- Both clients since 2.0.2: live WoW: Forever gives addons the friend list
 -- (the beta read it empty). There a friend's realmName is an internal name
--- per character, and NormKey drops it for the Forever key, Name-Forever.
+-- per character or, since December 2026, nil (m4ru's /pbt bnet, 7 of 7
+-- friends). Neither matters: NormKey makes the Forever key, Name-Forever.
 -- Local only: no wire change. The Real ID name is never read.
 ----------------------------------------------------------------------
 
@@ -41,9 +42,10 @@ function BN:Settings()
     return s
 end
 
--- Every Battle.net friend: { tag, name, chars = { {name, realm, faction} } }
--- where chars are only the characters PB could add right now (online, this
--- game, this region, with a realm). ok is false when the list cannot be read.
+-- Every Battle.net friend: { tag, name, chars = { {name, realm, faction} },
+-- skip = why a character online in WoW is not in chars, or nil }. chars are
+-- only the ones PB could add right now (online, this game, this region, and
+-- a realm where names need one). ok is false when the list cannot be read.
 function BN:Friends()
     local out = {}
     local C = C_BattleNet
@@ -59,12 +61,20 @@ function BN:Friends()
             local f = { tag = tag, name = tag:match("^([^#]+)") or tag, chars = {} }
             for j = 1, (C.GetFriendNumGameAccounts(i) or 0) do
                 local g = C.GetFriendGameAccountInfo(i, j)
-                if g and plain(g.clientProgram) == WOW and plain(g.isOnline) == true
-                   and plain(g.wowProjectID) == WOW_PROJECT_ID and plain(g.isInCurrentRegion) == true then
+                if g and plain(g.clientProgram) == WOW and plain(g.isOnline) == true then
                     local cn, rn = plain(g.characterName), plain(g.realmName)
-                    -- No realm, no key: never fill in our own realm (a friend
-                    -- on another realm or game came back with realmName nil).
-                    if type(cn) == "string" and cn ~= "" and type(rn) == "string" and rn ~= "" then
+                    if type(rn) ~= "string" or rn == "" then rn = nil end
+                    if plain(g.wowProjectID) ~= WOW_PROJECT_ID then
+                        f.skip = "in another version of WoW"
+                    elseif plain(g.isInCurrentRegion) ~= true then
+                        f.skip = "in another region"
+                    elseif type(cn) ~= "string" or cn == "" then
+                        f.skip = "the game didn't send their name"
+                    elseif not rn and not (addon.Source and addon.Source.REALM_TOKEN) then
+                        -- Names need a realm here: never fill in our own (a
+                        -- friend on another realm or game can read nil).
+                        f.skip = "the game didn't send their realm"
+                    else
                         f.chars[#f.chars + 1] = { name = cn, realm = rn, faction = plain(g.factionName) }
                     end
                 end
@@ -83,10 +93,17 @@ local function sameFaction(fac)
     return fac == token or (localized ~= nil and fac == localized)
 end
 
-function BN:Scan()
+local function keyOf(c)
+    return addon:NormKey(c.realm and (c.name .. "-" .. c.realm) or c.name)
+end
+
+-- With Auto-add off, only what the player just clicked: ticked is the friend
+-- they ticked (added now), trusting is "Also trust them" (nobody is added,
+-- but ticked friends already listed are trusted).
+function BN:Scan(ticked, trusting)
     if not self:Available() then return end
     local s = self:Settings()
-    if not s.bnetAutoAdd then return end
+    if not (s.bnetAutoAdd or ticked or trusting) then return end
     if not (type(BNConnected) == "function" and BNConnected()) then return end
     local friends, ok = self:Friends()
     if not ok then return end
@@ -96,9 +113,10 @@ function BN:Scan()
     local present = {}
     for _, f in ipairs(friends) do
         present[f.tag] = true
-        if s.bnetPicks[f.tag] then
+        local add = s.bnetAutoAdd or f.tag == ticked
+        if s.bnetPicks[f.tag] and (add or trusting) then
             for _, c in ipairs(f.chars) do
-                local key = sameFaction(c.faction) and addon:NormKey(c.name .. "-" .. c.realm)
+                local key = sameFaction(c.faction) and keyOf(c)
                 local known = key and contacts[key]
                 if known and s.bnetTrust and not known.trusted and not known.bnet then
                     -- Listed untrusted because we once shared a group: "Also
@@ -108,7 +126,7 @@ function BN:Scan()
                     changed = true
                     print(PREFIX .. "Now trusting " .. key .. " (Battle.net friend " .. f.name .. ").")
                     if addon.Comm and addon.Comm._ready then addon.Comm:RequestSync(key) end
-                elseif key and not known and not addon:SameKey(key, me) then
+                elseif add and key and not known and not addon:SameKey(key, me) then
                     local trust = s.bnetTrust and true or false
                     contacts[key] = { autoSync = trust, lastSync = 0, trusted = trust, bnet = f.tag }
                     changed = true
@@ -125,7 +143,7 @@ function BN:Scan()
     end
     -- A Battle.net friend removed: drop the contacts that came from them.
     -- Only with a real list in hand: an empty read is not "everyone left".
-    if #friends > 0 then
+    if s.bnetAutoAdd and #friends > 0 then
         for key, c in pairs(contacts) do
             if type(c) == "table" and c.bnet and not present[c.bnet] then
                 self:RemoveContact(key)
@@ -161,7 +179,7 @@ function BN:SetTrust(on)
     if s.bnetTrust and self:Available() and type(BNConnected) == "function" and BNConnected() then
         for _, f in ipairs((self:Friends())) do
             for _, c in ipairs(f.chars) do
-                local key = addon:NormKey(c.name .. "-" .. c.realm)
+                local key = keyOf(c)
                 if key then online[key] = true end
             end
         end
@@ -177,14 +195,14 @@ function BN:SetTrust(on)
     end
     -- After the loop, so nobody is synced twice: picked friends already on
     -- the list untrusted from a group.
-    if s.bnetTrust then self:Scan() end
+    if s.bnetTrust then self:Scan(nil, true) end
     if addon.FriendsPanel and addon.FriendsPanel.Refresh then addon.FriendsPanel:Refresh() end
 end
 
 function BN:SetPicked(tag, on)
     local s = self:Settings()
     s.bnetPicks[tag] = on and true or nil
-    if on then self:Scan() end
+    if on then self:Scan(tag) end
 end
 
 function BN:QueueScan()
@@ -258,8 +276,9 @@ function BN:BuildWindow()
         BN:RefreshWindow()
     end)
     tooltip(auto, "Auto-add picked friends",
-        "When a friend ticked below is online on a character in this game, region, and faction, "
-        .. "that character becomes a PB contact. Removing them as a Battle.net friend removes those contacts.")
+        "Ticking a friend below adds the character they're playing now, if it's in this game, region, "
+        .. "and faction. With this on, their other characters are added too, as they log in, and "
+        .. "removing them as a Battle.net friend removes those contacts.")
     f.auto = auto
 
     local trust = checkbox(f, "Also trust them")
@@ -315,6 +334,7 @@ function BN:BuildWindow()
     wait:SetText("|cff888888A new contact's data can take a minute or two to arrive.|r")
     f.waitNote = wait
 
+    f:Hide()          -- a new frame starts shown: the first click would close it
     f:SetScript("OnShow", function() BN:RefreshWindow() end)
     tinsert(UISpecialFrames, "PBBattleNetFrame")
     self.window = f
@@ -337,21 +357,38 @@ function BN:RowAt(i)
     return row
 end
 
+-- Why a ticked friend who is in WoW is not a contact, or nil when one of
+-- their characters is (or they are not in WoW).
+function BN:WhyNot(fr)
+    local why = fr.skip
+    for _, c in ipairs(fr.chars) do
+        local key = keyOf(c)
+        if key and (addon.db.contacts[key] or addon:SameKey(key, addon:PlayerKey())) then return nil end
+        if type(c.faction) ~= "string" then
+            why = "the game didn't send their faction"
+        elseif not sameFaction(c.faction) then
+            why = "on the other faction"
+        elseif not self:Settings().bnetAutoAdd then
+            why = "Auto-add is off"
+        else
+            return nil                      -- the next scan adds them
+        end
+    end
+    return why
+end
+
 function BN:RefreshWindow()
     local f = self.window
     if not (f and f:IsShown()) then return end
     local s = self:Settings()
     f.auto:SetChecked(s.bnetAutoAdd and true or false)
     f.trust:SetChecked(s.bnetTrust and true or false)
-    if s.bnetAutoAdd then
-        f.trust:Enable(); f.trust:SetAlpha(1)
-    else
-        f.trust:Disable(); f.trust:SetAlpha(0.4)
-    end
-    if s.bnetAutoAdd and not s.bnetTrust then
+    if not s.bnetTrust then
         f.hint:SetText("|cffffcc00Also trust them is off: friends you add can't sync with you.|r")
-    else
+    elseif s.bnetAutoAdd then
         f.hint:SetText("|cff888888Tick the friends to add. Their characters are added as they log in.|r")
+    else
+        f.hint:SetText("|cff888888Tick a friend to add the character they're playing now.|r")
     end
     local friends = self:Friends()
     -- friends in this game now first, then by name
@@ -365,8 +402,14 @@ function BN:RefreshWindow()
         row.tag = fr.tag
         row.label:SetText(fr.name)
         row:SetChecked(s.bnetPicks[fr.tag] and true or false)
-        local c = fr.chars[1]
-        row.status:SetText(c and ("|cff888888playing " .. c.name .. " (" .. c.realm .. ")|r") or "")
+        local c, why = fr.chars[1], s.bnetPicks[fr.tag] and self:WhyNot(fr)
+        if why then
+            row.status:SetText("|cffffcc00not added: " .. why .. "|r")
+        else
+            -- Forever has no realms to show
+            local realm = c and c.realm and not (addon.Source and addon.Source.REALM_TOKEN)
+            row.status:SetText(c and ("|cff888888playing " .. c.name .. (realm and (" (" .. c.realm .. ")") or "") .. "|r") or "")
+        end
         row:Show()
     end
     for i = #friends + 1, #f.rows do f.rows[i]:Hide() end
