@@ -103,7 +103,9 @@ function BN:Scan()
                     local trust = s.bnetTrust and true or false
                     contacts[key] = { autoSync = trust, lastSync = 0, trusted = trust, bnet = f.tag }
                     changed = true
-                    print(PREFIX .. "Added " .. key .. " (Battle.net friend " .. f.name .. ").")
+                    print(PREFIX .. "Added " .. key .. " (Battle.net friend " .. f.name .. ")."
+                        .. (trust and "" or " They can't sync with you yet: tick \"Also trust them\" in the "
+                            .. "Battle.net window, or click Sync next to their name on the Friends tab."))
                     -- Trusted: sync once, as a manual add does.
                     if s.bnetTrust and addon.Comm and addon.Comm._ready then
                         addon.Comm:RequestSync(key)
@@ -250,18 +252,19 @@ function BN:BuildWindow()
 
     local trust = checkbox(f, "Also trust them")
     trust:SetPoint("TOPLEFT", 34, -64)
-    trust:SetScript("OnClick", function(cb) BN:SetTrust(cb:GetChecked() and true or false) end)
+    trust:SetScript("OnClick", function(cb) BN:SetTrust(cb:GetChecked() and true or false) BN:RefreshWindow() end)
     tooltip(trust, "Also trust them",
         "Contacts added from Battle.net are trusted, as if you had added them yourself: "
         .. "they can sync your professions, bags, and bank. Their Auto-sync is ticked, "
-        .. "and the ones online now sync once.")
+        .. "and the ones online now sync once. With this off, they are only listed: they can't sync "
+        .. "with you until you click Sync next to their name on the Friends tab.")
     f.trust = trust
 
     local hint = f:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
     hint:SetPoint("TOPLEFT", 16, -94)
     hint:SetPoint("TOPRIGHT", -16, -94)
     hint:SetJustifyH("LEFT")
-    hint:SetText("|cff888888Tick the friends to add. Their characters are added as they log in.|r")
+    f.hint = hint
 
     local box = CreateFrame("Frame", nil, f, "BackdropTemplate")
     box:SetPoint("TOPLEFT", 14, -112)
@@ -332,6 +335,11 @@ function BN:RefreshWindow()
         f.trust:Enable(); f.trust:SetAlpha(1)
     else
         f.trust:Disable(); f.trust:SetAlpha(0.4)
+    end
+    if s.bnetAutoAdd and not s.bnetTrust then
+        f.hint:SetText("|cffffcc00Also trust them is off: friends you add can't sync with you.|r")
+    else
+        f.hint:SetText("|cff888888Tick the friends to add. Their characters are added as they log in.|r")
     end
     local friends = self:Friends()
     -- friends in this game now first, then by name

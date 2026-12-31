@@ -75,6 +75,9 @@ local Comm = addon:NewModule("Comm")
 -- results: KNOW_REQ gains `d`; KNOW_DATA gains `d`, per item. Both games: a
 -- profession in HELLO and HELLO_ACK gains `n`, how many recipes a sync
 -- would send for it. A rev-12 peer ignores all of it and answers as before.
+-- And NOT_ADDED (both games): a manual SYNC_REQ carries `ask`; a peer who
+-- does not trust the asker whispers NOT_ADDED back, so the asker is told why
+-- nothing came. A rev-12 peer never sends `ask` and stays silent as before.
 local COMM_REV = 13
 addon.COMM_REV = COMM_REV
 
@@ -690,6 +693,31 @@ function Comm:AcceptsPush(senderKey)
     return (due ~= nil) and (time() - due) <= PENDING_REQ_TTL
 end
 
+-- A stranger pressed Sync on us: tell them we have not added them, instead
+-- of leaving them to guess "offline" (2026-12-31: a friend online and on PB
+-- looked offline for 33 days). The message is only pattern-matched, never
+-- deserialized. Silent when sharing is off, while our guild roster is still
+-- loading (they may turn out to be a guildmate; the held message is replayed
+-- then), and for a repeat inside SERVE_COOLDOWN. The answer is no longer
+-- than the question, so it cannot be used to amplify a flood.
+local ASK_MAX = 200     -- bytes; a manual SYNC_REQ is about 50
+function Comm:TellNotAdded(sender, message, distribution)
+    if not self._ready or distribution ~= "WHISPER" or type(message) ~= "string" then return end
+    if #message > ASK_MAX or not message:find("^SSYNC_REQ^", 1, true)
+       or not message:find("^Sask^B", 1, true) then return end
+    if not self:SharingEnabled() then return end
+    if IsInGuild() and not self:GuildSet() then return end
+    local now = time()
+    local told, n = self._toldNotAdded or {}, 0
+    self._toldNotAdded = told
+    for key, at in pairs(told) do
+        if (now - at) >= SERVE_COOLDOWN then told[key] = nil else n = n + 1 end
+    end
+    if told[sender] or n >= TRUST_PENDING_SENDERS then return end
+    told[sender] = now
+    self:SendWhisper("NOT_ADDED", {}, sender)
+end
+
 -- Hold a raw message from a not-yet-trusted sender for a bounded window so a
 -- guildmate whose roster we have not loaded yet is not lost. Caps the number of
 -- distinct senders and the messages per sender, dropping the oldest first, so a
@@ -761,6 +789,7 @@ local ALLOWED_DIST = {
     ORDER_CLAIM  = WHISPER_ONLY,
     KNOW_REQ     = WHISPER_ONLY,
     KNOW_DATA    = WHISPER_ONLY,
+    NOT_ADDED    = WHISPER_ONLY,
     HELLO        = BROADCASTABLE,
     ORDER_OPEN   = BROADCASTABLE,
     ORDER_CLOSED = BROADCASTABLE,
@@ -789,6 +818,7 @@ function Comm:OnMessageReceived(prefix, message, distribution, sender)
     -- expires unprocessed, so this DEFERS the check, it never weakens it.
     if not self:IsTrusted(sender) then
         self:HoldUntilTrusted(sender, message, distribution)
+        self:TellNotAdded(sender, message, distribution)
         return
     end
 
@@ -800,6 +830,10 @@ function Comm:OnMessageReceived(prefix, message, distribution, sender)
 
     local allowed = ALLOWED_DIST[msgType]
     if not (allowed and allowed[distribution]) then return end
+
+    -- Before the bookkeeping below: they drop everything we send, so hearing
+    -- this must not start auto-sync pushes or flush queued orders to them.
+    if msgType == "NOT_ADDED" then self:HandleNotAdded(sender) return end
 
     -- When we last heard anything from this (trusted) sender: an order
     -- message they did not ack is not proof they are offline if they
@@ -2022,13 +2056,28 @@ function Comm:RequestSync(target, isManual)
         C_Timer.After(35, function()
             if self._pendingSync and self._pendingSync[pkey] then
                 self._pendingSync[pkey] = nil
-                print("|cff00ccffProfessionBuddy:|r " .. target
-                    .. " didn't respond (offline or not running ProfessionBuddy).")
+                -- A guildmate or group member is answered without being
+                -- added. Anyone else on a version before 2.3.0 cannot say so.
+                local near = self:IsGroupMember(target) or self:IsGuildMember(target)
+                print("|cff00ccffProfessionBuddy:|r " .. target .. " didn't respond ("
+                    .. (near and "offline or not running ProfessionBuddy)."
+                        or "offline, not running ProfessionBuddy, or they haven't added you)."))
             end
         end)
     end
 
-    self:SendWhisper("SYNC_REQ", {}, target)
+    self:SendWhisper("SYNC_REQ", { ask = isManual and true or nil }, target)
+end
+
+-- The answer to our own Sync click. Only while that click is still waiting,
+-- so nobody can print this line in our chat unasked.
+function Comm:HandleNotAdded(sender)
+    local pkey = normKey(sender)
+    if not (self._pendingSync and self._pendingSync[pkey]) then return end
+    self._pendingSync[pkey] = nil
+    print("|cff00ccffProfessionBuddy:|r " .. shortName(sender)
+        .. " hasn't added you, so you can't sync with them yet. Ask them to type /pb sync "
+        .. (addon.Source.REALM_TOKEN and shortName(addon:PlayerKey()) or addon:PlayerKey()) .. ", then click Sync again.")
 end
 
 -- Guild sync-on-demand (Guild tab -> pull a guildmate's full recipe data).

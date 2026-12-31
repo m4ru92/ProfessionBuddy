@@ -20,6 +20,8 @@ Green shields and held off-hand items now show armor disenchant results, and on 
 
 - Guildmates' new recipes arrive sooner, with less syncing in the background. ProfessionBuddy now shares how many recipes you know in each profession when you log in. Guildmates download your list right away if that number changed, and skip it if it didn't. Guildmates who know a recipe with a cooldown still refresh every 12 hours, so the Cooldowns tab stays current. This works between players on 2.3.0; anyone on an older version refreshes every 12 hours as before.
 - Guild tab: "Recipes from 2h ago" on a profession's tooltip now counts from the last time ProfessionBuddy confirmed the list was right, not only from the last download.
+- When you click Sync on someone who hasn't added you, ProfessionBuddy now says so and tells you what to ask them to type. Before, it said they were offline or not running ProfessionBuddy. This needs both of you on 2.3.0. If they have an older version, the message lists it as a possible reason. If you have sharing turned off, nobody is told.
+- Battle.net friends window: a yellow line now warns you while "Also trust them" is off, because friends added that way can't sync with you. The chat line for each friend added says so too, and how to fix it.
 - WoW: Forever: the "Disenchants into" heading now says where its numbers come from: "(Classic data)" or "(seen 40 times)".
 
 **Fixed**

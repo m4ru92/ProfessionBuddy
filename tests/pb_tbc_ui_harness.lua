@@ -3275,4 +3275,8 @@ print("  PASS " .. TAG .. "60 2.3.0 on TBC Anniversary: the mail PB button sits 
 dofile("tests/guild_counts.lua")
 print("  PASS " .. TAG .. "61 2.3.0 on TBC Anniversary: the recipe count in HELLO: the same count is not pulled again, a different one is at once, a cooldown recipe, an older version, 0 and junk keep the 12 h pull")
 
-print("ALL TBC WINDOW TESTS PASS (" .. LOOK .. ", 61)")
+-- 62 2.3.0: "hasn't added you", tests/not_added.lua
+dofile("tests/not_added.lua")
+print("  PASS " .. TAG .. "62 says who has not added you: one short answer to a Sync click, silent for automatic syncs, older versions, sharing off and a loading roster; the Battle.net picker warns while trust is off")
+
+print("ALL TBC WINDOW TESTS PASS (" .. LOOK .. ", 62)")

@@ -13665,4 +13665,8 @@ print("  PASS F159 2.3.0: the recipe count in HELLO: the same count is not pulle
 dofile("tests/disenchant_learn.lua")
 print("  PASS F160 learned disenchants: once per item, boosted apart, unreadable buff skipped, 25 of a group, not seen yet, Salvager estimate, no-list items, shared with caps")
 
-print("ALL FOREVER TESTS PASS (161)")
+-- F161 2.3.0: "hasn't added you", tests/not_added.lua
+dofile("tests/not_added.lua")
+print("  PASS F161 says who has not added you: one short answer to a Sync click, silent for automatic syncs, older versions, sharing off and a loading roster; the Battle.net picker warns while trust is off")
+
+print("ALL FOREVER TESTS PASS (162)")
