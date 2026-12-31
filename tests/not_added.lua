@@ -112,6 +112,28 @@ BN.window.trust.GetChecked = function() return true end; BN.window.trust:GetScri
 EXPECT(S.settings.bnetTrust and hint():find("Tick the friends to add", 1, true), "the warning stayed: " .. hint())
 fresh(); char = "Second Pal"; BN:Scan()
 EXPECT(said("Added ") and not said("can't sync"), "a trusted add still warns")
+-- already listed untrusted from a group: trusted with the rest, once
+local GRP = PB:NormKey(FOREVER and "Group Pal" or "Group Pal-Test Realm")
+local function grp(t, tag) return { trusted = t, autoSync = false, lastSync = 5, bnet = tag } end
+char = "Group Pal"
+BN:SetTrust(false); S.contacts = { [GRP] = grp(false) }; fresh(); BN:Scan()
+EXPECT(not S.contacts[GRP].trusted and not S.contacts[GRP].bnet and #sent == 0 and #lines == 0, "a group contact changed while trust is off")
+BN:SetTrust(true)
+local g = S.contacts[GRP]
+EXPECT(g.trusted and g.autoSync and g.bnet == "Pal#1" and g.lastSync == 5, "ticking trust skipped a group contact")
+EXPECT(#sent == 1 and sent[1].t == "SYNC_REQ" and said("Now trusting "), "synced " .. #sent .. " times")
+BN:Scan(); BN:Scan()
+EXPECT(#sent == 1 and #lines == 1, "trusted again on a later scan")
+BN:SetTrust(false)
+EXPECT(not S.contacts[GRP].trusted and not S.contacts[GRP].autoSync, "unticking trust kept it trusted")
+fresh(); BN:SetTrust(true)
+EXPECT(S.contacts[GRP].trusted and #sent == 1, "ticking again synced " .. #sent .. " times")
+S.contacts = { [GRP] = grp(false) }; fresh(); BN:Scan()
+EXPECT(S.contacts[GRP].trusted and #sent == 1, "a friend logging in later was skipped")
+S.contacts = { [GRP] = grp(true) }; fresh(); BN:Scan()
+EXPECT(not S.contacts[GRP].bnet and not S.contacts[GRP].autoSync and #sent == 0, "a contact you trusted was changed")
+S.contacts = { [GRP] = grp(false) }; S.settings.bnetPicks = {}; fresh(); BN:Scan()
+EXPECT(not S.contacts[GRP].trusted and #sent == 0, "a friend you did not tick was trusted")
 BN.window.trust.GetChecked = nil
 BN.window:Hide()
 

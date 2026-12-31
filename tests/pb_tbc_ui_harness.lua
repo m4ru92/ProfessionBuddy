@@ -3277,6 +3277,6 @@ print("  PASS " .. TAG .. "61 2.3.0 on TBC Anniversary: the recipe count in HELL
 
 -- 62 2.3.0: "hasn't added you", tests/not_added.lua
 dofile("tests/not_added.lua")
-print("  PASS " .. TAG .. "62 says who has not added you: one short answer to a Sync click, silent for automatic syncs, older versions, sharing off and a loading roster; the Battle.net picker warns while trust is off")
+print("  PASS " .. TAG .. "62 says who has not added you: one short answer to a Sync click, silent for automatic syncs, older versions, sharing off and a loading roster; the Battle.net picker warns while trust is off and trusts a picked friend already listed from a group")
 
 print("ALL TBC WINDOW TESTS PASS (" .. LOOK .. ", 62)")

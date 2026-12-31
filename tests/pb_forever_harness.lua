@@ -13667,6 +13667,6 @@ print("  PASS F160 learned disenchants: once per item, boosted apart, unreadable
 
 -- F161 2.3.0: "hasn't added you", tests/not_added.lua
 dofile("tests/not_added.lua")
-print("  PASS F161 says who has not added you: one short answer to a Sync click, silent for automatic syncs, older versions, sharing off and a loading roster; the Battle.net picker warns while trust is off")
+print("  PASS F161 says who has not added you: one short answer to a Sync click, silent for automatic syncs, older versions, sharing off and a loading roster; the Battle.net picker warns while trust is off and trusts a picked friend already listed from a group")
 
 print("ALL FOREVER TESTS PASS (162)")

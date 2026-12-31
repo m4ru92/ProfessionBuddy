@@ -99,7 +99,16 @@ function BN:Scan()
         if s.bnetPicks[f.tag] then
             for _, c in ipairs(f.chars) do
                 local key = sameFaction(c.faction) and addon:NormKey(c.name .. "-" .. c.realm)
-                if key and not addon:SameKey(key, me) and not contacts[key] then
+                local known = key and contacts[key]
+                if known and s.bnetTrust and not known.trusted and not known.bnet then
+                    -- Listed untrusted because we once shared a group: "Also
+                    -- trust them" covers them like a new add. One the player
+                    -- trusted is never touched.
+                    known.trusted, known.autoSync, known.bnet = true, true, f.tag
+                    changed = true
+                    print(PREFIX .. "Now trusting " .. key .. " (Battle.net friend " .. f.name .. ").")
+                    if addon.Comm and addon.Comm._ready then addon.Comm:RequestSync(key) end
+                elseif key and not known and not addon:SameKey(key, me) then
                     local trust = s.bnetTrust and true or false
                     contacts[key] = { autoSync = trust, lastSync = 0, trusted = trust, bnet = f.tag }
                     changed = true
@@ -166,6 +175,9 @@ function BN:SetTrust(on)
             end
         end
     end
+    -- After the loop, so nobody is synced twice: picked friends already on
+    -- the list untrusted from a group.
+    if s.bnetTrust then self:Scan() end
     if addon.FriendsPanel and addon.FriendsPanel.Refresh then addon.FriendsPanel:Refresh() end
 end
 
