@@ -429,6 +429,17 @@ C.runDeferred()
 Router:pump()
 check(C.addon.db.characters[A.key], "GP5: guild HELLO did not fire on roster load (the /reload path)")
 check(A.addon.db.characters[C.key], "GP5: Ana did not record Carol from HELLO_ACK")
+-- 2.3.0: each summary carries the recipe count, by broadcast and by ack
+local function countsMatch(from, to)
+    local n = 0
+    for name, prof in pairs(from.comm:BuildHelloPayload().professions) do
+        local got = to.addon.db.characters[from.key].professions[name]
+        check(got and got.announced == prof.n, "GP5: recipe count of " .. name .. " did not arrive")
+        n = n + 1
+    end
+    return n
+end
+check(countsMatch(A, C) + countsMatch(C, A) > 0, "GP5: no recipe count was sent")
 -- One guild HELLO reaches every PB client at once, so the repaint it triggers is
 -- coalesced onto a one-second timer rather than run per message. Fire it.
 C.runTimers()

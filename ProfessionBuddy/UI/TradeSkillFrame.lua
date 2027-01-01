@@ -1680,40 +1680,55 @@ function TSF:HookItemTooltip()
     -- holds the gear an Enchanter breaks down). TBC Anniversary adds the
     -- Enchanting skill it needs, red when none of your characters has it;
     -- WoW: Forever needs none. On Forever, an item the 1.12 database does not
-    -- list but Forever's own tables place (Data/Forever/Disenchant.lua
-    -- estimates) says "estimate" on the right. Only items the data lists or
-    -- places get the section. Registered after Held by so it sits below it.
+    -- list, or lists with a quality or level Forever changed, but Forever's
+    -- own tables place (Data/Forever/Disenchant.lua estimates) says
+    -- "estimate" on the right; and what you and friends got replaces the
+    -- list once there is enough of it (Knowledge.lua DisenchantView). Only
+    -- items the data lists or places, or someone disenchanted, get the
+    -- section. Registered after Held by so it sits below it.
     local function disenchantSection(tip)
         if addon.db.settings.tooltipShowDisenchant == false then return end
         local itemLink = TooltipItemLink(tip)
         local itemID = itemLink and addon:ItemIDFromLink(itemLink)
         local group, estimate = nil, false
         if itemID then group, estimate = self:DisenchantGroup(itemID) end
-        if not group then return end
-        local mats = addon.Disenchant.materials or {}
+        local KN = addon.Knowledge   -- WoW: Forever only
+        local view = itemID and KN and KN:DisenchantView(itemID, group, estimate)
+        if not (group or view) then return end
+        local mats = addon.Disenchant and addon.Disenchant.materials or {}
         tip:AddLine(" ")
         local head = "Disenchants into (ProfessionBuddy):"
-        if group.skill then
+        if view then
+            if view.note then
+                tip:AddDoubleLine(view.head, view.note, 1, 0.82, 0, 0.6, 0.6, 0.6)
+            else
+                tip:AddLine(view.head, 1, 0.82, 0)
+            end
+        elseif group.skill then
             local can = self:BestEnchantingSkill() >= group.skill
             if can then
                 tip:AddDoubleLine(head, "Requires Enchanting " .. group.skill, 1, 0.82, 0, 0.7, 0.7, 0.7)
             else
                 tip:AddDoubleLine(head, "Requires Enchanting " .. group.skill, 1, 0.82, 0, 1, 0.25, 0.25)
             end
-        elseif estimate then
-            tip:AddDoubleLine(head, "estimate", 1, 0.82, 0, 0.6, 0.6, 0.6)
         else
             tip:AddLine(head, 1, 0.82, 0)
         end
-        for _, row in ipairs(group.loot or {}) do
+        for _, row in ipairs(view and view.rows or group.loot or {}) do
             local id, pct, lo, hi = row[1], row[2], row[3], row[4]
             local mat = mats[id]
-            local name = GetItemInfo(id) or (mat and mat[1]) or ("item:" .. id)
-            local qc = ITEM_QUALITY_COLORS and ITEM_QUALITY_COLORS[mat and mat[2] or 1]
+            local name = GetItemInfo(id) or (mat and mat[1]) or row.name or ("item:" .. id)
+            local qc = ITEM_QUALITY_COLORS and ITEM_QUALITY_COLORS[mat and mat[2] or row.q or 1]
             local r, g, b = 1, 1, 1
             if qc then r, g, b = qc.r, qc.g, qc.b end
             local count = (lo == hi) and tostring(lo) or (lo .. "-" .. hi)
-            tip:AddDoubleLine("  " .. name .. " " .. count, pct .. "%", r, g, b, 1, 1, 1)
+            if pct then
+                tip:AddDoubleLine("  " .. name .. " " .. count, pct .. "%", r, g, b, 1, 1, 1)
+            elseif pct == false then
+                tip:AddDoubleLine("  " .. name .. " " .. count, "not seen yet", r, g, b, 0.6, 0.6, 0.6)
+            else
+                tip:AddLine("  " .. name .. " " .. count, r, g, b)
+            end
         end
         tip:Show()
     end
@@ -2839,6 +2854,17 @@ function TSF:BuildHeader(parent)
 
     self.skillBar = bar
     self.skillBarText = barText
+    -- WoW: Forever: hover for the next rank and who teaches it. Clicks pass
+    -- through, so the window still drags by the bar.
+    if addon.Knowledge and addon.Knowledge.ShowRankTooltip then
+        bar:SetScript("OnEnter", function(b)
+            if state._isLinkedView then return end
+            addon.Knowledge:ShowRankTooltip(b, state.profName, state._viewCharKey, FactionHideOn())
+        end)
+        bar:SetScript("OnLeave", function() GameTooltip:Hide() end)
+        bar:SetMouseMotionEnabled(true)
+        bar:SetMouseClickEnabled(false)
+    end
     if linkRoom > 0 then self:BuildLinkButton(bar, linkX) end
 end
 

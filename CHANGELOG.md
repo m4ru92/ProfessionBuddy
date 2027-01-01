@@ -2,6 +2,47 @@
 
 Every ProfessionBuddy release, newest first. Each entry lists what is new, what changed and what was fixed, and whether it works with older versions.
 
+## 2.3.0 - 2026-12-31
+
+Green shields and held off-hand items now show armor disenchant results, and on WoW: Forever, items whose quality or level Forever changed show results to match. The mail window's PB button no longer sits under the postage. On WoW: Forever, the skill bar shows your next profession rank and who teaches it. Friends share where they saw recipes drop, and disenchant results are learned from what you and your friends disenchant. Guildmates' new recipes arrive sooner.
+
+<!-- more -->
+
+**New**
+
+- WoW: Forever: hover the skill bar in the profession window to see your next rank, the skill and level it needs, and the trainers who teach it. ProfessionBuddy saves the ranks a trainer lists when you open one, and friends and guildmates on 2.3.0 share theirs. Eleven Thunder Bluff trainers and four Undercity trainers are built in.
+- WoW: Forever: friends and guildmates on 2.3.0 share where they saw recipes drop, and a recipe's Source line and tooltip include their drops. A drop your whole group saw counts once. The same drop in separate groups counts for each. For drops recorded before this update, each friend counts once per mob or zone.
+- WoW: Forever: a recipe that dropped in a dungeon showed only the zone. ProfessionBuddy now looks up the mob's name once you are outside, for drops already recorded too.
+- WoW: Forever: ProfessionBuddy learns what items disenchant into. Once you, your friends, and guildmates on 2.3.0 have disenchanted 25 items that share the same results, "Disenchants into" shows what you all got instead of the Classic data. A material nobody has seen yet stays listed as "not seen yet". Items with no Classic data show what was seen, with chances after 25.
+- WoW: Forever: while you have an Arcane Salvager's Boosted Disenchanting buff, "Disenchants into" shows boosted results. They are kept apart from normal ones. Until 25 have been seen, it shows an estimate, based on player reports, with one more at the top of each dust and essence range.
+
+**Changed**
+
+- Guildmates' new recipes arrive sooner, with less syncing in the background. ProfessionBuddy now shares how many recipes you know in each profession when you log in. Guildmates download your list right away if that number changed, and skip it if it didn't. Guildmates who know a recipe with a cooldown still refresh every 12 hours, so the Cooldowns tab stays current. This works between players on 2.3.0; anyone on an older version refreshes every 12 hours as before.
+- Guild tab: "Recipes from 2h ago" on a profession's tooltip now counts from the last time ProfessionBuddy confirmed the list was right, not only from the last download.
+- When you click Sync on someone who hasn't added you, ProfessionBuddy now says so and tells you what to ask them to type. Before, it said they were offline or not running ProfessionBuddy. This needs both of you on 2.3.0. If they have an older version, the message lists it as a possible reason. If you have sharing turned off, nobody is told.
+- Battle.net friends window: a yellow line now warns you while "Also trust them" is off, because friends added that way can't sync with you. The chat line for each friend added says so too, and how to fix it.
+- Battle.net friends window: ticking a friend now adds the character they're playing, even with "Auto-add picked friends" off. "Auto-add picked friends" now only decides whether their other characters are added as they log in. "Also trust them" works with it off too.
+- Battle.net friends window: if ProfessionBuddy can't add a ticked friend who's in WoW, the window says why next to their name, such as "on the other faction".
+- WoW: Forever: the "Disenchants into" heading now says where its numbers come from: "(Classic data)" or "(seen 40 times)".
+
+**Fixed**
+
+- WoW: Forever: the Battle.net button stopped adding friends. The game no longer sends a realm for them, and ProfessionBuddy skipped anyone without one. Friends you've already ticked are added the next time they're online if "Auto-add picked friends" is on.
+- The Battle.net button did nothing on the first click after you logged in or reloaded. It now opens the window.
+- Battle.net friends window: "Also trust them" skipped a friend's character that was already on your contacts list from being in a group with you, so they still couldn't sync with you. They are now trusted and synced once, like a new one.
+- "Disenchants into" on green shields and held off-hand items showed mostly essence, like a weapon. It now shows mostly dust, like armor. On TBC Anniversary this also covers three green relics. Sushicats reported it on Mystical Orb of the Prophet.
+- WoW: Forever: items whose quality or item level Forever changed showed results for their old values. A green item that is now blue, such as Orb of Soran'ruk, showed mostly dust or essence instead of a shard. Some blue items new in Forever, such as Veteran's Chain Shirt, had the same problem. The results now follow Forever's values and are marked as an estimate.
+- WoW: Forever: nine items that can't be disenchanted there, such as Lucky Fishing Hat, no longer show disenchant results.
+- WoW: Forever: nine level 15 blue items, such as Glowing Copper Boots, showed no disenchant results. They now show Small Glimmering Shard, marked as an estimate.
+- TBC Anniversary: the Thero-shan set, Rockfist, and Stormshroud Gloves showed the wrong disenchant materials, and three High Warlord's items that can't be disenchanted showed results.
+- The PB contacts button on the Send Mail window was covered by the postage text once postage reached 1 silver. It is now at the left end of the title bar.
+- WoW: Forever: a recipe drop named its zone twice when the area had the same name, such as "Shadowfang Keep, Shadowfang Keep".
+
+**Note**
+
+- 2.3.0 still syncs with friends and guildmates on 2.2.11. Shared recipe drops, disenchant results, trainer ranks, and recipe counts need 2.3.0 on both sides.
+
 ## 2.2.11 - 2026-12-27
 
 Look up auction prices for a recipe, or for your whole recipe list, from the profession window. Choose which columns the Shuffle tab shows. On WoW: Forever, loot you gather is no longer recorded under the wrong herb or ore vein.

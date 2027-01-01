@@ -185,6 +185,24 @@ print("  PASS " .. TAG .. "6 Replace off: PB opens until the reload, then stays 
 -- U7: "Disenchants into" on TBC Anniversary: the skill line, grey when one
 -- of your characters has it (Enchanting 50 here), red when none does
 local D = PB.Disenchant
+for _, id in ipairs({ 15938, 6223 }) do   -- green off-hand and shield: armor results
+    local og = TSF:DisenchantGroup(id)
+    local top = og and og.loot[1]
+    for _, r in ipairs(og and og.loot or {}) do if r[2] > top[2] then top = r end end
+    local dust = { [10940] = true, [11083] = true, [11137] = true, [11176] = true, [16204] = true }
+    EXPECT(top and dust[top[1]] and top[2] >= 70, "item " .. id .. " does not disenchant mostly into dust")
+end
+-- items cmangos lists in the wrong group (disenchant_db.py TBC_FIXES): each
+-- gives its own level's essence or shard, and five give nothing
+for id, mat in pairs({ [7948] = 11134, [7951] = 11134, [7949] = 11135, [7952] = 11135, [7950] = 11174,
+                       [9888] = 11135, [11743] = 14343, [21278] = 14343 }) do
+    local fg, has = TSF:DisenchantGroup(id), false
+    for _, r in ipairs(fg and fg.loot or {}) do has = has or r[1] == mat end
+    EXPECT(has, "item " .. id .. " does not give item " .. mat)
+end
+for _, id in ipairs({ 20487, 20488, 23459, 23461, 23462 }) do
+    EXPECT(TSF:DisenchantGroup(id) == nil, "item " .. id .. " can't be disenchanted but shows a result")
+end
 EXPECT(D and D.source:find("^cmangos TBCDB ") and TSF:DisenchantGroup(821) and TSF:DisenchantGroup(21852),
        "TBC disenchant data not loaded")
 local tipLines = {}
@@ -3248,4 +3266,17 @@ dofile("tests/column_chooser.lua")
 end)()
 print("  PASS " .. TAG .. "59 2.2.11 on TBC Anniversary: column chooser on Vendor shuffle")
 
-print("ALL TBC WINDOW TESTS PASS (" .. LOOK .. ", 59)")
+-- U60 2.3.0: the mail PB button, tests/mail_button.lua
+dofile("tests/mail_button.lua")
+MAIL_BUTTON_TESTS(true)
+print("  PASS " .. TAG .. "60 2.3.0 on TBC Anniversary: the mail PB button sits in the title bar above its art, at ElvUI's title height too, its menu opens down and right, and a pick fills the To field")
+
+-- 61 2.3.0: recipe counts in HELLO, tests/guild_counts.lua
+dofile("tests/guild_counts.lua")
+print("  PASS " .. TAG .. "61 2.3.0 on TBC Anniversary: the recipe count in HELLO: the same count is not pulled again, a different one is at once, a cooldown recipe, an older version, 0 and junk keep the 12 h pull")
+
+-- 62 2.3.0: "hasn't added you", tests/not_added.lua
+dofile("tests/not_added.lua")
+print("  PASS " .. TAG .. "62 says who has not added you: one short answer to a Sync click, silent for automatic syncs, older versions, sharing off and a loading roster; the Battle.net picker warns while trust is off and trusts a picked friend already listed from a group")
+
+print("ALL TBC WINDOW TESTS PASS (" .. LOOK .. ", 62)")

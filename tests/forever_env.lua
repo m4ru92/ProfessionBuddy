@@ -208,8 +208,9 @@ function F:GetMinMaxValues() return 0, 0 end
 function F:GetParent() return self._parent end
 function F:GetChildren() return end
 function F:GetRegions() return end
+-- As in the game, a new frame is shown until something hides it.
 function CreateFrame(kind, name, parent, template)
-    local f = setmetatable({ _s = {}, _h = {}, _attr = {}, _ev = {}, _name = name, _shown = false,
+    local f = setmetatable({ _s = {}, _h = {}, _attr = {}, _ev = {}, _name = name, _shown = true,
         _parent = parent, _tooltip = (kind == "GameTooltip"), _kids = {},
         _secure = (type(template) == "string" and template:find("Secure", 1, true)) and true or false }, F)
     FRAMES[#FRAMES + 1] = f
@@ -298,8 +299,8 @@ function BLOCKED_SITE(trace)
 end
 
 -- Is f on screen: neither it nor a parent hidden. A new frame is shown in
--- the game until something hides it; here _shown starts false, so only an
--- explicit Hide (_vis false) counts as hidden.
+-- the game until something hides it, so only an explicit Hide (_vis false)
+-- counts as hidden.
 local function Visible(f)
     while f do
         if rawget(f, "_vis") == false then return false end
@@ -517,6 +518,7 @@ end
 function ShowProfessionsFrame()
     if not rawget(_G, "ProfessionsFrame") then
         local f = CreateFrame("Frame", "ProfessionsFrame", UIParent)
+        f._shown = false      -- hidden="true" in Blizzard's XML
         f.BookPage = CreateFrame("Frame", nil, f)
         f.CraftingPage = CreateFrame("Frame", nil, f)
         f.CraftingPage:Show()

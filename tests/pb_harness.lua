@@ -2138,7 +2138,7 @@ passed("T80 trainer learn level -- read from the rank, recipe names only")
 -- answer, a KNOW_DATA is dropped without an error, and a rev-8 SYNC_DATA
 -- does not make it ask.
 do
-    assert(addon.COMM_REV == 12, "T81: COMM_REV is " .. tostring(addon.COMM_REV))
+    assert(addon.COMM_REV == 13, "T81: COMM_REV is " .. tostring(addon.COMM_REV))
     assert(addon.Knowledge == nil, "T81: Knowledge loaded on TBC Anniversary")
     addon.db.contacts["Knowy-TestRealm"] = { trusted = true, autoSync = false, lastSync = 0 }
     clearSent()
@@ -2547,6 +2547,10 @@ do
     }
     s.bnetPicks["Picked#1"] = true
     BN:Scan()
+    local nomad = { tag = "N#9", games = { game("Nomad", nil) } }
+    list[3] = nomad; s.bnetPicks["N#9"] = true
+    assert(BN:WhyNot(BN:Friends()[3]) == "the game didn't send their realm", "T93: no reason for a friend without a realm")
+    list[3] = nil; s.bnetPicks["N#9"] = nil
     assert(not C["Pala-TestRealm"], "T93: added with auto-add off")
     BN:SetAutoAdd(true)
     local p = C["Pala-TestRealm"]

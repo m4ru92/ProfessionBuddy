@@ -13,7 +13,7 @@
 --   INCR       -> incremental inventory/profession update (debounced)
 --   KNOW_REQ   -> WoW: Forever: ask a peer for the trainers, vendors and
 --                 learn levels they have seen, and the skinning, ore vein
---                 and herb loot they recorded (Knowledge.lua)
+--                 and herb loot and recipe drops they recorded (Knowledge.lua)
 --   KNOW_DATA  -> their own sightings, for their professions and ours,
 --                 newer than the last ones they sent us
 ----------------------------------------------------------------------
@@ -68,7 +68,17 @@ local Comm = addon:NewModule("Comm")
 -- (Phase 3b-4): KNOW_REQ gains `g` (send your node loot); KNOW_DATA gains
 -- `g`, the loot per node name with its profession. A rev-11 peer ignores
 -- both and answers as before.
-local COMM_REV = 12
+-- rev 13 = WoW: Forever trainer ranks (2.3.0): KNOW_REQ gains `k` (send
+-- the profession ranks you saw trainers teach); KNOW_DATA gains `k`, per
+-- rank spell ID. Also recipe drops: KNOW_REQ gains `w` (send where recipes
+-- dropped); a recipe in KNOW_DATA gains `d`, its drops. And disenchant
+-- results: KNOW_REQ gains `d`; KNOW_DATA gains `d`, per item. Both games: a
+-- profession in HELLO and HELLO_ACK gains `n`, how many recipes a sync
+-- would send for it. A rev-12 peer ignores all of it and answers as before.
+-- And NOT_ADDED (both games): a manual SYNC_REQ carries `ask`; a peer who
+-- does not trust the asker whispers NOT_ADDED back, so the asker is told why
+-- nothing came. A rev-12 peer never sends `ask` and stays silent as before.
+local COMM_REV = 13
 addon.COMM_REV = COMM_REV
 
 local AceComm
@@ -146,6 +156,15 @@ local MAX_KNOW_PER_RECIPE = 12    -- trainers, or vendors, on one recipe
 local MAX_KNOW_PROFS      = 16
 local LOOT_MIN_REV        = 11
 local NODE_LOOT_MIN_REV   = 12
+local RANK_MIN_REV        = 13
+local MAX_KNOW_RANKS      = 100   -- profession ranks (Forever has 48)
+local MAX_KNOW_RANK_NPCS  = 40    -- trainers on one rank
+local DROP_MIN_REV        = 13
+local MAX_KNOW_DROPS      = 400   -- mobs and zones recipes dropped from, in one message
+local MAX_KNOW_DROP_TIMES = 10    -- sightings of one recipe and mob
+local DISENCHANT_MIN_REV  = 13
+local MAX_KNOW_DISENCHANTS = 400  -- items someone disenchanted, normal and boosted apart
+local MAX_KNOW_DE_MATS    = 8     -- materials from one item (Classic has at most 4)
 local MAX_KNOW_NODES      = 200   -- ore veins and herbs with loot (PB knows 51)
 local MAX_KNOW_SKIN_MOBS  = 1500  -- mobs with skinning loot (Classic has ~900 skinnable)
 local MAX_KNOW_SKIN_ITEMS = 12    -- items on one mob
@@ -674,6 +693,31 @@ function Comm:AcceptsPush(senderKey)
     return (due ~= nil) and (time() - due) <= PENDING_REQ_TTL
 end
 
+-- A stranger pressed Sync on us: tell them we have not added them, instead
+-- of leaving them to guess "offline" (2026-12-31: a friend online and on PB
+-- looked offline for 33 days). The message is only pattern-matched, never
+-- deserialized. Silent when sharing is off, while our guild roster is still
+-- loading (they may turn out to be a guildmate; the held message is replayed
+-- then), and for a repeat inside SERVE_COOLDOWN. The answer is no longer
+-- than the question, so it cannot be used to amplify a flood.
+local ASK_MAX = 200     -- bytes; a manual SYNC_REQ is about 50
+function Comm:TellNotAdded(sender, message, distribution)
+    if not self._ready or distribution ~= "WHISPER" or type(message) ~= "string" then return end
+    if #message > ASK_MAX or not message:find("^SSYNC_REQ^", 1, true)
+       or not message:find("^Sask^B", 1, true) then return end
+    if not self:SharingEnabled() then return end
+    if IsInGuild() and not self:GuildSet() then return end
+    local now = time()
+    local told, n = self._toldNotAdded or {}, 0
+    self._toldNotAdded = told
+    for key, at in pairs(told) do
+        if (now - at) >= SERVE_COOLDOWN then told[key] = nil else n = n + 1 end
+    end
+    if told[sender] or n >= TRUST_PENDING_SENDERS then return end
+    told[sender] = now
+    self:SendWhisper("NOT_ADDED", {}, sender)
+end
+
 -- Hold a raw message from a not-yet-trusted sender for a bounded window so a
 -- guildmate whose roster we have not loaded yet is not lost. Caps the number of
 -- distinct senders and the messages per sender, dropping the oldest first, so a
@@ -745,6 +789,7 @@ local ALLOWED_DIST = {
     ORDER_CLAIM  = WHISPER_ONLY,
     KNOW_REQ     = WHISPER_ONLY,
     KNOW_DATA    = WHISPER_ONLY,
+    NOT_ADDED    = WHISPER_ONLY,
     HELLO        = BROADCASTABLE,
     ORDER_OPEN   = BROADCASTABLE,
     ORDER_CLOSED = BROADCASTABLE,
@@ -773,6 +818,7 @@ function Comm:OnMessageReceived(prefix, message, distribution, sender)
     -- expires unprocessed, so this DEFERS the check, it never weakens it.
     if not self:IsTrusted(sender) then
         self:HoldUntilTrusted(sender, message, distribution)
+        self:TellNotAdded(sender, message, distribution)
         return
     end
 
@@ -784,6 +830,10 @@ function Comm:OnMessageReceived(prefix, message, distribution, sender)
 
     local allowed = ALLOWED_DIST[msgType]
     if not (allowed and allowed[distribution]) then return end
+
+    -- Before the bookkeeping below: they drop everything we send, so hearing
+    -- this must not start auto-sync pushes or flush queued orders to them.
+    if msgType == "NOT_ADDED" then self:HandleNotAdded(sender) return end
 
     -- When we last heard anything from this (trusted) sender: an order
     -- message they did not ack is not proof they are offline if they
@@ -1642,10 +1692,15 @@ function Comm:BuildHelloPayload()
     -- NOTE: the scanner stores skill as skillLevel/maxSkill, so read those
     -- (reading level/maxLevel here was the bug that sent friends 0/375).
     local profSummary = {}
+    -- n: how many recipes BuildFullPayload would send, so a guildmate asks
+    -- for them only when that changed (UI/GuildPanel.lua, CountState).
     for profName, profData in pairs(sharedProfessions(charData)) do
+        local n = 0
+        for _ in pairs(profData.recipes or {}) do n = n + 1 end
         profSummary[profName] = {
             skillLevel = profData.skillLevel or 0,
             maxSkill = profData.maxSkill or addon:SkillCap(),
+            n = n,
         }
     end
 
@@ -1826,6 +1881,8 @@ function Comm:StoreLightweight(sender, data)
                     char.professions[profName].skillLevel = sanInt(summary.skillLevel, 0, 500, char.professions[profName].skillLevel or 0)
                     char.professions[profName].maxSkill = sanInt(summary.maxSkill, 1, 500, char.professions[profName].maxSkill or addon:SkillCap())
                 end
+                -- nil from a version before 2.3.0
+                char.professions[profName].announced = sanInt(summary.n, 0, MAX_RECIPES_PER_PROF, nil)
             end
         end
         -- A HELLO lists every profession the sender shares, so one it leaves
@@ -1835,6 +1892,9 @@ function Comm:StoreLightweight(sender, data)
             for profName in pairs(char.professions) do
                 if not listed[profName] then char.professions[profName] = nil end
             end
+        end
+        if addon.GuildPanel and addon.GuildPanel.CountsArrived then
+            addon.GuildPanel:CountsArrived(sender, char)
         end
     end
 
@@ -1996,13 +2056,28 @@ function Comm:RequestSync(target, isManual)
         C_Timer.After(35, function()
             if self._pendingSync and self._pendingSync[pkey] then
                 self._pendingSync[pkey] = nil
-                print("|cff00ccffProfessionBuddy:|r " .. target
-                    .. " didn't respond (offline or not running ProfessionBuddy).")
+                -- A guildmate or group member is answered without being
+                -- added. Anyone else on a version before 2.3.0 cannot say so.
+                local near = self:IsGroupMember(target) or self:IsGuildMember(target)
+                print("|cff00ccffProfessionBuddy:|r " .. target .. " didn't respond ("
+                    .. (near and "offline or not running ProfessionBuddy)."
+                        or "offline, not running ProfessionBuddy, or they haven't added you)."))
             end
         end)
     end
 
-    self:SendWhisper("SYNC_REQ", {}, target)
+    self:SendWhisper("SYNC_REQ", { ask = isManual and true or nil }, target)
+end
+
+-- The answer to our own Sync click. Only while that click is still waiting,
+-- so nobody can print this line in our chat unasked.
+function Comm:HandleNotAdded(sender)
+    local pkey = normKey(sender)
+    if not (self._pendingSync and self._pendingSync[pkey]) then return end
+    self._pendingSync[pkey] = nil
+    print("|cff00ccffProfessionBuddy:|r " .. shortName(sender)
+        .. " hasn't added you, so you can't sync with them yet. Ask them to type /pb sync "
+        .. (addon.Source.REALM_TOKEN and shortName(addon:PlayerKey()) or addon:PlayerKey()) .. ", then click Sync again.")
 end
 
 -- Guild sync-on-demand (Guild tab -> pull a guildmate's full recipe data).
@@ -2259,6 +2334,11 @@ function Comm:HandleSyncData(sender, data, distribution)
                     skillLevel = sanInt(profPayload.skillLevel, 0, 500, 0),
                     maxSkill = sanInt(profPayload.maxSkill, 1, 500, addon:SkillCap()),
                     recipes = recipes,
+                    -- how many they sent, to compare with the count in their
+                    -- next HELLO: one refused above must not look like a
+                    -- recipe we are missing, every time
+                    sent = type(profPayload.recipeNames) == "table"
+                           and math.min(#profPayload.recipeNames, MAX_RECIPES_PER_PROF) or 0,
                 }
             end
         end
@@ -2315,7 +2395,8 @@ function Comm:RequestKnowledge(peer)
     local since, profs = KN:RequestFor(peer)
     self._knowAskedProfs = self._knowAskedProfs or {}
     self._knowAskedProfs[peer] = profs
-    self:SendWhisper("KNOW_REQ", { since = since, profs = profs, s = true, g = true }, peer, "BULK")
+    self:SendWhisper("KNOW_REQ", { since = since, profs = profs, s = true, g = true, k = true, w = true,
+        d = true }, peer, "BULK")
 end
 
 function Comm:HandleKnowReq(sender, data, distribution)
@@ -2343,7 +2424,11 @@ function Comm:HandleKnowReq(sender, data, distribution)
     if tier == "guild" then self:GuildServeBudget(now, true) end
     local loot, nodes = data.s == true, data.g == true
     self:SendWhisper("KNOW_DATA", KN:BuildShare(since, profs, MAX_KNOW_RECIPES, MAX_KNOW_PER_RECIPE,
-        loot and MAX_KNOW_SKIN_MOBS or nil, MAX_KNOW_SKIN_ITEMS, nodes and MAX_KNOW_NODES or nil),
+        loot and MAX_KNOW_SKIN_MOBS or nil, MAX_KNOW_SKIN_ITEMS, nodes and MAX_KNOW_NODES or nil,
+        data.k == true and MAX_KNOW_RANK_NPCS or nil,
+        data.w == true and { max = MAX_KNOW_DROPS, perRecipe = MAX_KNOW_PER_RECIPE,
+                             times = MAX_KNOW_DROP_TIMES } or nil,
+        data.d == true and { max = MAX_KNOW_DISENCHANTS, mats = MAX_KNOW_DE_MATS } or nil),
         sender, "BULK")
 end
 
@@ -2362,7 +2447,8 @@ function Comm:HandleKnowData(sender, data, distribution)
     -- an older peer never sends that loot, so asking again stays a full ask
     local rev = sanInt(data._commrev, 0, 1000, 0)
     KN:StoreShared(sender, clean, { profs = profs, loot = rev >= LOOT_MIN_REV,
-        nodes = rev >= NODE_LOOT_MIN_REV })
+        nodes = rev >= NODE_LOOT_MIN_REV, ranks = rev >= RANK_MIN_REV,
+        drops = rev >= DROP_MIN_REV, disenchants = rev >= DISENCHANT_MIN_REV })
     self:NotifyUIRefresh()
 end
 
@@ -2375,6 +2461,60 @@ end
 
 local function copyNpc(n)
     return { name = n.name, zone = n.zone, subZone = n.subZone, faction = n.faction }
+end
+
+-- One recipe's drops (`d`) rebuilt: { [key] = drop record }, and how many
+-- rows it had. nil when over a cap. A row without a usable key is skipped.
+local function cleanDrops(rows, now)
+    if type(rows) ~= "table" or #rows > MAX_KNOW_PER_RECIPE then return nil end
+    local out = {}
+    for _, e in ipairs(rows) do
+        if type(e) == "table" and type(e[6]) == "table" then
+            if #e[6] > MAX_KNOW_DROP_TIMES then return nil end
+            local name, zone = sanStr(e[2], 48), sanStr(e[3], 48)
+            local enc = type(e[1]) == "string" and sanID(e[1]:match("^e:(%d+)$"), 10^7)
+            local key = type(e[1]) == "number" and sanID(e[1], 10^7)
+                or (enc and name and "e:" .. enc)
+                or (e[1] == "z" and zone and "z:" .. zone)
+            if key then
+                local times, seen = {}, 0
+                for _, t in ipairs(e[6]) do
+                    t = sanInt(t, 0, now + 86400, 0)
+                    if t > 0 then times[#times + 1] = t end
+                    seen = math.max(seen, t)
+                end
+                out[key] = { name = name, zone = zone, subZone = sanStr(e[4], 48),
+                             itemID = sanID(e[5], 10^7), times = times, seen = seen }
+            end
+        end
+    end
+    return out, #rows
+end
+
+-- The disenchant results (top `d`) rebuilt: { normal = { [itemID] = loot
+-- record }, boosted = { ... } }. false when over a cap or the wrong shape.
+local function cleanDisenchants(rows, now)
+    if type(rows) ~= "table" or #rows > MAX_KNOW_DISENCHANTS then return false end
+    local out = { normal = {}, boosted = {} }
+    for _, e in ipairs(rows) do
+        if type(e) == "table" then
+            if #e > 4 + 4 * MAX_KNOW_DE_MATS then return false end
+            local itemID, n = sanID(e[1], 10^7), sanInt(e[3], 0, MAX_KNOW_SKINS, 0)
+            local kind = (e[4] == 0 and "normal") or (e[4] == 1 and "boosted")
+            local items = {}
+            for i = 5, #e, 4 do
+                local matID, c = sanID(e[i], 10^7), sanInt(e[i + 1], 0, n, 0)
+                if matID and c > 0 then
+                    local lo = sanInt(e[i + 2], 1, MAX_KNOW_STACK, 1)
+                    items[matID] = { c = c, min = lo, max = sanInt(e[i + 3], lo, MAX_KNOW_STACK, lo) }
+                end
+            end
+            if itemID and kind and next(items) then
+                out[kind][itemID] = { at = sanInt(e[2], 0, now + 86400, 0), n = n, items = items }
+            end
+        end
+    end
+    return out
 end
 
 -- Rebuild one KNOW_DATA field by field. nil drops the whole message: the
@@ -2392,7 +2532,7 @@ function Comm:SanitizeKnowledge(data)
         if type(n) ~= "table" then return nil end
         npcs[i] = cleanNpc(n)
     end
-    local now, records, nR = time(), {}, 0
+    local now, records, nR, nD = time(), {}, 0, 0
     for rawID, rec in pairs(data.r) do
         nR = nR + 1
         if nR > MAX_KNOW_RECIPES then return nil end
@@ -2423,8 +2563,14 @@ function Comm:SanitizeKnowledge(data)
                     end
                 end
             end
+            if rec.d ~= nil then
+                local drops, rows = cleanDrops(rec.d, now)
+                nD = nD + (rows or 0)
+                if not drops or nD > MAX_KNOW_DROPS then return nil end
+                if next(drops) then out.drops = drops end
+            end
             -- a record with nothing in it would only mark the recipe seen
-            if out.learnLevel or out.items or out.teachers or out.vendors then
+            if out.learnLevel or out.items or out.teachers or out.vendors or out.drops then
                 records[id] = out
             end
         end
@@ -2467,7 +2613,35 @@ function Comm:SanitizeKnowledge(data)
         return nil
     end)
     if loot == false or nodeLoot == false then return nil end
-    return { at = sanInt(data.at, 0, now + 86400, 0), records = records, loot = loot, nodeLoot = nodeLoot }
+    local disenchants
+    if data.d ~= nil then
+        disenchants = cleanDisenchants(data.d, now)
+        if not disenchants then return nil end
+    end
+    -- trainer ranks, only for a rank PB knows
+    local ranks
+    if data.k ~= nil then
+        if type(data.k) ~= "table" then return nil end
+        ranks = {}
+        local nK = 0
+        for rawID, rec in pairs(data.k) do
+            nK = nK + 1
+            if nK > MAX_KNOW_RANKS then return nil end
+            local id = sanID(rawID, 10^7)
+            if id and addon.Knowledge.RankOf(id) and type(rec) == "table" and type(rec.t) == "table" then
+                if #rec.t > MAX_KNOW_RANK_NPCS then return nil end
+                local out = { at = sanInt(rec.a, 0, now + 86400, 0), skill = sanInt(rec.l, 0, 450, 0),
+                              level = sanInt(rec.v, 0, 100, 0), teachers = {} }
+                for _, idx in ipairs(rec.t) do
+                    local n = npcs[sanID(idx, MAX_KNOW_NPCS) or 0]
+                    if n then out.teachers[n.id or n.name] = copyNpc(n) end
+                end
+                if next(out.teachers) then ranks[id] = out end
+            end
+        end
+    end
+    return { at = sanInt(data.at, 0, now + 86400, 0), records = records, loot = loot, nodeLoot = nodeLoot,
+             ranks = ranks, disenchants = disenchants }
 end
 
 ----------------------------------------------------------------------

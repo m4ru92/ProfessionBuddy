@@ -1073,7 +1073,7 @@ print("  PASS F25 first-open prompt (Escape asks again next session); Learn as y
 -- sighting counts as seen); removing the contact or 30 days drops it
 local Comm = ProfBuddy.Comm
 local AS = LibStub("AceSerializer-3.0")
-EXPECT(ProfBuddy.COMM_REV == 12, "COMM_REV is " .. tostring(ProfBuddy.COMM_REV))
+EXPECT(ProfBuddy.COMM_REV == 13, "COMM_REV is " .. tostring(ProfBuddy.COMM_REV))
 local SENT = {}
 local realWhisper = Comm.SendWhisper
 Comm.SendWhisper = function(_, t, d, target, prio) SENT[#SENT + 1] = { t = t, d = d, to = target, prio = prio } end
@@ -2142,7 +2142,7 @@ do
     -- the round trip, as if Pal sent it
     Comm._knowPending[PAL] = time()
     Comm._knowAskedProfs = { [PAL] = req.d.profs }
-    share._type, share._commrev = "KNOW_DATA", 12
+    share._type, share._commrev = "KNOW_DATA", 13
     deliver(PAL, share)
     local fs = ProfBuddyDB.knowledgeShared[PAL]
     EXPECT(fs and fs.loot and fs.loot[3130] and fs.loot[3130].n == 3 and fs.loot[3130].items[2318].max == 2,
@@ -3096,6 +3096,11 @@ do
         -- as m4ru's live read: realmName is an internal per-character name
         { tag = "Ann#2", games = { { clientProgram = "WoW", isOnline = true, wowProjectID = WOW_PROJECT_ID,
             isInCurrentRegion = true, characterName = "Ann Wren", realmName = "CAMWOWUS1Realm4PvP", factionName = "Horde" } } },
+        -- since December 2026 (m4ru's /pbt bnet, 7 of 7): no realm at all
+        { tag = "Nor#4", games = { { clientProgram = "WoW", isOnline = true, wowProjectID = WOW_PROJECT_ID,
+            isInCurrentRegion = true, characterName = "Nora Vale", factionName = "Horde" } } },
+        { tag = "Far#5", games = { { clientProgram = "WoW", isOnline = true, wowProjectID = WOW_PROJECT_ID,
+            isInCurrentRegion = false, characterName = "Farley Moss", factionName = "Horde" } } },
         { tag = "Tbc#3", games = { { clientProgram = "WoW", isOnline = true, wowProjectID = 5,
             isInCurrentRegion = true, characterName = "Oldie", realmName = "Dreamscythe", factionName = "Horde" } } },
     }
@@ -3105,10 +3110,23 @@ do
         GetFriendNumGameAccounts = function(i) return #list[i].games end,
         GetFriendGameAccountInfo = function(i, j) return list[i].games[j] end,
     }
-    S.bnetAutoAdd, S.bnetPicks = true, { ["Ann#2"] = true, ["Tbc#3"] = true }
+    S.bnetAutoAdd, S.bnetPicks = true, { ["Ann#2"] = true, ["Tbc#3"] = true, ["Nor#4"] = true, ["Far#5"] = true }
     BN:Scan()
     local ct = ProfBuddy.db.contacts
     EXPECT(ct["Ann Wren-Forever"] and ct["Ann Wren-Forever"].bnet == "Ann#2", "a picked Forever friend was not added")
+    EXPECT(ct["Nora Vale-Forever"] and ct["Nora Vale-Forever"].bnet == "Nor#4", "a friend without a realm was not added on Forever")
+    EXPECT(not ct["Farley Moss-Forever"], "a friend in another region was added")
+    ct["Nora Vale-Forever"] = nil
+    BN.window = nil
+    BN:ToggleWindow()
+    EXPECT(BN.window:IsShown(), "the first click did not open the picker")
+    local why = {}
+    for _, r in ipairs(BN.window.rows) do why[r.tag] = r.status:GetText() end
+    EXPECT(why["Far#5"]:find("not added: in another region", 1, true), "region: " .. why["Far#5"])
+    EXPECT(why["Tbc#3"]:find("not added: in another version of WoW", 1, true), "version: " .. why["Tbc#3"])
+    EXPECT(why["Zed#1"] == "", "an offline friend got a reason: " .. why["Zed#1"])
+    BN.window:Hide()
+    table.remove(list, 4); table.remove(list, 3)
     EXPECT(not ct["Ann Wren-CAMWOWUS1Realm4PvP"], "the internal realm went into the key")
     EXPECT(not ct["Oldie-Forever"] and not ct["Oldie-Dreamscythe"], "a friend in TBC Anniversary was added on Forever")
     ct["Ann Wren-Forever"] = nil
@@ -3124,10 +3142,10 @@ do
            and w.rows[3].label:GetText() == "Zed",
            "friends in this game first, then by name; BattleTag cut at #")
     EXPECT(w.rows[1].status:GetText():find("Ann Wren", 1, true), "no 'playing' line for a friend in game")
-    EXPECT(not w.trust:IsEnabled(), "Also trust them usable with auto-add off")
+    EXPECT(w.trust:IsEnabled(), "Also trust them greyed out with auto-add off, though a tick adds")
     rawset(w.auto, "GetChecked", function() return true end)
     w.auto:GetScript("OnClick")(w.auto)
-    EXPECT(S.bnetAutoAdd == true and w.trust:IsEnabled(), "auto-add box did not save or enable trust")
+    EXPECT(S.bnetAutoAdd == true and w.trust:IsEnabled(), "auto-add box did not save")
     rawset(w.rows[3], "GetChecked", function() return true end)
     w.rows[3]:GetScript("OnClick")(w.rows[3])
     EXPECT(S.bnetPicks["Zed#1"] == true, "ticking a friend did not save the pick")
@@ -4503,11 +4521,37 @@ do
     for _, g in pairs(D.groups) do EXPECT(g.skill == nil, "a Forever group carries a skill") end
     local g = TSF:DisenchantGroup(821)
     EXPECT(g and g.loot[1][1] == 10940, "item 821 is not in the Strange Dust group")
+    -- green off-hands and shields are armor: mostly dust, not essence
+    for _, id in ipairs({ 15938, 6223 }) do
+        local og = TSF:DisenchantGroup(id)
+        local top = og and og.loot[1]
+        for _, r in ipairs(og and og.loot or {}) do if r[2] > top[2] then top = r end end
+        local dust = { [10940] = true, [11083] = true, [11137] = true, [11176] = true, [16204] = true }
+        EXPECT(top and dust[top[1]] and top[2] >= 70, "item " .. id .. " does not disenchant mostly into dust")
+    end
+    -- items Forever changed use Forever's quality and level, marked estimate:
+    -- blue on Forever gives a shard, level 46 gives Dream Dust
+    for id, mat in pairs({ [6898] = 10978, [4125] = 11176 }) do
+        local cg, est = TSF:DisenchantGroup(id)
+        local top = cg and cg.loot[1]
+        for _, r in ipairs(cg and cg.loot or {}) do if r[2] > top[2] then top = r end end
+        EXPECT(top and top[1] == mat and est == true, "item " .. id .. " still uses its 1.12 quality or level")
+    end
+    -- a level 15 blue, below any blue the 1.12 database lists
+    for _, id in ipairs({ 250482, 250620, 250621, 252424, 252425, 252426, 252427, 253885, 253887 }) do
+        local cg, est = TSF:DisenchantGroup(id)
+        EXPECT(cg and cg.loot[1][1] == 10978 and est == true, "level 15 blue " .. id .. " has no Small Glimmering Shard estimate")
+    end
+    -- items Forever cannot disenchant have no result: flagged, or no longer
+    -- armor or a weapon
+    for _, id in ipairs({ 12185, 18984, 18986, 19972, 20487, 20488, 21326, 23558, 23570 }) do
+        EXPECT(TSF:DisenchantGroup(id) == nil, "item " .. id .. " can't be disenchanted but shows a result")
+    end
     rawset(GameTooltip, "AddLine", nil); rawset(GameTooltip, "AddDoubleLine", nil); rawset(GameTooltip, "Show", nil)
     local lines = SHOW_ITEM_TOOLTIP(GameTooltip, 821)
     local head, dust
     for i, l in ipairs(lines) do
-        if l == "Disenchants into (ProfessionBuddy):" then head = i end
+        if l == "Disenchants into (Classic data):" then head = i end
         if type(l) == "string" and l:find("Strange Dust 1-2 | 80%", 1, true) then dust = i end
     end
     EXPECT(head and dust and dust > head, "no disenchant section on item 821: " .. table.concat(lines, " / "))
@@ -4529,7 +4573,7 @@ do
     EXPECT(g2 == estGroup and isEst == true, "estimate not found as an estimate")
     lines = SHOW_ITEM_TOOLTIP(GameTooltip, estID)
     local estHead
-    for _, l in ipairs(lines) do if l == "Disenchants into (ProfessionBuddy): | estimate" then estHead = true end end
+    for _, l in ipairs(lines) do if l == "Disenchants into (Classic data): | estimate" then estHead = true end end
     EXPECT(estHead, "estimate item " .. estID .. ": " .. table.concat(lines, " / "))
     lines = SHOW_ITEM_TOOLTIP(GameTooltip, 2589)
     for _, l in ipairs(lines) do EXPECT(not tostring(l):find("Disenchants into", 1, true), "Linen Cloth disenchants") end
@@ -4743,7 +4787,7 @@ do
     local p1, p2 = CreateFrame("Frame", nil, UIParent), CreateFrame("Frame", nil, UIParent)
     rawset(p1, "GetWidth", function() return 280 end)
     rawset(p2, "GetWidth", function() return 360 end)
-    p1:Show()
+    p1:Show(); p2:Hide()
     UI:UpdateSideClamp(win2, { p1, p2 })
     EXPECT(clamp and clamp[1] == 0 and clamp[2] == 284 and clamp[3] == 0 and clamp[4] == 0,
            "the clamp area does not cover the open panel: " .. tostring(clamp and clamp[2]))
@@ -10000,7 +10044,7 @@ print("  PASS F127 2.2.4 enchant target: a slot where Craft 1 to Craft 20 sit; t
 -- the mob it came from (by NPC ID, named by the game's tooltip, else the
 -- target or mouseover, else no name) or, with no mob, the zone. One chat
 -- line per new item and source; the same corpse looted again counts once.
--- The Source line shows up to 3 then "and N more"; drops are not shared yet.
+-- The Source line shows up to 3 then "and N more".
 ;(function()
     local KN = ProfBuddy.Knowledge
     local names = { "GetNumLootItems", "GetLootSlotLink", "GetLootSlotInfo", "GetLootSourceInfo",
@@ -10093,7 +10137,7 @@ print("  PASS F127 2.2.4 enchant target: a slot where Craft 1 to Craft 20 sit; t
     local tip = table.concat(KN:TooltipLines(rid, "Horde") or {}, "\n")
     EXPECT(tip:find("Drops", 1, true) and tip:find("Kresh - Wailing Caverns", 1, true)
            and tip:find("x2", 1, true) and tip:find("Targeted Mob", 1, true), "the tooltip: " .. tip)
-    -- drops alone are not shared (no wire change before COMM_REV 13)
+    -- without `drops` asked for (a peer before COMM_REV 13) none are sent
     local prof = { Leatherworking = true }
     local share = KN:BuildShare(0, prof, 9999, 10, 10, 10, 10)
     EXPECT(not share.r[rid], "a drops-only record was shared")
@@ -13618,4 +13662,29 @@ print("  PASS F154 2.2.11: column chooser: today's places until used, every mix 
 end)()
 print("  PASS F155 2.2.11: a bonus Black Lotus is kept on the high herbs, and suspect elsewhere")
 
-print("ALL FOREVER TESTS PASS (156)")
+-- F156 2.3.0: the mail PB button, tests/mail_button.lua
+dofile("tests/mail_button.lua")
+MAIL_BUTTON_TESTS(false)
+print("  PASS F156 2.3.0: the mail PB button sits in the title bar above its art, its menu opens down and right, and a pick fills the To field")
+
+-- F157 2.3.0: trainer ranks, tests/trainer_ranks.lua
+dofile("tests/trainer_ranks.lua")
+print("  PASS F157 2.3.0: trainer ranks: saved from a trainer, a rank not listed drops that trainer, shared with k, junk refused, a rev-12 peer asked again in full, the skill bar tooltip at every rank")
+
+-- F158 2.3.0: shared recipe drops, tests/drop_share.lua
+dofile("tests/drop_share.lua")
+print("  PASS F158 2.3.0: recipe drops shared with w, junk and over-cap refused, one drop seen by a group counts once and by separate groups each, mob names looked up outside dungeons with a cap, a zone named once")
+
+-- F159 2.3.0: recipe counts in HELLO, tests/guild_counts.lua
+dofile("tests/guild_counts.lua")
+print("  PASS F159 2.3.0: the recipe count in HELLO: the same count is not pulled again, a different one is at once, a cooldown recipe, an older version, 0 and junk keep the 12 h pull")
+
+-- F160 2.3.0: learned disenchants, tests/disenchant_learn.lua
+dofile("tests/disenchant_learn.lua")
+print("  PASS F160 learned disenchants: once per item, boosted apart, unreadable buff skipped, 25 of a group, not seen yet, Salvager estimate, no-list items, shared with caps")
+
+-- F161 2.3.0: "hasn't added you", tests/not_added.lua
+dofile("tests/not_added.lua")
+print("  PASS F161 says who has not added you: one short answer to a Sync click, silent for automatic syncs, older versions, sharing off and a loading roster; the Battle.net picker warns while trust is off and trusts a picked friend already listed from a group")
+
+print("ALL FOREVER TESTS PASS (162)")
