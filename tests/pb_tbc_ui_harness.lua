@@ -112,6 +112,12 @@ PRINTS = {}
 TSF.listRows[1]:GetScript("OnClick")(TSF.listRows[1])
 EXPECT(PRINTED("still loading; try again in a moment."), "no loading line on a TBC shift-click")
 TSF.RecipeChatLink = keepRCL
+-- 2.3.1: the recipe's link, and the item's; levels in a linked book
+do
+    EXPECT(TSF:RecipeChatLink({ spellID = 17187, itemID = 12360 }) == GetSpellLink(17187), "the recipe link is not the spell's when the game gives none")
+    EXPECT(TSF:RecipeChatLink({ recipeLink = "|cffffd000|Henchant:9|h[x]|h|r", spellID = 8 }):find("enchant:9", 1, true), "the game's recipe link was not used")
+    EXPECT(ProfBuddy.Source:LinkedName(false) == nil and ProfBuddy.Source:LinkedName(true) == nil, "a crafter's name on your own window")
+end
 IsModifiedClick, TSF.state.scrollOffset = keepMod, 0
 print("  PASS " .. TAG .. "3 Leatherworking opens in PB's window; Light Leather selects; no link button, full skill bar; shift-click loading line")
 

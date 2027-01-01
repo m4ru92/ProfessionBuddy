@@ -449,9 +449,20 @@ local function LearnedWithProfession(recipe)
     return false
 end
 
+-- PB's stored record of a linked book's crafter, or nil
+local function LinkedChar()
+    local name = state._isLinkedView and state._linkedName
+    return name and DS and DS:GetCharacter(addon:NormKey(name)) or nil
+end
+
 -- Character level of whoever the window shows: the viewed character, else
--- you. Only a recipe with reqLevel (rogue poisons) asks.
+-- you. In a linked book, the crafter's stored level, or nil when PB has
+-- none. Only a recipe with reqLevel (rogue poisons) asks.
 local function ViewLevel()
+    if state._isLinkedView then
+        local c = LinkedChar()
+        return c and c.level
+    end
     local key = state._viewCharKey
     local c = key and DS and DS:GetCharacter(key)
     return (c and c.level) or UnitLevel("player") or 0
@@ -476,8 +487,9 @@ end
 -- summary's "Learnable now" count and the "Learnable now" view both ask this.
 local function LearnableNow(name, info)
     local req = LearnLevelFor(name, info.skillReq, info.spellID)
-    return req ~= nil and req <= (state.skillLevel or 0)
-        and (not info.reqLevel or info.reqLevel <= ViewLevel())
+    if req == nil or req > (state.skillLevel or 0) then return false end
+    local level = info.reqLevel and ViewLevel()
+    return not level or info.reqLevel <= level
 end
 
 ----------------------------------------------------------------------
@@ -2907,9 +2919,9 @@ function TSF:BuildLinkButton(bar, x)
         GameTooltip:SetOwner(self, "ANCHOR_TOPLEFT")
         GameTooltip:SetText(LINK_TRADESKILL_TOOLTIP or "Click here to create a link to your profession.",
             nil, nil, nil, nil, true)
-        -- The game does not open other players' profession links on WoW:
-        -- Forever; PB does, for these players (UI/ProfessionLink.lua)
-        GameTooltip:AddLine("Guildmates, group members, and ProfessionBuddy friends who run ProfessionBuddy can open it.",
+        -- The game opens some profession links on WoW: Forever and not
+        -- others; PB covers these players (UI/ProfessionLink.lua)
+        GameTooltip:AddLine("If the game can't open it, guildmates, group members, and ProfessionBuddy friends who run ProfessionBuddy still can.",
             1, 1, 1, true)
         GameTooltip:Show()
     end)
@@ -3090,7 +3102,13 @@ function TSF:UpdateSkillBar()
     self.titleText:SetText(profName)
     self.skillBar:SetMinMaxValues(0, maxSkill)
     self.skillBar:SetValue(skill)
-    self.skillBarText:SetText(profName .. " " .. skill .. "/" .. maxSkill)
+    -- A linked book: whose it is, as in a stored character's view
+    local who = state._isLinkedView and state._linkedName
+    if who then
+        local c = LinkedChar()
+        who = (c and c.class and addon:ClassColor(c.class) or "|cffffffff") .. who .. "|r: "
+    end
+    self.skillBarText:SetText((who or "") .. profName .. " " .. skill .. "/" .. maxSkill)
     self:UpdateProfessionTabs()
     self:UpdateWatermark()
     self:UpdateLinkButton()
@@ -3577,6 +3595,12 @@ end
 -- Leatherworking), so a refresh builds it ONCE here and hands it down.
 function TSF:GetUnknownForView()
     if not (RDB and RDB.data and RDB.data[state.profName]) then return nil end
+    -- A linked book: what its crafter doesn't know, from the book itself
+    if state._isLinkedView then
+        local unknown = RDB:GetUnknownFrom(state.allRecipes, state.profName)
+        local KN = addon.Knowledge
+        return KN and KN:FilterUnknown(unknown) or unknown
+    end
     local viewChar = state._viewCharKey or addon:PlayerKey()
     return RDB:GetUnknownRecipes(viewChar, state.profName)
 end
@@ -3716,8 +3740,9 @@ function TSF:BuildRecipeList(parent)
             end
             if entry.isHeader then return end
 
-            -- Shift (chat link): the same link the Share button gives
-            -- (RecipeChatLink: the crafted item, else the recipe's spell).
+            -- Shift (chat link): the recipe's link, as in the game's own
+            -- window (RecipeChatLink). Where a recipe link is not taken (the
+            -- auction house search box), the crafted item's is.
             -- If it is still loading, say so, as Share does, instead of
             -- selecting the recipe.
             if IsModifiedClick("CHATLINK") then
@@ -3727,6 +3752,8 @@ function TSF:BuildRecipeList(parent)
                     return
                 end
                 if ChatEdit_InsertLink(chatLink) then return end
+                local itemLink = self:ItemChatLink(entry)
+                if itemLink and itemLink ~= chatLink and ChatEdit_InsertLink(itemLink) then return end
             end
             -- Other modified clicks (alt: AH search, ctrl: dressing room)
             -- through the client's own handler, the same way reagent and
@@ -4194,7 +4221,9 @@ TSF.FormatCooldown = fmtCooldown
 -- line: the \n grows that FontString and its BOTTOMLEFT-anchored dependents shift
 -- down on their own, so no layout re-anchoring is needed. For a friend or
 -- guildmate it ends with when they synced, and turns gray when that is old.
+-- "" in a linked book: the time would be yours, not its owner's (2.3.1).
 function TSF:CooldownSuffix(recipe)
+    if state._isLinkedView then return "" end
     local viewChar = state._viewCharKey or addon:PlayerKey()
     local prof = DS and DS:GetProfession(viewChar, state.profName)
     local rr = prof and prof.recipes and prof.recipes[recipe.name]
@@ -4916,7 +4945,9 @@ function TSF:RefreshDetailPanel(preserveScroll)
     if lvlReq then
         -- Taught by character level (rogue poisons), not by skill.
         local lvl = ViewLevel()
-        if lvl >= lvlReq then
+        if not lvl then
+            self.detSkill:SetText("Requires level " .. lvlReq)
+        elseif lvl >= lvlReq then
             self.detSkill:SetText("|cff00ff00Requires level " .. lvlReq .. " (learnable)|r")
         else
             self.detSkill:SetText("|cffff4444Requires level " .. lvlReq .. " (need " .. (lvlReq - lvl) .. " more)|r")
@@ -6873,24 +6904,33 @@ end
 
 -- The selected recipe's entry: from the shown list, else from the whole
 -- view when a filter or search hides it (state.entries).
--- The chat link for a recipe, the same one shift-click inserts: the crafted
--- item's link, else the recipe's spell link (an enchant). Only a real link
--- counts; a bare "item:123" string is not one. nil while the item cache has
--- not loaded it yet.
-function TSF:RecipeChatLink(recipe)
+-- Only a real link counts; a bare "item:123" string is not one.
+local function realLink(l) return type(l) == "string" and l:find("|H", 1, true) and l or nil end
+
+-- The crafted item's chat link. nil when the recipe makes no item, or while
+-- the item cache has not loaded it yet.
+function TSF:ItemChatLink(recipe)
     if not recipe then return nil end
-    local function real(l) return type(l) == "string" and l:find("|H", 1, true) and l or nil end
-    local link = real(recipe.itemLink)
+    local link = realLink(recipe.itemLink)
     if not link and recipe.itemID and recipe.itemID ~= 0 then
-        link = real(select(2, GetItemInfo(recipe.itemID)))
+        link = realLink(select(2, GetItemInfo(recipe.itemID)))
         if not link and C_Item and C_Item.RequestLoadItemDataByID then
             C_Item.RequestLoadItemDataByID(recipe.itemID)
         end
     end
-    if not link and recipe.spellID and GetSpellLink then
-        link = real(GetSpellLink(recipe.spellID))
-    end
     return link
+end
+
+-- The recipe's chat link, the one shift-click inserts (2.3.1, Hircus): its
+-- tooltip lists the reagents. The game's own recipe link when it gives one
+-- (an open book), else the recipe's spell link, which shows the same and
+-- works for a recipe you don't know (in game on both clients, 2026-12-31).
+-- The crafted item's link only when PB has no spell for the recipe.
+function TSF:RecipeChatLink(recipe)
+    if not recipe then return nil end
+    return realLink(recipe.recipeLink)
+        or (recipe.spellID and GetSpellLink and realLink((GetSpellLink(recipe.spellID))))
+        or self:ItemChatLink(recipe)
 end
 
 -- Each channel: label, the slash command the chat box parses, and when it
@@ -6904,10 +6944,14 @@ local SHARE_CHANNELS = {
 }
 TSF.SHARE_CHANNELS = SHARE_CHANNELS
 
-function TSF:ShareTo(channel)
-    local link = self:RecipeChatLink(self:GetSelectedRecipe())
+-- asItem: the crafted item's link instead of the recipe's
+function TSF:ShareTo(channel, asItem)
+    local recipe = self:GetSelectedRecipe()
+    local link
+    if asItem then link = self:ItemChatLink(recipe) else link = self:RecipeChatLink(recipe) end
     if not link then
-        print("|cff00ccffProfessionBuddy:|r This recipe's link is still loading; try again in a moment.")
+        print("|cff00ccffProfessionBuddy:|r This " .. (asItem and "item" or "recipe")
+            .. "'s link is still loading; try again in a moment.")
         return
     end
     local open = (ChatFrameUtil and ChatFrameUtil.OpenChat) or ChatFrame_OpenChat
@@ -6928,7 +6972,10 @@ function TSF:ShowShareMenu(anchorBtn)
         m.title = m:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
         m.title:SetPoint("TOPLEFT", 8, -7)
         m.title:SetTextColor(1, 0.82, 0)
-        m.title:SetText("Post in chat")
+        m.title:SetText("Post recipe")
+        m.itemTitle = m:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+        m.itemTitle:SetTextColor(1, 0.82, 0)
+        m.itemTitle:SetText("Post item")
         m.buttons = {}
         local catcher = CreateFrame("Button", nil, UIParent)
         catcher:SetAllPoints(UIParent)
@@ -6941,8 +6988,17 @@ function TSF:ShowShareMenu(anchorBtn)
         table.insert(UISpecialFrames, "ProfBuddyShareMenu")
         self._shareMenu = m
     end
-    local ROW_H = 18
-    for i, ch in ipairs(SHARE_CHANNELS) do
+    local ROW_H, HEAD_H = 18, 24
+    -- The channels once for the recipe, and again for the item it makes
+    local n = #SHARE_CHANNELS
+    local recipe = self:GetSelectedRecipe()
+    local hasItem = recipe and (realLink(recipe.itemLink) or (recipe.itemID or 0) ~= 0) and true or false
+    local itemTop = HEAD_H + n * ROW_H
+    m.itemTitle:SetPoint("TOPLEFT", 8, -itemTop - 7)
+    m.itemTitle:SetShown(hasItem)
+    for i = 1, 2 * n do
+        local asItem = i > n
+        local ch = SHARE_CHANNELS[asItem and i - n or i]
         local b = m.buttons[i]
         if not b then
             b = CreateFrame("Button", nil, m)
@@ -6953,7 +7009,8 @@ function TSF:ShowShareMenu(anchorBtn)
             b.text = b:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
             b.text:SetPoint("LEFT", 8, 0)
             b.text:SetJustifyH("LEFT")
-            b:SetPoint("TOPLEFT", m, "TOPLEFT", 4, -24 - (i - 1) * ROW_H)
+            b:SetPoint("TOPLEFT", m, "TOPLEFT", 4,
+                -HEAD_H - (i - 1) * ROW_H - (asItem and HEAD_H or 0))
             b:SetPoint("RIGHT", m, "RIGHT", -4, 0)
             m.buttons[i] = b
         end
@@ -6968,12 +7025,12 @@ function TSF:ShowShareMenu(anchorBtn)
         end
         b:SetScript("OnClick", function()
             m:Hide()
-            TSF:ShareTo(ch)
+            TSF:ShareTo(ch, asItem)
         end)
-        b:Show()
+        b:SetShown(hasItem or not asItem)
     end
     m:SetWidth(110)
-    m:SetHeight(24 + #SHARE_CHANNELS * ROW_H + 8)
+    m:SetHeight((hasItem and 2 or 1) * itemTop + 8)
     m:ClearAllPoints()
     if addon.UI and addon.UI.MatchScale then addon.UI:MatchScale(m, anchorBtn) end
     m:SetPoint("TOPRIGHT", anchorBtn, "BOTTOMRIGHT", 0, -2)
@@ -9334,6 +9391,7 @@ function TSF:LoadRecipes(unknown)
                     icon        = data.icon,
                     itemID      = data.itemID,
                     itemLink    = data.itemLink,
+                    recipeLink  = data.recipeLink,
                     numAvail    = data.numAvail or 0,
                     numAvailSkip = data.numAvailSkip,
                     reagents    = data.reagents,
@@ -10094,6 +10152,7 @@ local function scrapeRecipes(isCraft)
             itemID   = addon:ItemIDFromLink(row.itemLink),
             spellID  = spellID,
             itemLink = row.itemLink,
+            recipeLink = recipeLink,
             icon     = row.icon,
             difficulty = row.difficulty,
             numAvail = row.numAvail or 0,
@@ -10594,6 +10653,7 @@ function TSF:OnTradeSkillShow()
 
     state.profDisplayName = rawName
     state._isLinkedView = LinkedView(false)
+    state._linkedName = addon.Source:LinkedName(false)
 
     -- If already showing this profession, just refresh data in place
     -- without resetting filters/sort/scroll (TRADE_SKILL_UPDATE fires often).
@@ -10626,6 +10686,7 @@ function TSF:OnCraftShow()
 
     state.profDisplayName = rawName
     state._isLinkedView = LinkedView(true)
+    state._linkedName = addon.Source:LinkedName(true)
 
     -- If already showing this profession, just refresh data in place
     if self.frame and self.frame:IsShown() and state.profName == profName

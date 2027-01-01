@@ -2,6 +2,30 @@
 
 Every ProfessionBuddy release, newest first. Each entry lists what is new, what changed and what was fixed, and whether it works with older versions.
 
+## 2.3.1 - 2026-12-31
+
+Shift-clicking a recipe now links the recipe in chat, like the game's own profession window. On WoW: Forever, ProfessionBuddy lets the game open a profession link first and only steps in when the game doesn't. Another player's book shows whose it is and counts their recipes, not yours.
+
+<!-- more -->
+
+**Changed**
+
+- Shift-click a recipe in the list to link the recipe in chat, as the game's own profession window does. Before, it linked the crafted item. Where only an item fits, such as the auction house search box, it still puts in the item. Hircus asked for this.
+- The Share menu now has "Post recipe" and "Post item". Recipes that don't make an item, such as enchants, show only "Post recipe".
+- A book opened from another player's profession link shows their name on the skill bar.
+- WoW: Forever: when you click a profession link and the game doesn't open it, the chat line now says so, and says whether ProfessionBuddy can show a saved copy, is asking that player's ProfessionBuddy, or can't help.
+- WoW: Forever: the link button's tooltip now says that guildmates, group members, and ProfessionBuddy friends who run ProfessionBuddy can still open your link when the game can't.
+
+**Fixed**
+
+- WoW: Forever: clicking a profession link printed a ProfessionBuddy message and asked the player for their recipes even when the game opened the book. ProfessionBuddy now waits for the game and says nothing if the book opens. Jaxyl reported it on CurseForge.
+- In another player's book, Missing, From Trainer, and Learnable now used your recipes and level. They now use the recipes in that book and, when ProfessionBuddy knows it, that player's level.
+- In another player's book, a recipe you had on cooldown showed your own cooldown time. Another player's book now shows no cooldowns.
+
+**Note**
+
+- Syncing didn't change. 2.3.1 works with friends and guildmates on 2.3.0.
+
 ## 2.3.0 - 2026-12-31
 
 Green shields and held off-hand items now show armor disenchant results, and on WoW: Forever, items whose quality or level Forever changed show results to match. The mail window's PB button no longer sits under the postage. On WoW: Forever, the skill bar shows your next profession rank and who teaches it. Friends share where they saw recipes drop, and disenchant results are learned from what you and your friends disenchant. Guildmates' new recipes arrive sooner.

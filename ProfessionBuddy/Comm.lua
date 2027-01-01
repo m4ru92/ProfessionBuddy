@@ -679,6 +679,18 @@ function Comm:IsTrusted(senderKey)
     return self:TrustLevel(senderKey) ~= nil
 end
 
+-- Has this player's ProfessionBuddy ever reached us? A message this session,
+-- a stored record (any HELLO makes one), or a past sync. False means asking
+-- them for anything is a guess.
+function Comm:HasHeardFrom(key)
+    key = normFullKey(key)
+    if not key then return false end
+    if self._lastHeard and self._lastHeard[key] then return true end
+    local contact = addon.db.contacts and addon.db.contacts[key]
+    if contact and (contact.lastSync or 0) > 0 then return true end
+    return (DS and DS:GetCharacter(key)) ~= nil
+end
+
 -- May this peer push us a payload we did not ask for? Any contact (the autoSync
 -- baseline and the profession-change push are unsolicited by design), or a
 -- current group member. A guild-only peer only while a request of ours to them

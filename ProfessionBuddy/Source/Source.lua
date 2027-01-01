@@ -27,6 +27,7 @@
 --       the rows currently displayed, no expanding (live gather skill)
 --   Source:GetOpenSkillLine(isCraft)   rawName, rank, maxRank
 --   Source:IsLinked(isCraft)           true for a chat-linked window
+--   Source:LinkedName(isCraft)         whose it is, or nil
 --   Source:IsPetTraining()             true for the hunter pet trainer
 --   Source:CraftCount()                number, or nil with no Craft API
 --   Source:ReadOpenWindow(isCraft)     { nameFilter, collapsedHeader,

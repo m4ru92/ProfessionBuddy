@@ -164,29 +164,22 @@ end
 -- is visible to every other reader for the rest of the session.
 function RDB:GetAllUnknownRecipes(charKey, profName)
     local profData = addon.DataStore:GetProfession(charKey, profName)
+    -- A remote/lightweight profession record (a HELLO summary, the /pbt
+    -- fixture, or a friend seen before a full SYNC_DATA) can carry
+    -- skillLevel/maxSkill with NO recipes subtable, and a character without
+    -- the profession has no record: every recipe is unknown.
+    return self:GetUnknownFrom(profData and profData.recipes or {}, profName)
+end
 
+-- Every recipe of the profession that is not in knownRecipes, a table of
+-- { spellID = } by recipe name: a stored list, or a linked book's.
+function RDB:GetUnknownFrom(knownRecipes, profName)
     local allRecipes = self.data[profName]
     if not allRecipes then return {} end
-
-    -- If the character doesn't know this profession at all,
-    -- every recipe in the static DB is unknown
-    if not profData then
-        local unknown = {}
-        for recipeName, info in pairs(allRecipes) do
-            unknown[recipeName] = info
-        end
-        return unknown
-    end
 
     -- Build the set of spellIDs the character actually knows, from the
     -- scanned recipes. spellID is locale-stable; the name key is not.
     local knownSpells = {}
-    -- A remote/lightweight profession record (a HELLO summary, the /pbt
-    -- fixture, or a friend seen before a full SYNC_DATA) can carry
-    -- skillLevel/maxSkill with NO recipes subtable. Treat a missing recipes
-    -- table as empty rather than crashing pairs() -- mirrors the guard the
-    -- CharacterPanel caller already has one row up.
-    local knownRecipes = profData.recipes or {}
     for _, recipe in pairs(knownRecipes) do
         if recipe.spellID then
             knownSpells[recipe.spellID] = true
