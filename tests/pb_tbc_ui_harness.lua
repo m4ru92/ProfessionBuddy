@@ -3285,4 +3285,29 @@ print("  PASS " .. TAG .. "61 2.3.0 on TBC Anniversary: the recipe count in HELL
 dofile("tests/not_added.lua")
 print("  PASS " .. TAG .. "62 says who has not added you: one short answer to a Sync click, silent for automatic syncs, older versions, sharing off and a loading roster; the Battle.net picker warns while trust is off and trusts a picked friend already listed from a group")
 
-print("ALL TBC WINDOW TESTS PASS (" .. LOOK .. ", 62)")
+-- 63 2.3.1: friend requests, tests/friend_requests.lua
+dofile("tests/friend_requests.lua")
+print("  PASS " .. TAG .. "63 friend requests: one line per login, guildmates too, 20 and 30 days, per character, Accept syncs both ways, Decline is silent and for good, the section, and the count on both tabs")
+
+-- 64 2.3.1: your professions while dead (Lucido), tests/dead_list.lua. TBC
+-- Anniversary knows a profession by its spell's name, the same at each rank
+do
+    local function up(fn, name)
+        for i = 1, 60 do
+            local n, v = debug.getupvalue(fn, i)
+            if not n then return nil end
+            if n == name then return v, i end
+        end
+    end
+    local prof = up(PB.TradeSkillFrame.OnCastRefused, "ProfForSpell")
+    local was, i = up(prof, "GetSpellInfo")
+    debug.setupvalue(prof, i, function(id)
+        return ({ [2108] = "Leatherworking", [3104] = "Leatherworking", [32549] = "Leatherworking", [2881] = "Light Leather", [2575] = "Mining" })[id]
+    end)
+    DEAD_LIST = { spells = { 2108, 3104, 32549 }, other = 2881 }
+    dofile("tests/dead_list.lua")
+    debug.setupvalue(prof, i, was)
+end
+print("  PASS " .. TAG .. "64 your saved list while dead: every rank, a second press closes it, the bar follows you, one line per death when nothing is saved, Replace off, combat, a Shuffle row")
+
+print("ALL TBC WINDOW TESTS PASS (" .. LOOK .. ", 64)")

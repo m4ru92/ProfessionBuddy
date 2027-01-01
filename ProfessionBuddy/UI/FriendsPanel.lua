@@ -15,12 +15,24 @@ local ROW_HEIGHT = 22
 -- bar, 4 px, the 18 px heading bar and a 2 px gap: 426 px (TEST-c6)
 local VISIBLE_ROWS = 19
 
--- The rows that fit: fewer while the craft strip shows (UI:FitRows)
+-- Friend requests (2.3.1): a section above the list, shown only while there
+-- are any. Its title takes one list row's height, and each request one.
+local REQUEST_ROWS = 3
+local requestRows = 0       -- request rows on show
+
+-- The rows that fit: fewer while the craft strip shows (UI:FitRows) or
+-- friend requests do
 local function Rows()
     local UI = addon.UI
-    return UI and UI.FitRows and UI:FitRows(VISIBLE_ROWS, ROW_HEIGHT) or VISIBLE_ROWS
+    local n = UI and UI.FitRows and UI:FitRows(VISIBLE_ROWS, ROW_HEIGHT) or VISIBLE_ROWS
+    return requestRows > 0 and math.max(1, n - requestRows - 1) or n
 end
 FP.VisibleRows = Rows   -- for the harness
+
+-- The count on the Friends tab, in both windows
+function FP.RequestCount()
+    return addon.Comm and #addon.Comm:FriendRequests() or 0
+end
 
 ----------------------------------------------------------------------
 -- Profession icon paths for the summary column
@@ -231,6 +243,12 @@ function FP:Init()
         addon.UI:AddTab("friends", "Friends", function(parent)
             self:CreateContent(parent)
         end)
+        for _, tab in ipairs(addon.UI.frame and addon.UI.frame.tabs or {}) do
+            if tab.name == "friends" and tab.button and not self._tabBadge
+               and addon.OrdersPanel and addon.OrdersPanel.CreateBadge then
+                self._tabBadge = addon.OrdersPanel:CreateBadge(tab.button, FP.RequestCount)
+            end
+        end
     end
 end
 
@@ -375,11 +393,13 @@ function FP:CreateContent(parent)
         end
     end)
 
+    self:CreateRequests(parent, addBar)
+
     -- ── Column headers ───────────────────────────────────────────
     local headerBar = CreateFrame("Frame", nil, parent)
-    headerBar:SetPoint("TOPLEFT", addBar, "BOTTOMLEFT", 0, -4)
-    headerBar:SetPoint("TOPRIGHT", addBar, "BOTTOMRIGHT", 0, -4)
     headerBar:SetHeight(18)
+    self.addBar, self.headerBar = addBar, headerBar
+    self:PlaceHeader()
 
     local headerBg = headerBar:CreateTexture(nil, "BACKGROUND")
     headerBg:SetAllPoints()
@@ -471,6 +491,111 @@ function FP:CreateContent(parent)
     parent.Refresh = function() self:Refresh() end
 
     self:Refresh()
+end
+
+----------------------------------------------------------------------
+-- Friend requests: people who added you and whom you have not added
+-- (Comm:FriendRequests). Three show at a time; the mouse wheel scrolls.
+----------------------------------------------------------------------
+function FP:CreateRequests(parent, addBar)
+    local box = CreateFrame("Frame", nil, parent)
+    box:SetPoint("TOPLEFT", addBar, "BOTTOMLEFT", 0, -4)
+    box:SetPoint("TOPRIGHT", addBar, "BOTTOMRIGHT", 0, -4)
+    box:Hide()
+
+    local head = CreateFrame("Frame", nil, box)
+    head:SetPoint("TOPLEFT")
+    head:SetPoint("TOPRIGHT")
+    head:SetHeight(18)
+    local bg = head:CreateTexture(nil, "BACKGROUND")
+    bg:SetAllPoints()
+    Theme:Fill(bg, "columnHeader")
+    box.title = head:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+    box.title:SetPoint("LEFT", 4, 0)
+    box.more = head:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
+    box.more:SetPoint("RIGHT", -4, 0)
+    box.more:SetText("Scroll for more")
+
+    box.rows, box.offset = {}, 0
+    for i = 1, REQUEST_ROWS do
+        local row = CreateFrame("Frame", nil, box)
+        row:SetPoint("TOPLEFT", 0, -18 - (i - 1) * ROW_HEIGHT)
+        row:SetPoint("RIGHT", 0, 0)
+        row:SetHeight(ROW_HEIGHT)
+        local rowBg = row:CreateTexture(nil, "BACKGROUND")
+        rowBg:SetAllPoints()
+        Theme:Fill(rowBg, i % 2 == 0 and "rowEven" or "rowOdd")
+        row.nameText = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+        row.nameText:SetPoint("LEFT", 22, 0)
+        row.nameText:SetWidth(360)
+        row.nameText:SetJustifyH("LEFT")
+        row.nameText:SetWordWrap(false)
+        local function button(text, x, tip, act)
+            local b = CreateFrame("Button", nil, row, "UIPanelButtonTemplate")
+            b:SetSize(64, 18)
+            b:SetPoint("LEFT", x, 0)
+            b:SetText(text)
+            b:SetNormalFontObject(GameFontNormalSmall)
+            b:SetHighlightFontObject(GameFontHighlightSmall)
+            b:SetScript("OnClick", function()
+                GameTooltip:Hide()
+                if row._key and Comm then act(row._key) end
+            end)
+            b:SetScript("OnEnter", function(btn)
+                GameTooltip:SetOwner(btn, "ANCHOR_RIGHT")
+                GameTooltip:SetText(text, 1, 1, 1)
+                GameTooltip:AddLine(tip, nil, nil, nil, true)
+                GameTooltip:Show()
+            end)
+            b:SetScript("OnLeave", function() GameTooltip:Hide() end)
+            return b
+        end
+        row.accept = button("Accept", 508, "Add them and sync with each other.",
+            function(key) Comm:AcceptRequest(key) end)
+        row.decline = button("Decline", 576, "Hide this request for good. They aren't told.",
+            function(key) Comm:DeclineRequest(key) end)
+        box.rows[i] = row
+    end
+    box:EnableMouseWheel(true)
+    box:SetScript("OnMouseWheel", function(_, delta)
+        box.offset = box.offset - delta
+        self:UpdateRequests()
+    end)
+    self.requests = box
+end
+
+-- The column headers sit under the requests while there are any
+function FP:PlaceHeader()
+    local above = requestRows > 0 and self.requests or self.addBar
+    self.headerBar:ClearAllPoints()
+    self.headerBar:SetPoint("TOPLEFT", above, "BOTTOMLEFT", 0, -4)
+    self.headerBar:SetPoint("TOPRIGHT", above, "BOTTOMRIGHT", 0, -4)
+end
+
+function FP:UpdateRequests()
+    local box = self.requests
+    local list = Comm and Comm:FriendRequests() or {}
+    local shown = math.min(#list, REQUEST_ROWS)
+    box.offset = math.max(0, math.min(box.offset, #list - shown))
+    for i, row in ipairs(box.rows) do
+        local req = i <= shown and list[box.offset + i] or nil
+        row._key = req and req.key
+        row:SetShown(req ~= nil)
+        if req then
+            local char = addon.db.characters[req.key]
+            local name = addon:ShortName(req.key)
+            if char and char.class then name = addon:ClassColor(char.class) .. name .. "|r" end
+            row.nameText:SetText(name)
+        end
+    end
+    box.title:SetText("Friend requests (" .. #list .. ")")
+    box.more:SetShown(#list > shown)
+    box:SetHeight(18 + shown * ROW_HEIGHT)
+    box:SetShown(shown > 0)
+    if shown ~= requestRows then
+        requestRows = shown
+        self:PlaceHeader()
+    end
 end
 
 ----------------------------------------------------------------------
@@ -662,6 +787,11 @@ function FP:RemoveContact(key)
     key = addon:NormKey(key)
     if not key or not addon.db.contacts[key] then return end
 
+    -- An old request from someone you had added goes with them; one you
+    -- declined (they were only listed, not trusted) stays declined
+    if addon.db.contacts[key].trusted and addon.Comm and addon.Comm.ClearRequest then
+        addon.Comm:ClearRequest(key)
+    end
     addon.db.contacts[key] = nil
     if DS then
         DS:RemoveRemoteCharacter(key)
@@ -684,6 +814,8 @@ function FP:Refresh()
         return
     end
     self._dirty = false
+
+    self:UpdateRequests()
 
     -- Build sorted list of contact keys. An opposite-faction contact is
     -- listed only with "Show opposite faction friends" on.

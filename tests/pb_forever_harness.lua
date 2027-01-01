@@ -4272,7 +4272,7 @@ end
 print("  PASS F71 guild row right-click: PB's menu with Whisper and Invite to group, roster name, closes after a pick and with the window, greyed offline, for yourself, and Invite when grouped")
 
 -- F72: the profession link button (WoW: Forever), as in Blizzard's own
--- window: the bar is always shorter by its room; it shows for your own live
+-- window: the bar is shorter by its room while it shows (2.3.1); it shows for your own live
 -- profession only; its menu lists Guild, Party, Raid and joined channels;
 -- a pick opens the chat box with "/g <link>"; a click types the link only
 -- into an open chat box. Then recipe-row shift-click: Share's link, or
@@ -4282,8 +4282,7 @@ do
     local st = TSF.state
     local btn = TSF.linkButton
     EXPECT(btn, "no link button on Forever")
-    local bw = rawget(TSF.skillBar, "_size")[1]
-    EXPECT(bw == 740 - 24 - 27, "skill bar width " .. tostring(bw))
+    local bw = 740 - 24 - 27
     local p = rawget(btn, "_lastPoint")
     EXPECT(p and p[1] == "LEFT" and p[3] == "RIGHT" and p[4] == 4, "link button not right of the bar")
     EXPECT(rawget(btn, "_size")[1] == 23, "link button size")
@@ -4301,6 +4300,7 @@ do
     EXPECT(btn:IsShown(), "no link button on your own profession")
     st._viewCharKey = "Alt-Forever"; TSF:UpdateLinkButton()
     EXPECT(not btn:IsShown(), "link button on an alt's profession")
+    EXPECT(rawget(TSF.skillBar, "_size")[1] == 740 - 24, "the bar is not full width without the button: " .. rawget(TSF.skillBar, "_size")[1])
     st._viewCharKey, st._isStaticView = nil, true; TSF:UpdateLinkButton()
     EXPECT(not btn:IsShown(), "link button on a profession not learned")
     st._isStaticView, st._isLinkedView = false, true; TSF:UpdateLinkButton()
@@ -4308,7 +4308,7 @@ do
     st._isLinkedView = false; can = false; TSF:UpdateLinkButton()
     EXPECT(not btn:IsShown(), "link button when the game says it cannot link")
     can = true; TSF:UpdateLinkButton()
-    EXPECT(rawget(TSF.skillBar, "_size")[1] == bw, "the skill bar width changed")
+    EXPECT(rawget(TSF.skillBar, "_size")[1] == bw, "the bar did not make room for the button again")
 
     -- the menu (the client's own strings, GlobalStrings build 70790)
     TRADESKILL_POST, GUILD, PARTY, RAID = "Post in chat", "Guild", "Party", "Raid"
@@ -4954,7 +4954,7 @@ do
     opened, asked = {}, {}
     click(LINK)
     EXPECT(#opened == 1 and #asked == 1, "stored recipes did not open at once")
-    EXPECT(#PRINTS == 1 and PRINTED("The game didn't open Bran Underhill's Leatherworking. Showing ProfessionBuddy's saved copy."), "no saved copy line")
+    EXPECT(#PRINTS == 1 and PRINTED("Showing ProfessionBuddy's saved copy of Bran Underhill's Leatherworking, because the game didn't open the link."), "no saved copy line")
 
     -- the game opens the book: nothing printed, asked or opened by PB
     local function opens(what, who, late)
@@ -13907,4 +13907,14 @@ print("  PASS F160 learned disenchants: once per item, boosted apart, unreadable
 dofile("tests/not_added.lua")
 print("  PASS F161 says who has not added you: one short answer to a Sync click, silent for automatic syncs, older versions, sharing off and a loading roster; the Battle.net picker warns while trust is off and trusts a picked friend already listed from a group")
 
-print("ALL FOREVER TESTS PASS (162)")
+-- F162 2.3.1: friend requests, tests/friend_requests.lua
+dofile("tests/friend_requests.lua")
+print("  PASS F162 2.3.1: friend requests: one line per login, guildmates too, 20 and 30 days, per character, Accept syncs both ways, Decline is silent and for good, the section, and the count on both tabs")
+
+-- F163 2.3.1: your professions while dead (Lucido), tests/dead_list.lua
+ShowProfessionsFrame()
+DEAD_LIST = { spells = { 2108, 3104, 3811, 10662 }, other = 2881, book = ProfessionsFrame }
+dofile("tests/dead_list.lua")
+print("  PASS F163 2.3.1: your saved list while dead: every rank, a second press closes it, the bar follows you, one line per death when nothing is saved, Replace off, combat, a Shuffle row, the K window")
+
+print("ALL FOREVER TESTS PASS (164)")

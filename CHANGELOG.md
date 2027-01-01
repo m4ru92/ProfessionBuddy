@@ -2,29 +2,35 @@
 
 Every ProfessionBuddy release, newest first. Each entry lists what is new, what changed and what was fixed, and whether it works with older versions.
 
-## 2.3.1 - 2026-12-31
+## 2.3.1 - 2027-01-01
 
-Shift-clicking a recipe now links the recipe in chat, like the game's own profession window. On WoW: Forever, ProfessionBuddy lets the game open a profession link first and only steps in when the game doesn't. Another player's book shows whose it is and counts their recipes, not yours.
+Shift-clicking a recipe now links the recipe in chat, like the game's own profession window. On WoW: Forever, ProfessionBuddy lets the game open a profession link first and only steps in when the game doesn't, and another player's book shows whose it is and counts their recipes, not yours. When someone adds you, the Friends tab now lets you accept or decline. While you're dead, your professions open as your saved list.
 
 <!-- more -->
+
+**New**
+
+- Friend requests: when someone adds you in ProfessionBuddy, a chat line tells you, and the Friends tab lists them with Accept and Decline. Accept adds them and syncs both ways. Decline hides that player's requests for good, and they aren't told. The Friends tab shows how many are waiting. A request stays for 30 days, on the character they added.
+- While you're dead or a ghost, opening one of your professions shows your saved list of it, so you can still browse your recipes. Once you're alive, open it again to craft. Lucido asked for this.
 
 **Changed**
 
 - Shift-click a recipe in the list to link the recipe in chat, as the game's own profession window does. Before, it linked the crafted item. Where only an item fits, such as the auction house search box, it still puts in the item. Hircus asked for this.
 - The Share menu now has "Post recipe" and "Post item". Recipes that don't make an item, such as enchants, show only "Post recipe".
-- A book opened from another player's profession link shows their name on the skill bar.
+- WoW: Forever: a book opened from another player's profession link shows their name on the skill bar.
+- WoW: Forever: the skill bar takes the full width of the window when the link button is hidden.
 - WoW: Forever: when you click a profession link and the game doesn't open it, the chat line now says so, and says whether ProfessionBuddy can show a saved copy, is asking that player's ProfessionBuddy, or can't help.
 - WoW: Forever: the link button's tooltip now says that guildmates, group members, and ProfessionBuddy friends who run ProfessionBuddy can still open your link when the game can't.
 
 **Fixed**
 
 - WoW: Forever: clicking a profession link printed a ProfessionBuddy message and asked the player for their recipes even when the game opened the book. ProfessionBuddy now waits for the game and says nothing if the book opens. Jaxyl reported it on CurseForge.
-- In another player's book, Missing, From Trainer, and Learnable now used your recipes and level. They now use the recipes in that book and, when ProfessionBuddy knows it, that player's level.
-- In another player's book, a recipe you had on cooldown showed your own cooldown time. Another player's book now shows no cooldowns.
+- WoW: Forever: in another player's book, Missing, From Trainer, and Learnable now used your recipes and level. They now use the recipes in that book and, when ProfessionBuddy knows it, that player's level.
+- WoW: Forever: in another player's book, a recipe you had on cooldown showed your own cooldown time. Another player's book now shows no cooldowns.
 
 **Note**
 
-- Syncing didn't change. 2.3.1 works with friends and guildmates on 2.3.0.
+- 2.3.1 still syncs with friends and guildmates on 2.3.0. You see a friend request only when you have 2.3.1 and the player who added you has 2.3.0 or later.
 
 ## 2.3.0 - 2026-12-31
 

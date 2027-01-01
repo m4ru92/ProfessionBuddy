@@ -17,8 +17,9 @@
 local addon = ProfBuddy
 local PL = addon:NewModule("ProfessionLink")
 
--- Seconds the game gets to open a book before PB steps in
-PL.OPEN_WAIT = 3
+-- Seconds the game gets to open a book before PB steps in. Six it opened in
+-- game (m4ru, 2027-01-01) took 0.32 to 0.45 s.
+PL.OPEN_WAIT = 2
 
 
 local function Say(text)
@@ -169,7 +170,8 @@ function PL:GameFailed(click)
         return
     end
     if self:HasRecipes(key, profName) then
-        Say(failed .. ". Showing ProfessionBuddy's saved copy.")
+        Say("Showing ProfessionBuddy's saved copy of " .. who .. "'s " .. profName
+            .. ", because the game didn't open the link.")
     elseif not C:HasHeardFrom(key) then
         Say(failed .. ", and ProfessionBuddy hasn't heard from them, so it can't show it either.")
         return

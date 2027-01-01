@@ -172,6 +172,7 @@ function F:SetPoint(...)
 end
 -- sizes and scroll state, recorded for layout checks (getters stay fixed)
 function F:SetSize(w, h) rawset(self, "_size", { w, h }) end
+function F:SetWidth(w) local sz = rawget(self, "_size") or {}; sz[1] = w; rawset(self, "_size", sz) end
 function F:SetHeight(h) local sz = rawget(self, "_size") or {}; sz[2] = h; rawset(self, "_size", sz) end
 function F:SetScrollChild(c) rawset(self, "_child", c) end
 function F:SetVerticalScroll(v) rawset(self, "_scroll", v) end
@@ -621,6 +622,7 @@ BUILD_INTERFACE = rawget(_G, "BUILD_INTERFACE") or 16001
 function GetBuildInfo() return "1.60.1", "69977", "Sep 22 2026", BUILD_INTERFACE end
 function PlaySound() end
 function InCombatLockdown() return false end
+function UnitIsDeadOrGhost() return false end
 -- Post-hook a function, as the client does: hooksecurefunc("Global", fn)
 -- or hooksecurefunc(table, "key", fn).
 function hooksecurefunc(a, b, c)

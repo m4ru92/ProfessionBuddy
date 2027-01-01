@@ -2074,13 +2074,15 @@ end
 -- K in combat shows the book, and Blizzard's book reopens the last
 -- profession). It goes when combat ends (SuppressDefaultFrames,
 -- PLAYER_REGEN_ENABLED).
-function TSF:HideSharedFrames()
+-- force: also the profession book, which may show while no profession is
+-- open (your saved list while you're dead)
+function TSF:HideSharedFrames(force)
     if not (addon.Source.SharedFrameOpen and self._killedFrames) then return end
     if InCombatLockdown() then return end
     for frameName in pairs(addon.Source.SHARED_FRAMES or {}) do
         local frame = _G[frameName]
         if frame and self._killedFrames[frameName] and frame:IsShown()
-           and not SharedFrameAllowed(frameName) then
+           and (force or not SharedFrameAllowed(frameName)) then
             QuietHideFrame(frame)
         end
     end
@@ -2804,12 +2806,13 @@ function TSF:BuildHeader(parent)
     self.skipVendorCB = skipCB
 
     -- Row 2: skill bar. On WoW: Forever it leaves room on the right for the
-    -- profession link button and never changes width: the button shows or
-    -- hides in that space, as in Blizzard's own profession window.
+    -- profession link button while that shows, and takes the full width when
+    -- it doesn't (UpdateLinkButton).
     local linkRoom = addon.Source.flavor == "forever" and (LINK_BTN + LINK_GAP) or 0
     local linkX = LINK_GAP
     local bar = CreateFrame("StatusBar", nil, parent)
-    bar:SetSize(FRAME_W - 24 - linkRoom, SKILL_BAR_H)
+    local barW = FRAME_W - 24
+    bar:SetSize(barW - linkRoom, SKILL_BAR_H)
     bar:SetPoint("TOPLEFT", 12, -52)
     local textHost = bar
     if Theme:IsClassic() then
@@ -2826,7 +2829,8 @@ function TSF:BuildHeader(parent)
         -- stretched middle so the ends keep their shape on a wide bar.
         local k = SKILL_BAR_H / 15
         local padL, padR = 5 * k, 8 * k
-        bar:SetSize(FRAME_W - 24 - padL - padR - linkRoom, SKILL_BAR_H)
+        barW = barW - padL - padR
+        bar:SetSize(barW - linkRoom, SKILL_BAR_H)
         bar:SetPoint("TOPLEFT", 12 + padL, -52)
         linkX = padR + LINK_GAP
         local borderFrame = CreateFrame("Frame", nil, bar)
@@ -2866,6 +2870,7 @@ function TSF:BuildHeader(parent)
 
     self.skillBar = bar
     self.skillBarText = barText
+    self.skillBarW, self.skillBarLinkRoom = barW, linkRoom
     -- WoW: Forever: hover for the next rank and who teaches it. Clicks pass
     -- through, so the window still drags by the bar.
     if addon.Knowledge and addon.Knowledge.ShowRankTooltip then
@@ -3003,6 +3008,7 @@ function TSF:UpdateLinkButton()
         and not (T.IsTradeSkillGuild and T.IsTradeSkillGuild())
         and not (InputUtil and InputUtil.IsMKBUIEnabled and not InputUtil.IsMKBUIEnabled())
     if show then btn:Show() else btn:Hide() end
+    self.skillBar:SetWidth(self.skillBarW - (show and self.skillBarLinkRoom or 0))
 end
 
 ----------------------------------------------------------------------
@@ -3085,6 +3091,8 @@ function TSF:BuildNavStrip(parent)
         -- profession window too)
         if def.text == "Orders" and addon.OrdersPanel and addon.OrdersPanel.CreateBadge then
             addon.OrdersPanel:CreateBadge(btn)
+        elseif def.text == "Friends" and addon.OrdersPanel and addon.OrdersPanel.CreateBadge then
+            addon.OrdersPanel:CreateBadge(btn, addon.FriendsPanel.RequestCount)
         end
 
         prev = btn
@@ -6896,10 +6904,91 @@ function TSF:RegisterCraftEvents()
 
     addon:RegisterEvent("UNIT_SPELLCAST_FAILED", function(_, unit, _, spellID)
         if unit ~= "player" then return end
+        self:OnCastRefused(spellID)
         if not self._craftingActive then return end
         if not self:IsTrackedCast(spellID) then return end
         self:StopCraftTracking()
     end)
+
+    -- Your saved list's bar says so while you're dead
+    for _, event in ipairs({ "PLAYER_DEAD", "PLAYER_ALIVE", "PLAYER_UNGHOST" }) do
+        addon:RegisterEvent(event, function()
+            if event == "PLAYER_DEAD" then self._saidNoList = nil end
+            if self.ownHintBar and self.ownHintBar:IsShown() then self:ShowOwnHint(true) end
+        end)
+    end
+end
+
+----------------------------------------------------------------------
+-- Your professions while you're dead (2.3.1, Lucido). The game refuses to
+-- open one for a corpse or a ghost, and its only signal is the refused
+-- cast. PB then opens your saved list of it, to browse; once alive, the
+-- next click opens the live one. Nothing here opens a profession itself.
+----------------------------------------------------------------------
+local function IsDead()
+    return UnitIsDeadOrGhost and UnitIsDeadOrGhost("player") and true or false
+end
+
+-- The profession a spell opens, or nil. WoW: Forever by spell ID, since
+-- other spells there share a profession's name; TBC Anniversary by name,
+-- which every rank has.
+local function ProfForSpell(spellID)
+    if type(issecretvalue) == "function" and issecretvalue(spellID) then return nil end
+    if type(spellID) ~= "number" then return nil end
+    if addon.ProfRankSpells then
+        for prof, ids in pairs(addon.ProfRankSpells) do
+            for _, id in ipairs(ids) do
+                if id == spellID then return prof end
+            end
+        end
+        return nil
+    end
+    local name = GetSpellInfo(spellID)
+    return name and addon.Scanner:Canonicalize(name) or nil
+end
+
+local REFUSED_GAP = 0.3     -- seconds: one press is one signal
+
+function TSF:OnCastRefused(spellID)
+    if not IsDead() or not self:OpensOnProfessionEvents() then return end
+    local prof = ProfForSpell(spellID)
+    if not (prof and RDB and RDB.data[prof]) then return end
+    local now = GetTime and GetTime() or 0
+    local last = self._refused
+    self._refused = { prof = prof, at = now }
+    if last and last.prof == prof and now - last.at < REFUSED_GAP then return end
+
+    -- The one on show: a second press closes it, as a live one does
+    local me = addon:PlayerKey()
+    if self.frame and self.frame:IsShown() and state.profName == prof
+       and not state._isLinkedView and not state._isStaticView
+       and (not state._viewCharKey or addon:SameKey(state._viewCharKey, me)) then
+        self:Hide()
+        return
+    end
+
+    local char = DS and DS:GetCharacter(me)
+    local saved = char and char.professions and char.professions[prof]
+    if not (saved and saved.recipes and next(saved.recipes)) then
+        self._saidNoList = self._saidNoList or {}
+        if not self._saidNoList[prof] then
+            self._saidNoList[prof] = true
+            print("|cff00ccffProfessionBuddy:|r You're dead, and there's no saved " .. prof
+                .. " list yet. Open " .. prof .. " once while you're alive to save it.")
+        end
+        return
+    end
+    self:OpenSavedWhileDead(me, prof)
+end
+
+-- In combat it waits, and opens when combat ends even if you're alive by
+-- then, unless a profession opened in the meantime
+function TSF:OpenSavedWhileDead(charKey, prof)
+    if self:WaitToShow(prof .. " opens", function()
+        if not (self.frame and self.frame:IsShown()) then self:OpenSavedWhileDead(charKey, prof) end
+    end) then return end
+    self:HideSharedFrames(true)
+    self:OpenWithCharacter(charKey, prof)
 end
 
 -- The selected recipe's entry: from the shown list, else from the whole
@@ -7530,13 +7619,19 @@ function TSF:BuildComposer(parent)
 end
 
 -- The bar under your own character's saved list: "This is your saved
--- Cooking list. Open Cooking from your spellbook to craft."
+-- Cooking list. Open Cooking from your spellbook to craft." While you're
+-- dead it says that instead (2.3.1).
 function TSF:ShowOwnHint(show)
     local bar = self.ownHintBar
     if not bar then return end
     if not show then bar:Hide(); return end
     local prof = state.profName == "Smelting" and "Mining" or (state.profName or "the profession")
-    bar.text:SetText("This is your saved " .. prof .. " list. Open " .. prof .. " from your spellbook to craft.")
+    if IsDead() then
+        bar.text:SetText("You're dead, so this is your saved " .. prof .. " list. Open " .. prof
+            .. " again once you're alive to craft.")
+    else
+        bar.text:SetText("This is your saved " .. prof .. " list. Open " .. prof .. " from your spellbook to craft.")
+    end
     bar:Show()
 end
 
@@ -10728,6 +10823,8 @@ function TSF:OpenOwnLive(profName, recipeName, vendorView)
             end
         end
     end
+    -- The game refuses to open one while you're dead: your saved list
+    if IsDead() then return false end
     local S = addon.Source
     local skillLine = S.TabSkillLine and S:TabSkillLine(profName == "Smelting" and "Mining" or profName)
     if skillLine and S.OpenProfession then
