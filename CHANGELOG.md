@@ -2,7 +2,7 @@
 
 Every ProfessionBuddy release, newest first. Each entry lists what is new, what changed and what was fixed, and whether it works with older versions.
 
-## 2.3.0 - 2026-12-28
+## 2.3.0 - 2026-12-31
 
 Green shields and held off-hand items now show armor disenchant results, and on WoW: Forever, items whose quality or level Forever changed show results to match. The mail window's PB button no longer sits under the postage. On WoW: Forever, the skill bar shows your next profession rank and who teaches it. Friends share where they saw recipes drop, and disenchant results are learned from what you and your friends disenchant. Guildmates' new recipes arrive sooner.
 
@@ -38,6 +38,10 @@ Green shields and held off-hand items now show armor disenchant results, and on 
 - TBC Anniversary: the Thero-shan set, Rockfist, and Stormshroud Gloves showed the wrong disenchant materials, and three High Warlord's items that can't be disenchanted showed results.
 - The PB contacts button on the Send Mail window was covered by the postage text once postage reached 1 silver. It is now at the left end of the title bar.
 - WoW: Forever: a recipe drop named its zone twice when the area had the same name, such as "Shadowfang Keep, Shadowfang Keep".
+
+**Note**
+
+- 2.3.0 still syncs with friends and guildmates on 2.2.11. Shared recipe drops, disenchant results, trainer ranks, and recipe counts need 2.3.0 on both sides.
 
 ## 2.2.11 - 2026-12-27
 
