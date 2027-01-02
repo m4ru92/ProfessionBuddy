@@ -3502,6 +3502,42 @@ do
     EXPECT(ok == nil, "a bare item string counted as a link")
     ChatFrameUtil.OpenChat, C_Spell.GetSpellLink = realOpen, realLink
     menu:Hide()
+    -- 2.3.1 (Hircus): the recipe's link, and the item's as a choice
+    -- (TradeSkillFrame.lua keeps the function it found at load)
+    local function setLink(fn)
+        for n = 1, 20 do
+            local name, v = debug.getupvalue(TSF.RecipeChatLink, n)
+            if name == "GetSpellLink" then debug.setupvalue(TSF.RecipeChatLink, n, fn); return v end
+        end
+        error("RecipeChatLink has no GetSpellLink")
+    end
+    local GL = setLink(function(id) return "|cff71d5ff|Hspell:" .. id .. "|h[Spell " .. id .. "]|h|r" end)
+    local e = TSF.state.entries["Light Leather"]
+    EXPECT(TSF:RecipeChatLink(e):find("|Henchant:2881|h[Leatherworking: Light Leather]", 1, true), "an open book's recipe does not use the game's link: " .. tostring(TSF:RecipeChatLink(e)))
+    EXPECT(TSF:ItemChatLink(e):find("|Hitem:2318:", 1, true), "no item link")
+    EXPECT(TSF:RecipeChatLink({ spellID = 17187, itemID = 12360 }):find("|Hspell:17187|h", 1, true), "a recipe you lack does not use its spell link")
+    EXPECT(TSF:RecipeChatLink({ recipeLink = "enchant:5", spellID = 5 }):find("|Hspell:5|h", 1, true), "a bare enchant string counted as a link")
+    EXPECT(TSF:ItemChatLink({ spellID = 5, itemID = 0 }) == nil, "an enchant has an item link")
+    opened = {}
+    ChatFrameUtil.OpenChat = function(text) opened[#opened + 1] = text end
+    TSF:ShowShareMenu(TSF.shareBtn)
+    local tall = rawget(menu, "_size")[2]
+    local nCh = #TSF.SHARE_CHANNELS
+    EXPECT(menu.itemTitle:IsShown() and #menu.buttons == 2 * nCh and menu.buttons[2 * nCh]:IsShown(), "no item group in the Share menu")
+    menu.buttons[nCh]:GetScript("OnClick")(menu.buttons[nCh])
+    menu.buttons[2 * nCh]:GetScript("OnClick")(menu.buttons[2 * nCh])
+    EXPECT(#opened == 2 and opened[1]:find("^/s .*|Henchant:2881|h") and opened[2]:find("^/s .*|Hitem:2318:"),
+           "Share sent " .. tostring(opened[1]) .. " and " .. tostring(opened[2]))
+    -- a recipe with no item: one group, a shorter menu
+    local keepSel = TSF.GetSelectedRecipe
+    TSF.GetSelectedRecipe = function() return { name = "x", spellID = 5, itemID = 0 } end
+    TSF:ShowShareMenu(TSF.shareBtn)
+    EXPECT(not menu.itemTitle:IsShown() and not menu.buttons[nCh + 1]:IsShown() and menu.buttons[nCh]:IsShown()
+           and rawget(menu, "_size")[2] < tall, "an enchant's Share menu offers an item")
+    TSF.GetSelectedRecipe = keepSel
+    menu:Hide()
+    ChatFrameUtil.OpenChat = realOpen
+    setLink(GL)
 end
 print("  PASS F59 search matches materials, Learnable now lists exactly the learnable missing recipes, Share opens the chat box with the link")
 
@@ -4236,7 +4272,7 @@ end
 print("  PASS F71 guild row right-click: PB's menu with Whisper and Invite to group, roster name, closes after a pick and with the window, greyed offline, for yourself, and Invite when grouped")
 
 -- F72: the profession link button (WoW: Forever), as in Blizzard's own
--- window: the bar is always shorter by its room; it shows for your own live
+-- window: the bar is shorter by its room while it shows (2.3.1); it shows for your own live
 -- profession only; its menu lists Guild, Party, Raid and joined channels;
 -- a pick opens the chat box with "/g <link>"; a click types the link only
 -- into an open chat box. Then recipe-row shift-click: Share's link, or
@@ -4246,8 +4282,7 @@ do
     local st = TSF.state
     local btn = TSF.linkButton
     EXPECT(btn, "no link button on Forever")
-    local bw = rawget(TSF.skillBar, "_size")[1]
-    EXPECT(bw == 740 - 24 - 27, "skill bar width " .. tostring(bw))
+    local bw = 740 - 24 - 27
     local p = rawget(btn, "_lastPoint")
     EXPECT(p and p[1] == "LEFT" and p[3] == "RIGHT" and p[4] == 4, "link button not right of the bar")
     EXPECT(rawget(btn, "_size")[1] == 23, "link button size")
@@ -4265,6 +4300,7 @@ do
     EXPECT(btn:IsShown(), "no link button on your own profession")
     st._viewCharKey = "Alt-Forever"; TSF:UpdateLinkButton()
     EXPECT(not btn:IsShown(), "link button on an alt's profession")
+    EXPECT(rawget(TSF.skillBar, "_size")[1] == 740 - 24, "the bar is not full width without the button: " .. rawget(TSF.skillBar, "_size")[1])
     st._viewCharKey, st._isStaticView = nil, true; TSF:UpdateLinkButton()
     EXPECT(not btn:IsShown(), "link button on a profession not learned")
     st._isStaticView, st._isLinkedView = false, true; TSF:UpdateLinkButton()
@@ -4272,7 +4308,7 @@ do
     st._isLinkedView = false; can = false; TSF:UpdateLinkButton()
     EXPECT(not btn:IsShown(), "link button when the game says it cannot link")
     can = true; TSF:UpdateLinkButton()
-    EXPECT(rawget(TSF.skillBar, "_size")[1] == bw, "the skill bar width changed")
+    EXPECT(rawget(TSF.skillBar, "_size")[1] == bw, "the bar did not make room for the button again")
 
     -- the menu (the client's own strings, GlobalStrings build 70790)
     TRADESKILL_POST, GUILD, PARTY, RAID = "Post in chat", "Guild", "Party", "Raid"
@@ -4347,7 +4383,11 @@ do
     row:GetScript("OnClick")(row)
     local n3 = 0
     for _, c in ipairs(CALLS) do if c == "ChatFrameUtil.InsertLink" then n3 = n3 + 1 end end
-    EXPECT(n3 - n2 == 1, "shift-click did not type the link")
+    -- the recipe's link, then the item's where the first was not taken (the
+    -- auction house search box takes only items)
+    local clicked = st.recipes[firstReal]
+    local want = TSF:ItemChatLink(clicked) and TSF:ItemChatLink(clicked) ~= TSF:RecipeChatLink(clicked) and 2 or 1
+    EXPECT(n3 - n2 == want, "shift-click tried " .. (n3 - n2) .. " links, want " .. want)
     -- the stub chat box takes nothing (no open chat box), so the click went
     -- on to select the recipe, as an unmodified click does
     EXPECT(st.selected == st.recipes[firstReal].name, "shift-click with no chat box did not select the recipe")
@@ -4844,12 +4884,11 @@ do
 end
 print("  PASS F76 side panels: the size limit leaves room for the widest, opening one moves the window left by the overflow (not past the edge, not in combat), a scale change does the same, a grip drag closes dropdown lists; dragging stops window and panel at the edge together")
 
--- F77: a profession link opens in PB's window between PB users. The game
--- does not open other players' profession links on WoW: Forever, so PB reads
--- the poster from the link's GUID and opens their recipes: a guildmate's
--- stored recipes at once, or after asking them; a first name alone matches
--- the one guildmate with it; a group member by unit GUID; strangers, your
--- own link, modified and right clicks, and other links do nothing
+-- F77: a click on another player's profession link (2.3.1). The game goes
+-- first: a book it opens prints nothing, and PB steps in only when none
+-- opened in PL.OPEN_WAIT seconds, with m4ru's approved lines. A book that
+-- opens late ends the wait for a reply; a double click is one question; an
+-- open book of somebody else, or another profession, is not the one clicked
 do
     local PL, C, S = ProfBuddy.ProfessionLink, ProfBuddy.Comm, ProfBuddy.db
     EXPECT(PL, "no ProfessionLink module")
@@ -4873,12 +4912,39 @@ do
     C.RequestGuildSync = function(_, key) asked[#asked + 1] = key end
     local BRAN = ProfBuddy:NormKey("Bran Underhill")
     S.characters[BRAN] = nil
-    local function click(link, button) PRINTS = {}; SetItemRef(link, "[Leatherworking]", button or "LeftButton") end
+    local keepTimer, keepLinked, keepLine, keepName = C_Timer.After, ProfBuddy.Source.IsLinked, ProfBuddy.Source.GetOpenSkillLine, ProfBuddy.Source.LinkedName
+    local keepTime, clock, timers = GetTime, 5000, {}
+    GetTime = function() return clock end
+    C_Timer.After = function(d, fn) timers[#timers + 1] = { at = clock + d, fn = fn } end
+    local function pass(secs)
+        clock = clock + secs
+        local due = {}
+        for n = #timers, 1, -1 do if timers[n].at <= clock then table.insert(due, 1, table.remove(timers, n)) end end
+        for _, t in ipairs(due) do t.fn() end
+    end
+    -- the game's side: whose book is open, and the event it fires
+    local book
+    local Src = ProfBuddy.Source
+    Src.IsLinked = function() return book ~= nil end
+    Src.LinkedName = function() return book and book.who end
+    Src.GetOpenSkillLine = function() if book then return book.prof, 300, 300 end end
+    local function gameOpens(who, prof)
+        book = { who = who, prof = prof }
+        FIRE("TRADE_SKILL_SHOW"); FIRE("TRADE_SKILL_LIST_UPDATE")
+    end
+    local function raw(link, button) PRINTS = {}; SetItemRef(link, "[Leatherworking]", button or "LeftButton") end
+    -- a click the game does nothing with
+    local function click(link, button) book = nil; raw(link, button); pass(PL.OPEN_WAIT) end
+    local function quiet(what) EXPECT(#PRINTS == 0, what .. " printed: " .. tostring(PRINTS[1])) end
+    local heard = {}
+    local keepHeard = C.HasHeardFrom
+    C.HasHeardFrom = function(self, key) if heard[key] ~= nil then return heard[key] end return keepHeard(self, key) end
+    heard[BRAN] = true
 
     -- a guildmate with no stored recipes: PB asks, then opens when they arrive, once
     click(LINK)
     EXPECT(#asked == 1 and asked[1] == BRAN and #opened == 0, "a guildmate's link did not ask for recipes")
-    EXPECT(PRINTED("Asked Bran Underhill for their Leatherworking recipes."), "no asked line")
+    EXPECT(#PRINTS == 1 and PRINTED("The game didn't open Bran Underhill's Leatherworking. Asking their ProfessionBuddy for it."), "no asked line")
     S.characters[BRAN] = { isRemote = true, professions = { Leatherworking = { skillLevel = 50, maxSkill = 75,
         recipes = { ["Light Armor Kit"] = true } } } }
     C:NotifyUIRefresh()
@@ -4888,6 +4954,49 @@ do
     opened, asked = {}, {}
     click(LINK)
     EXPECT(#opened == 1 and #asked == 1, "stored recipes did not open at once")
+    EXPECT(#PRINTS == 1 and PRINTED("Showing ProfessionBuddy's saved copy of Bran Underhill's Leatherworking, because the game didn't open the link."), "no saved copy line")
+
+    -- the game opens the book: nothing printed, asked or opened by PB
+    local function opens(what, who, late)
+        opened, asked, book = {}, {}, nil
+        raw(LINK)
+        pass(late or 0.4)
+        quiet(what .. ", while waiting")
+        gameOpens(who, "Leatherworking")
+        pass(PL.OPEN_WAIT); pass(40)
+        quiet(what)
+        EXPECT(#opened == 0 and #asked == 0, what .. ": PB stepped in")
+    end
+    opens("the game's book", "Bran Underhill")
+    opens("the game's book with no name", nil)
+    opens("a book at the end of the wait", "Bran Underhill", PL.OPEN_WAIT - 0.1)
+    -- the same book open already: the click is answered at once
+    raw(LINK); pass(PL.OPEN_WAIT)
+    quiet("a click on the open book's own link")
+    -- the game opened it before PB's hook ran
+    book = nil; raw("item:1"); pass(10)
+    gameOpens(nil, "Leatherworking"); raw(LINK); pass(PL.OPEN_WAIT)
+    quiet("a book opened inside the click")
+    -- somebody else's book, or another profession, is not this one
+    opened = {}
+    book = { who = "Lucido Hoofdini", prof = "Leatherworking" }
+    raw(LINK); pass(PL.OPEN_WAIT)
+    EXPECT(#opened == 1 and PRINTED("saved copy"), "somebody else's open book counted")
+    opened = {}
+    book = { who = "Bran Underhill", prof = "Cooking" }
+    raw(LINK); pass(PL.OPEN_WAIT)
+    EXPECT(#opened == 1 and PRINTED("saved copy"), "another profession's open book counted")
+    opened = {}
+    book = { prof = "Leatherworking" }
+    pass(10); raw(LINK); pass(PL.OPEN_WAIT)
+    EXPECT(#opened == 1, "a nameless book open before the click counted")
+    -- a double click is one question
+    opened, asked, book = {}, {}, nil
+    raw(LINK); pass(0.2); SetItemRef(LINK, "[Leatherworking]", "LeftButton"); pass(PL.OPEN_WAIT); pass(PL.OPEN_WAIT)
+    EXPECT(#opened == 1 and #PRINTS == 1, "a double click answered " .. #PRINTS .. " times")
+    -- and a later click asks again
+    click(LINK)
+    EXPECT(#PRINTS == 1, "a second click later said nothing")
     -- a first name alone (WoW: Forever's GetPlayerInfoByGUID) matches the one guildmate with it
     infoName = "Bran"
     opened = {}
@@ -4897,22 +5006,55 @@ do
     roster[3] = "Bran Otherfamily"; C._guildSet = nil
     opened = {}
     click(LINK)
-    EXPECT(#opened == 0 and PRINTED("Couldn't tell whose profession link that is."), "an ambiguous first name opened something")
+    EXPECT(#opened == 0 and PRINTED("The game didn't open that profession link, and ProfessionBuddy couldn't tell whose it is."), "an ambiguous first name opened something")
+    gameOpens("Bran Underhill", "Leatherworking"); book = nil
+    raw(LINK); gameOpens("Bran Underhill", "Leatherworking"); pass(PL.OPEN_WAIT)
+    quiet("a book whose poster PB can't name")
     roster[3] = nil; C._guildSet = nil
     infoName = "Bran Underhill"
     -- nobody answers: one line after the wait
     S.characters[BRAN] = nil
     click(LINK)
     PRINTS = {}
-    FLUSH()
-    EXPECT(PRINTED("Bran Underhill didn't answer (offline or not running ProfessionBuddy)."), "no line when nobody answers")
+    pass(40)
+    EXPECT(#PRINTS == 1 and PRINTED("Bran Underhill's ProfessionBuddy didn't answer, so it can't show their Leatherworking. They may be offline."), "no line when nobody answers")
+    -- asked, then the game's book opens late: no line, and the reply does not
+    -- open PB's copy over it
+    opened = {}
+    click(LINK)
+    PRINTS = {}
+    gameOpens("Bran Underhill", "Leatherworking")
+    S.characters[BRAN] = { isRemote = true, professions = { Leatherworking = { recipes = { ["Light Armor Kit"] = true } } } }
+    C:NotifyUIRefresh()
+    pass(40)
+    quiet("a late book")
+    -- PB's own doing only: the client's late book leaves a Guild tab wait alone
+    EXPECT(#opened == 0, "a reply opened PB's copy over the game's late book")
+    S.characters[BRAN] = nil
+    -- a guildmate whose PB was never heard from: said at once, nothing asked
+    heard[BRAN], asked = false, {}
+    click(LINK)
+    EXPECT(#PRINTS == 1 and #asked == 0 and PRINTED("The game didn't open Bran Underhill's Leatherworking, and ProfessionBuddy hasn't heard from them, so it can't show it either."), "no never-heard line")
+    pass(40)
+    EXPECT(#PRINTS == 1, "a second line after never heard")
+    heard[BRAN] = nil
+    EXPECT(not C:HasHeardFrom(BRAN), "heard from somebody with no record")
+    C._lastHeard = C._lastHeard or {}
+    C._lastHeard[BRAN] = time()
+    EXPECT(C:HasHeardFrom(BRAN), "a message this session does not count as heard")
+    C._lastHeard[BRAN] = nil
+    S.characters[BRAN] = { isRemote = true, professions = {} }
+    EXPECT(C:HasHeardFrom(BRAN), "a stored record does not count as heard")
+    S.characters[BRAN] = nil
     -- a stranger: no request, and PB says who it opens links for
     roster = { "Noodle Stand" }; C._guildSet = nil
     opened, asked = {}, {}
     click(LINK)
-    EXPECT(#asked == 0 and #opened == 0 and PRINTED("ProfessionBuddy opens Bran Underhill's Leatherworking when they're in your guild, your group, or your ProfessionBuddy friends."),
+    EXPECT(#asked == 0 and #opened == 0 and #PRINTS == 1 and PRINTED("The game didn't open Bran Underhill's Leatherworking. ProfessionBuddy can only help with your guild, group, and ProfessionBuddy friends."),
            "a stranger's link was requested or opened")
+    opens("a stranger's book", "Bran Underhill")
     -- a group member, found by their unit's GUID
+    heard[ProfBuddy:NormKey("Sushi Cats")] = true
     IsInGroup = function() return true end
     GetNumSubgroupMembers = function() return 1 end
     local ownGUID = "Player-1-00000001"
@@ -4948,15 +5090,84 @@ do
     EXPECT(#asked == 0, "another link or an unknown skill line asked for recipes")
     -- the link button's tooltip says who can open it
     local src = assert(io.open(PB_BASE .. "/UI/TradeSkillFrame.lua")):read("*a"):gsub("\r\n", "\n")
-    EXPECT(src:find("Guildmates, group members, and ProfessionBuddy friends who run ProfessionBuddy can open it.", 1, true),
+    EXPECT(src:find("If the game can't open it, guildmates, group members, and ProfessionBuddy friends who run ProfessionBuddy still can.", 1, true),
            "the link button's tooltip does not say who can open it")
-    PL.Open, C.RequestGuildSync = keepOpen, keepReq
+    PL.Open, C.RequestGuildSync, C.HasHeardFrom = keepOpen, keepReq, keepHeard
+    C_Timer.After, GetTime = keepTimer, keepTime
+    Src.IsLinked, Src.GetOpenSkillLine, Src.LinkedName = keepLinked, keepLine, keepName
+    PL._click, PL._shownAt, ProfBuddy.GuildPanel._pending = nil, nil, nil
     for k, v in pairs(keep) do _G[k] = v end
     C._guildSet = nil
     S.characters[BRAN] = nil
     PRINTS = {}
 end
-print("  PASS F77 profession links between PB users: a guildmate's recipes open at once or after asking, once; a first name matches one guildmate, never two; a group member by unit GUID; no answer says so; strangers, your own link, modified and right clicks, other links do nothing; tooltip")
+print("  PASS F77 profession links: the game's book prints nothing (named or not, late, already open, inside the click); when it doesn't open, the saved copy, asking, no answer, never heard from, not in your circle and unknown poster lines; a late book ends the wait; a double click is one; strangers' books, group members, your own link, modified and right clicks, other links")
+
+-- F77b: a linked book in PB's window (2.3.1): whose it is on the skill bar,
+-- and Missing, From Trainer and Learnable now count what the crafter lacks,
+-- not what you do; your own book is as before
+do
+    local T, st, RDB, DS = C_TradeSkillUI, TSF.state, ProfBuddy.RecipeDB, ProfBuddy.DataStore
+    local keepIs, keepLinked, keepAll, keepLearn = T.IsTradeSkillLinked, TS.linked, st.allRecipes, ProfBuddy.db.settings.foreverLearnAsYouGo
+    local keepProf, keepSkill, keepView, keepName = st.profName, st.skillLevel, st._viewCharKey, st._linkedName
+    local keepL, keepStatic = st._isLinkedView, st._isStaticView
+    local KN = ProfBuddy.Knowledge
+    local keepLAYG = KN.LearnAsYouGo
+    KN.LearnAsYouGo = function() return false end
+    T.IsTradeSkillLinked = function() return true, "Lucido Hoofdini" end
+    local S = ProfBuddy.Source
+    EXPECT(S:IsLinked(false) and S:LinkedName(false) == "Lucido Hoofdini", "the crafter's name was not read")
+    T.IsTradeSkillLinked = function() return true end
+    EXPECT(S:LinkedName(false) == nil, "a name from nowhere")
+    T.IsTradeSkillLinked = function() return false, "Lucido Hoofdini" end
+    EXPECT(S:LinkedName(false) == nil, "a name for your own book")
+    T.IsTradeSkillLinked = function() return true, "" end
+    EXPECT(S:LinkedName(false) == nil, "an empty name")
+
+    local static, total, trainerAll = RDB.data.Leatherworking, 0, 0
+    local known, k = {}, 0
+    for name, info in pairs(static) do
+        total = total + 1
+        if k < 113 and info.spellID then
+            k = k + 1
+            -- by spell ID alone, as on a client in another language
+            known[k % 2 == 0 and name or ("Anderer Name " .. k)] = { spellID = info.spellID }
+        end
+    end
+    EXPECT(k == 113 and total > 113, "not enough Leatherworking recipes")
+    st.profName, st._viewCharKey, st._isStaticView = "Leatherworking", nil, false
+    st._isLinkedView, st._linkedName, st.allRecipes, st.skillLevel = true, "Lucido Hoofdini", known, 300
+    local unknown, n = TSF:GetUnknownForView(), 0
+    local taken = {}
+    for _, r in pairs(known) do taken[r.spellID] = true end
+    for name, info in pairs(unknown) do
+        n = n + 1
+        EXPECT(not taken[info.spellID], name .. " is known by the crafter and listed missing")
+    end
+    EXPECT(n == total - 113, "missing " .. n .. ", want " .. (total - 113))
+    TSF:UpdateBottomBar()
+    EXPECT(TSF.summaryText:GetText():find("Known: 113|r", 1, true) and TSF.summaryText:GetText():find("Missing: " .. n .. "|r", 1, true),
+           "the bottom bar: " .. TSF.summaryText:GetText())
+    TSF:UpdateSkillBar()
+    EXPECT(TSF.skillBarText:GetText():find("Lucido Hoofdini|r: ", 1, true), "no crafter on the skill bar: " .. TSF.skillBarText:GetText())
+    st._linkedName = nil
+    TSF:UpdateSkillBar()
+    EXPECT(not TSF.skillBarText:GetText():find("|r: ", 1, true), "a linked book with no name shows one")
+    -- your own book: no name, your own missing recipes
+    st._isLinkedView, st._linkedName = false, "Lucido Hoofdini"
+    TSF:UpdateSkillBar()
+    EXPECT(not TSF.skillBarText:GetText():find("Lucido", 1, true), "a crafter's name on your own book")
+    local mine, m, want = TSF:GetUnknownForView(), 0, 0
+    for _ in pairs(mine) do m = m + 1 end
+    for _ in pairs(RDB:GetUnknownRecipes(ProfBuddy:PlayerKey(), "Leatherworking")) do want = want + 1 end
+    EXPECT(m == want and m ~= n, "your own book counts " .. m .. ", want " .. want)
+    KN.LearnAsYouGo = keepLAYG
+    T.IsTradeSkillLinked, TS.linked, st.allRecipes = keepIs, keepLinked, keepAll
+    st.profName, st.skillLevel, st._viewCharKey, st._linkedName = keepProf, keepSkill, keepView, keepName
+    st._isLinkedView, st._isStaticView = keepL, keepStatic
+    TSF:UpdateSkillBar()
+end
+print("  PASS F77b a linked book: the crafter's name on the skill bar, none when the game gives none or the book is yours; Missing and the bottom bar count the crafter's recipes, by spell ID; your own book as before")
 
 -- F78: a test build's label in the login line ("v2.0.2 (TEST-g)"), set
 -- only in a test zip's Core.lua; plain otherwise
@@ -9763,7 +9974,16 @@ print("  PASS F125 2.2.4 CD-D: a cooldown craft's cast success sets the ready ti
     st._isLinkedView = true
     show(cdRec)
     EXPECT(not can():find("Cooldown ready", 1, true), "linked: " .. can())
+    -- nor your own running cooldown on someone else's recipe (2.3.1)
+    saved[cdRec.name].cooldownReadyAt = time() + 5 * 3600
+    show(cdRec)
+    EXPECT(not can():find("ooldown", 1, true) and not list():find(WATCH, 1, true),
+           "your cooldown in a linked book: " .. can() .. " / " .. list())
     st._isLinkedView = nil
+    show(cdRec)
+    EXPECT(can():find("On cooldown", 1, true) and list():find(WATCH, 1, true),
+           "back in your own book: " .. can() .. " / " .. list())
+    saved[cdRec.name].cooldownReadyAt = time() - 10
     -- not a cooldown craft: never "Cooldown ready"; a cooldown the game
     -- reports on it still shows, with the watch, and the count turns red
     plain.numAvail = 2
@@ -13687,4 +13907,14 @@ print("  PASS F160 learned disenchants: once per item, boosted apart, unreadable
 dofile("tests/not_added.lua")
 print("  PASS F161 says who has not added you: one short answer to a Sync click, silent for automatic syncs, older versions, sharing off and a loading roster; the Battle.net picker warns while trust is off and trusts a picked friend already listed from a group")
 
-print("ALL FOREVER TESTS PASS (162)")
+-- F162 2.3.1: friend requests, tests/friend_requests.lua
+dofile("tests/friend_requests.lua")
+print("  PASS F162 2.3.1: friend requests: one line per login, guildmates too, 20 and 30 days, per character, Accept syncs both ways, Decline is silent and for good, the section, and the count on both tabs")
+
+-- F163 2.3.1: your professions while dead (Lucido), tests/dead_list.lua
+ShowProfessionsFrame()
+DEAD_LIST = { spells = { 2108, 3104, 3811, 10662 }, other = 2881, book = ProfessionsFrame }
+dofile("tests/dead_list.lua")
+print("  PASS F163 2.3.1: your saved list while dead: every rank, a second press closes it, the bar follows you, one line per death when nothing is saved, Replace off, combat, a Shuffle row, the K window")
+
+print("ALL FOREVER TESTS PASS (164)")

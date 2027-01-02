@@ -112,6 +112,7 @@ BN:Scan(); EXPECT(count() == 0, "a scan added someone with auto-add off")
 S.settings.bnetTrust = true; BN:SetPicked("Pal#1", true); BN:RefreshWindow()
 local first = S.contacts[PB:NormKey(FOREVER and "Bnet Pal" or "Bnet Pal-Test Realm")]
 EXPECT(first and first.trusted and first.autoSync and #sent == 1, "a tick with auto-add off did not add and sync them")
+EXPECT(sent[1].d.ask == true, "a Battle.net pick sends no friend request")
 EXPECT(hint():find("they're playing now", 1, true) and status():find("playing", 1, true), "after the tick: " .. hint() .. status())
 char = "Alt Pal"; BN:Scan(); BN:SetTrust(true); BN:RefreshWindow()
 EXPECT(count() == 1, "auto-add off, but a later character was added")

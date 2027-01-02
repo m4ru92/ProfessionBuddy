@@ -1,19 +1,25 @@
 ----------------------------------------------------------------------
 -- ProfessionBuddy  --  UI/ProfessionLink.lua
--- WoW: Forever: open another player's profession link in PB's window.
--- The game does not open other players' profession links on Forever (2.0.2
--- tests, PROFESSION-LINK-scope.md), so PB opens links from the players it
--- already shares data with: guildmates, group members and PB friends.
+-- WoW: Forever: a click on another player's profession link.
+-- The game opens some players' links and not others, with or without PB
+-- (in game, 2026-12-31). So the game goes first (2.3.1): this is a post-hook
+-- on SetItemRef, and while the game opens the book PB says nothing. When no
+-- book opened OPEN_WAIT seconds after the click, PB says so and helps with
+-- the players it shares data with: guildmates, group members and PB friends.
 -- A profession link carries the poster's GUID, the profession spell and
 -- its skill line:  trade:Player-6926-001E5723:2108:165
 -- PB finds the poster, opens their stored recipes, and asks them for their
 -- recipes the way the Guild tab does (Comm:RequestGuildSync, SYNC_REQ, no
--- comm change), opening them when the reply arrives.
--- A post-hook on SetItemRef: Blizzard's own handling still runs first.
+-- comm change), opening them when the reply arrives. A book the game opens
+-- late still replaces PB's copy and ends the wait for a reply.
 ----------------------------------------------------------------------
 
 local addon = ProfBuddy
 local PL = addon:NewModule("ProfessionLink")
+
+-- Seconds the game gets to open a book before PB steps in. Six it opened in
+-- game (m4ru, 2027-01-01) took 0.32 to 0.45 s.
+PL.OPEN_WAIT = 2
 
 
 local function Say(text)
@@ -103,25 +109,80 @@ function PL:OnLink(link, button)
     local profName = addon.Source.ProfForSkillLine and addon.Source:ProfForSkillLine(line)
     if not profName then return end
 
-    local key = self:KeyForGUID(guid)
+    -- A new click replaces the last one, so a double click gets one answer.
+    -- The game's own handler ran just before this hook, so its show event
+    -- may already have fired this frame
+    local click = { guid = guid, profName = profName, shown = self._shownAt == GetTime() }
+    self._click = click
+    if self:CheckOpened() then return end
+    C_Timer.After(self.OPEN_WAIT, function()
+        if self._click ~= click or click.done or self:CheckOpened() then return end
+        click.done = true
+        self:GameFailed(click)
+    end)
+end
+
+local function FirstName(name) return name and name:match("^[^%s%-]+") end
+
+-- Is the book of the last clicked link open in the game? Its profession must
+-- match, and its owner's name when both names are known. An open book whose
+-- owner is not known counts only if it opened after the click.
+function PL:IsOpened(click)
+    local S = addon.Source
+    if not S:IsLinked(false) then return false end
+    local raw = S:GetOpenSkillLine(false)
+    if raw and raw ~= "" and raw ~= "UNKNOWN" then
+        local Sc = addon.Scanner
+        if (Sc and Sc.Canonicalize and Sc:Canonicalize(raw) or raw) ~= click.profName then return false end
+    elseif not click.shown then
+        return false
+    end
+    local owner = FirstName(S:LinkedName(false))
+    local key = self:KeyForGUID(click.guid)
+    local poster = FirstName(key and addon:ShortName(key))
+    if owner and poster then return owner == poster end
+    return click.shown == true
+end
+
+function PL:CheckOpened()
+    local click = self._click
+    if not (click and self:IsOpened(click)) then return false end
+    self._click, click.done = nil, true
+    -- PB had already asked their PB: the game's book is the better answer
+    local GP = addon.GuildPanel
+    if click.asked and GP then GP:CancelPending(click.asked, click.profName) end
+    return true
+end
+
+-- The game did not open the book: say so, and what PB can do about it
+function PL:GameFailed(click)
+    local profName = click.profName
+    local key = self:KeyForGUID(click.guid)
     if not key then
-        Say("Couldn't tell whose profession link that is.")
+        Say("The game didn't open that profession link, and ProfessionBuddy couldn't tell whose it is.")
         return
     end
     local who = addon:ShortName(key)
-    local C = addon.Comm
-    if not (C and C:TrustLevel(key)) then
-        Say("ProfessionBuddy opens " .. who .. "'s " .. profName
-            .. " when they're in your guild, your group, or your ProfessionBuddy friends.")
+    local failed = "The game didn't open " .. who .. "'s " .. profName
+    local C, GP = addon.Comm, addon.GuildPanel
+    if not (C and GP and C:TrustLevel(key)) then
+        Say(failed .. ". ProfessionBuddy can only help with your guild, group, and ProfessionBuddy friends.")
         return
     end
-
-    -- Ask, and open now or when the reply arrives, once: the Guild tab's
-    -- path (GuildPanel AskThenOpen, TEST-c G1), with this module's opener
-    local GP = addon.GuildPanel
-    if GP and GP.AskThenOpen then
-        GP:AskThenOpen(key, profName, function(k, p) PL:Open(k, p) end)
+    if self:HasRecipes(key, profName) then
+        Say("Showing ProfessionBuddy's saved copy of " .. who .. "'s " .. profName
+            .. ", because the game didn't open the link.")
+    elseif not C:HasHeardFrom(key) then
+        Say(failed .. ", and ProfessionBuddy hasn't heard from them, so it can't show it either.")
+        return
     end
+    -- Ask, and open now or when the reply arrives, once: the Guild tab's path
+    click.asked = key
+    GP:AskThenOpen(key, profName, function(k, p) PL:Open(k, p) end, {
+        asked    = failed .. ". Asking their ProfessionBuddy for it.",
+        noAnswer = who .. "'s ProfessionBuddy didn't answer, so it can't show their " .. profName
+            .. ". They may be offline.",
+    })
 end
 
 function PL:Init()
@@ -129,4 +190,11 @@ function PL:Init()
     if type(SetItemRef) == "function" then
         hooksecurefunc("SetItemRef", function(link, _, button) PL:OnLink(link, button) end)
     end
+    -- The list can arrive after the show event, and only then names the book
+    local E = addon.Source.EVENT
+    addon:RegisterEvent(E.TRADE_SHOW, function()
+        self._shownAt = GetTime()
+        if self._click then self._click.shown = true; self:CheckOpened() end
+    end)
+    addon:RegisterEvent(E.TRADE_UPDATE, function() self:CheckOpened() end)
 end

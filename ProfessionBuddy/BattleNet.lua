@@ -125,7 +125,7 @@ function BN:Scan(ticked, trusting)
                     known.trusted, known.autoSync, known.bnet = true, true, f.tag
                     changed = true
                     print(PREFIX .. "Now trusting " .. key .. " (Battle.net friend " .. f.name .. ").")
-                    if addon.Comm and addon.Comm._ready then addon.Comm:RequestSync(key) end
+                    if addon.Comm and addon.Comm._ready then addon.Comm:RequestSync(key, nil, { ask = true }) end
                 elseif add and key and not known and not addon:SameKey(key, me) then
                     local trust = s.bnetTrust and true or false
                     contacts[key] = { autoSync = trust, lastSync = 0, trusted = trust, bnet = f.tag }
@@ -133,9 +133,10 @@ function BN:Scan(ticked, trusting)
                     print(PREFIX .. "Added " .. key .. " (Battle.net friend " .. f.name .. ")."
                         .. (trust and "" or " They can't sync with you yet: tick \"Also trust them\" in the "
                             .. "Battle.net window, or click Sync next to their name on the Friends tab."))
-                    -- Trusted: sync once, as a manual add does.
+                    -- Trusted: sync once, and ask as a manual add does, so they
+                    -- get a friend request.
                     if s.bnetTrust and addon.Comm and addon.Comm._ready then
-                        addon.Comm:RequestSync(key)
+                        addon.Comm:RequestSync(key, nil, { ask = true })
                     end
                 end
             end
@@ -189,7 +190,7 @@ function BN:SetTrust(on)
             c.trusted = s.bnetTrust
             c.autoSync = s.bnetTrust
             if s.bnetTrust and online[key] and addon.Comm and addon.Comm._ready then
-                addon.Comm:RequestSync(key)
+                addon.Comm:RequestSync(key, nil, { ask = true })
             end
         end
     end

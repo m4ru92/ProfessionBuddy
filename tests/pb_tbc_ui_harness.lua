@@ -112,6 +112,12 @@ PRINTS = {}
 TSF.listRows[1]:GetScript("OnClick")(TSF.listRows[1])
 EXPECT(PRINTED("still loading; try again in a moment."), "no loading line on a TBC shift-click")
 TSF.RecipeChatLink = keepRCL
+-- 2.3.1: the recipe's link, and the item's; levels in a linked book
+do
+    EXPECT(TSF:RecipeChatLink({ spellID = 17187, itemID = 12360 }) == GetSpellLink(17187), "the recipe link is not the spell's when the game gives none")
+    EXPECT(TSF:RecipeChatLink({ recipeLink = "|cffffd000|Henchant:9|h[x]|h|r", spellID = 8 }):find("enchant:9", 1, true), "the game's recipe link was not used")
+    EXPECT(ProfBuddy.Source:LinkedName(false) == nil and ProfBuddy.Source:LinkedName(true) == nil, "a crafter's name on your own window")
+end
 IsModifiedClick, TSF.state.scrollOffset = keepMod, 0
 print("  PASS " .. TAG .. "3 Leatherworking opens in PB's window; Light Leather selects; no link button, full skill bar; shift-click loading line")
 
@@ -3279,4 +3285,29 @@ print("  PASS " .. TAG .. "61 2.3.0 on TBC Anniversary: the recipe count in HELL
 dofile("tests/not_added.lua")
 print("  PASS " .. TAG .. "62 says who has not added you: one short answer to a Sync click, silent for automatic syncs, older versions, sharing off and a loading roster; the Battle.net picker warns while trust is off and trusts a picked friend already listed from a group")
 
-print("ALL TBC WINDOW TESTS PASS (" .. LOOK .. ", 62)")
+-- 63 2.3.1: friend requests, tests/friend_requests.lua
+dofile("tests/friend_requests.lua")
+print("  PASS " .. TAG .. "63 friend requests: one line per login, guildmates too, 20 and 30 days, per character, Accept syncs both ways, Decline is silent and for good, the section, and the count on both tabs")
+
+-- 64 2.3.1: your professions while dead (Lucido), tests/dead_list.lua. TBC
+-- Anniversary knows a profession by its spell's name, the same at each rank
+do
+    local function up(fn, name)
+        for i = 1, 60 do
+            local n, v = debug.getupvalue(fn, i)
+            if not n then return nil end
+            if n == name then return v, i end
+        end
+    end
+    local prof = up(PB.TradeSkillFrame.OnCastRefused, "ProfForSpell")
+    local was, i = up(prof, "GetSpellInfo")
+    debug.setupvalue(prof, i, function(id)
+        return ({ [2108] = "Leatherworking", [3104] = "Leatherworking", [32549] = "Leatherworking", [2881] = "Light Leather", [2575] = "Mining" })[id]
+    end)
+    DEAD_LIST = { spells = { 2108, 3104, 32549 }, other = 2881 }
+    dofile("tests/dead_list.lua")
+    debug.setupvalue(prof, i, was)
+end
+print("  PASS " .. TAG .. "64 your saved list while dead: every rank, a second press closes it, the bar follows you, one line per death when nothing is saved, Replace off, combat, a Shuffle row")
+
+print("ALL TBC WINDOW TESTS PASS (" .. LOOK .. ", 64)")

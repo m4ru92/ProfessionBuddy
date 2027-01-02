@@ -144,8 +144,9 @@ local function OpenRecipes(key, profName)
 end
 
 -- open(key, profName) opens it; default PB's profession window. Returns
--- true when it opened at once.
-function GP:AskThenOpen(key, profName, open)
+-- true when it opened at once. say (profession links): its own asked and
+-- noAnswer lines.
+function GP:AskThenOpen(key, profName, open, say)
     open = open or OpenRecipes
     local C = addon.Comm
     -- ask every time: the reply refreshes an open window too
@@ -156,13 +157,13 @@ function GP:AskThenOpen(key, profName, open)
         return true
     end
     local who = addon:ShortName(key)
-    Say("Asked " .. who .. " for their " .. profName .. " recipes. They open when they arrive.")
+    Say(say and say.asked or ("Asked " .. who .. " for their " .. profName .. " recipes. They open when they arrive."))
     local pending = { key = key, profName = profName, open = open }
     self._pending = pending
     C_Timer.After(self.WAIT, function()
         if self._pending ~= pending then return end
         self._pending = nil
-        Say(who .. " didn't answer (offline or not running ProfessionBuddy).")
+        Say(say and say.noAnswer or (who .. " didn't answer (offline or not running ProfessionBuddy)."))
     end)
     return false
 end
@@ -170,6 +171,11 @@ end
 function GP:IsPending(key, profName)
     local p = self._pending
     return (p and p.key == key and p.profName == profName) and true or false
+end
+
+-- The game opened it after all: nothing to wait for
+function GP:CancelPending(key, profName)
+    if self:IsPending(key, profName) then self._pending = nil end
 end
 
 -- Sync data arrived: open the profession PB is waiting for, once

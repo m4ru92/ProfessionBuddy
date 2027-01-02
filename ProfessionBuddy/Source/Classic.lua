@@ -115,6 +115,13 @@ function Source:IsLinked(isCraft)
     return (IsTradeSkillLinked and IsTradeSkillLinked()) and true or false
 end
 
+-- Whose linked window is open, or nil when the client does not say
+function Source:LinkedName(isCraft)
+    if isCraft or not IsTradeSkillLinked then return nil end
+    local linked, name = IsTradeSkillLinked()
+    return linked and type(name) == "string" and name ~= "" and name or nil
+end
+
 -- The Craft API backs exactly two windows in TBC: Enchanting and the
 -- hunter's Beast Training, and CRAFT_SHOW fires for both. CraftIsPetTraining
 -- is the direct test, but Blizzard's own TBC Anniversary Craft UI never calls

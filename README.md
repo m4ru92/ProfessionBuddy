@@ -95,7 +95,7 @@ An item's tooltip lists the recipes that use it, who can craft it, and who holds
 - **Vendor shuffle.** The Shuffle tab lists the crafts a vendor pays more for than their materials cost, for you, your alts, your friends and your guildmates, with the profit, the ROI, and about how much an hour. You choose which columns it shows.
 - **Crafting orders.** Request a craft from a friend or guildmate running ProfessionBuddy. The request, accept, crafted, and received steps run with chat notifications, a queue, and history. If a friend is offline, the order queues and sends the next time you are both online.
 - **Guild board.** Post an order to your whole guild, claim what others post, and get a chat line when someone posts a recipe you know. Find a crafter searches your guild by recipe or item, and shows who has a cooldown ready.
-- **Friends and guild data sharing.** See your contacts', group members' and guildmates' professions, recipes, and materials. Your Battle.net friends' characters can join your contacts as they log in.
+- **Friends and guild data sharing.** See your contacts', group members' and guildmates' professions, recipes, and materials. Your Battle.net friends' characters can join your contacts as they log in. When someone adds you, accept or decline in the Friends tab.
 - **Search by name or material.** The Search box finds recipes by name or by any material they use. Learnable now lists what you can learn at your current skill.
 - **Recipe favorites.** Click the star next to Share to pin a recipe in a Favorites group at the top of the recipe list. All your characters share the same favorites.
 - **Materials filter.** On the Known and Vendor shuffle views, show only the recipes you have the materials for, from your bags, your bank, or your alts.
@@ -107,7 +107,7 @@ An item's tooltip lists the recipes that use it, who can craft it, and who holds
 - **Cooldowns tab.** Every cooldown craft you, your alts, your friends and your guildmates know, and when each is ready, plus your own and your alts' Salt Shakers. Pick All, Ready, On cooldown or Unknown under Show, and export the running ones to your calendar. ProfessionBuddy can tell you when one is ready, by chat, sound, a message on screen or a pop-up (see Settings). Type `/pb cooldowns` to open it.
 - **Can make with your bank.** The recipe list counts what you can make from your bags, and a second count adds your bank when it holds more of the materials. Click a material one of your recipes makes to go to its recipe, with the crafts you need in the quantity box.
 - **Skip vendor items.** Tick the checkbox left of the search box and Can make leaves out thread, vials and other materials a vendor sells, so the counts show what your rarer materials cover.
-- **Share a recipe.** Open the chat box on guild, party, raid, or say with a recipe's link typed.
+- **Share a recipe.** Shift-click a recipe to put its link in chat, or use Share to open the chat box on guild, party, raid, or say with the recipe's link, or its item's, typed.
 - **State preservation.** Window position, filters, sort, search, and selection persist between sessions. Settings > Reset window layout puts this character's windows and filters back to the start.
 - **Windows that layer like the game's own.** Click a ProfessionBuddy window and it comes to the front with the panels beside it, and another window you click comes in front of it. Tick Keep ProfessionBuddy on top in Settings to keep its windows above most others.
 

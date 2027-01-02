@@ -2449,6 +2449,7 @@ end
 --           sound. Dormant locally (no actor self-notify), wired ready.
 ----------------------------------------------------------------------
 OP._badges = OP._badges or {}
+OP._badgeCounts = OP._badgeCounts or {}     -- [badge] = its own count, a function
 
 -- Create a small count badge anchored to a button's top-right corner.
 -- Classic: the tab art's ends are clear, so the button's corner lies outside
@@ -2464,7 +2465,9 @@ local function LabelBadge(button)
     }
 end
 
-function OP:CreateBadge(button)
+-- `count`: what the badge counts, a function; the orders that need you when
+-- left out. The Friends tab counts friend requests.
+function OP:CreateBadge(button, count)
     local b
     if Theme:IsClassic() then
         b = LabelBadge(button)
@@ -2474,14 +2477,17 @@ function OP:CreateBadge(button)
         b:SetTextColor(1, 0.85, 0.2)
     end
     b:Hide()
+    self._badgeCounts[b] = count
     table.insert(self._badges, b)
     self:UpdateBadge()
     return b
 end
 
 function OP:UpdateBadge()
-    local count = addon.Orders and addon.Orders:GetActionableCount() or 0
+    local orders = addon.Orders and addon.Orders:GetActionableCount() or 0
     for _, b in ipairs(self._badges) do
+        local own = self._badgeCounts[b]
+        local count = own and own() or orders
         if count > 0 then
             b:SetText("(" .. count .. ")")
             b:Show()

@@ -679,6 +679,18 @@ function Comm:IsTrusted(senderKey)
     return self:TrustLevel(senderKey) ~= nil
 end
 
+-- Has this player's ProfessionBuddy ever reached us? A message this session,
+-- a stored record (any HELLO makes one), or a past sync. False means asking
+-- them for anything is a guess.
+function Comm:HasHeardFrom(key)
+    key = normFullKey(key)
+    if not key then return false end
+    if self._lastHeard and self._lastHeard[key] then return true end
+    local contact = addon.db.contacts and addon.db.contacts[key]
+    if contact and (contact.lastSync or 0) > 0 then return true end
+    return (DS and DS:GetCharacter(key)) ~= nil
+end
+
 -- May this peer push us a payload we did not ask for? Any contact (the autoSync
 -- baseline and the profession-change push are unsolicited by design), or a
 -- current group member. A guild-only peer only while a request of ours to them
@@ -701,10 +713,13 @@ end
 -- then), and for a repeat inside SERVE_COOLDOWN. The answer is no longer
 -- than the question, so it cannot be used to amplify a flood.
 local ASK_MAX = 200     -- bytes; a manual SYNC_REQ is about 50
+local function IsAsk(message, distribution)
+    return distribution == "WHISPER" and type(message) == "string" and #message <= ASK_MAX
+        and message:find("^SSYNC_REQ^", 1, true) ~= nil and message:find("^Sask^B", 1, true) ~= nil
+end
+
 function Comm:TellNotAdded(sender, message, distribution)
-    if not self._ready or distribution ~= "WHISPER" or type(message) ~= "string" then return end
-    if #message > ASK_MAX or not message:find("^SSYNC_REQ^", 1, true)
-       or not message:find("^Sask^B", 1, true) then return end
+    if not self._ready or not IsAsk(message, distribution) then return end
     if not self:SharingEnabled() then return end
     if IsInGuild() and not self:GuildSet() then return end
     local now = time()
@@ -716,6 +731,103 @@ function Comm:TellNotAdded(sender, message, distribution)
     if told[sender] or n >= TRUST_PENDING_SENDERS then return end
     told[sender] = now
     self:SendWhisper("NOT_ADDED", {}, sender)
+end
+
+----------------------------------------------------------------------
+-- Friend requests (2.3.1). Adding someone, Sync on the Friends tab, and /pb
+-- sync all send SYNC_REQ with ask, and trust the target. So an ask from
+-- someone we have not added means they added us: the Friends tab lists them
+-- until we accept or decline. Kept per character, because they trust only
+-- the character they added, and accepting on another one could not sync.
+--   db.friendRequests[sender][our character] = time() of their last ask
+--   db.declinedRequests[sender] = true, until we add them ourselves
+----------------------------------------------------------------------
+local REQUEST_MAX = 20
+local REQUEST_TTL = 30 * 86400
+
+function Comm:ClearRequest(key)
+    local db = addon.db
+    if db.friendRequests then db.friendRequests[key] = nil end
+    if db.declinedRequests then db.declinedRequests[key] = nil end
+end
+
+-- This character's open requests, oldest first. Expired ones, and ones from
+-- someone added since, are dropped on the way.
+function Comm:FriendRequests()
+    local out, me, now = {}, addon:PlayerKey(), time()
+    for key, mine in pairs(addon.db.friendRequests or {}) do
+        local contact = addon.db.contacts[key]
+        if type(mine) ~= "table" or (contact and contact.trusted) then
+            addon.db.friendRequests[key] = nil
+        else
+            for char, at in pairs(mine) do
+                if type(at) ~= "number" or now - at > REQUEST_TTL then mine[char] = nil end
+            end
+            if mine[me] then
+                out[#out + 1] = { key = key, at = mine[me] }
+            elseif next(mine) == nil then
+                addon.db.friendRequests[key] = nil
+            end
+        end
+    end
+    table.sort(out, function(a, b)
+        if a.at ~= b.at then return a.at < b.at end
+        return a.key < b.key
+    end)
+    return out
+end
+
+function Comm:RequestsChanged()
+    if addon.OrdersPanel and addon.OrdersPanel.UpdateBadge then addon.OrdersPanel:UpdateBadge() end
+    if addon.FriendsPanel and addon.FriendsPanel.Refresh then addon.FriendsPanel:Refresh() end
+end
+
+-- They asked us to sync. One chat line per person per login, however often
+-- they press Sync. Over the cap, new people are not listed.
+function Comm:NoteRequest(sender)
+    local db = addon.db
+    local contact = db.contacts[sender]
+    if contact and contact.trusted then return end
+    if db.declinedRequests and db.declinedRequests[sender] then return end
+    local me = addon:PlayerKey()
+    local open = self:FriendRequests()
+    db.friendRequests = db.friendRequests or {}
+    local mine = db.friendRequests[sender]
+    if not (mine and mine[me]) and #open >= REQUEST_MAX then return end
+    if not mine then mine = {}; db.friendRequests[sender] = mine end
+    mine[me] = time()
+    self._saidRequest = self._saidRequest or {}
+    if not self._saidRequest[sender] then
+        self._saidRequest[sender] = true
+        print("|cff00ccffProfessionBuddy:|r " .. addon:ShortName(sender)
+            .. " added you in ProfessionBuddy. Accept or decline in the Friends tab.")
+    end
+    self:RequestsChanged()
+end
+
+-- Add and trust them, pull their data, and send ours once theirs arrives
+-- (HandleSyncData): by then they are known to be online and to trust us.
+function Comm:AcceptRequest(key)
+    self:ClearRequest(key)
+    local contact = addon.db.contacts[key]
+    if contact then
+        contact.trusted = true
+    else
+        addon.db.contacts[key] = { autoSync = false, lastSync = 0, trusted = true }
+    end
+    print("|cff00ccffProfessionBuddy:|r Added " .. addon:ShortName(key) .. ". Syncing now.")
+    self._pushOnReply = self._pushOnReply or {}
+    self._pushOnReply[key] = true
+    self:RequestSync(key, true, { quiet = true })
+    self:RequestsChanged()
+end
+
+-- Hidden for good and they are not told. Adding them undoes it (ClearRequest).
+function Comm:DeclineRequest(key)
+    self:ClearRequest(key)
+    addon.db.declinedRequests = addon.db.declinedRequests or {}
+    addon.db.declinedRequests[key] = true
+    self:RequestsChanged()
 end
 
 -- Hold a raw message from a not-yet-trusted sender for a bounded window so a
@@ -819,6 +931,7 @@ function Comm:OnMessageReceived(prefix, message, distribution, sender)
     if not self:IsTrusted(sender) then
         self:HoldUntilTrusted(sender, message, distribution)
         self:TellNotAdded(sender, message, distribution)
+        if IsAsk(message, distribution) then self:NoteRequest(sender) end
         return
     end
 
@@ -1996,7 +2109,10 @@ function Comm:NormalizeContactKey(key)
     return addon:NormKey(name .. "-" .. addon:CanonicalRealm(realm))
 end
 
-function Comm:RequestSync(target, isManual)
+-- opts.ask: tell them we added them, as a manual sync does, without its chat
+-- lines (Battle.net picks). opts.quiet: a manual sync whose "Requesting" line
+-- the caller has already replaced (AcceptRequest).
+function Comm:RequestSync(target, isManual, opts)
     if not self._ready then
         if isManual then
             print("|cff00ccffProfessionBuddy:|r Sync not available.")
@@ -2028,6 +2144,7 @@ function Comm:RequestSync(target, isManual)
         }
     end
     addon.db.contacts[target].trusted = true
+    self:ClearRequest(target)
     -- A manual sync asks for their knowledge again too.
     if isManual and self._knowAsked then self._knowAsked[target] = nil end
 
@@ -2048,7 +2165,9 @@ function Comm:RequestSync(target, isManual)
                 .. shortName(target) .. ".")
             return
         end
-        print("|cff00ccffProfessionBuddy:|r Requesting sync from " .. target .. "...")
+        if not (opts and opts.quiet) then
+            print("|cff00ccffProfessionBuddy:|r Requesting sync from " .. target .. "...")
+        end
         self._pendingSync[pkey] = true
         -- Longer than the peer's 30 s SERVE_COOLDOWN: a 10 s watch expired
         -- before a throttled peer could legitimately answer, so the usual
@@ -2066,7 +2185,7 @@ function Comm:RequestSync(target, isManual)
         end)
     end
 
-    self:SendWhisper("SYNC_REQ", { ask = isManual and true or nil }, target)
+    self:SendWhisper("SYNC_REQ", { ask = (isManual or (opts and opts.ask)) and true or nil }, target)
 end
 
 -- The answer to our own Sync click. Only while that click is still waiting,
@@ -2139,6 +2258,9 @@ function Comm:HandleSyncRequest(sender, data, distribution)
     -- honored (it asks for less), a wider one is ignored.
     local tier = self:TrustLevel(sender)
     if not tier then return end
+    -- A guildmate or group member who added us: served as before, and listed
+    -- as a friend request
+    if data.ask == true then self:NoteRequest(sender) end
 
     local now = time()
     -- Prune as we go: one entry per distinct sender otherwise accumulates for
@@ -2363,6 +2485,12 @@ function Comm:HandleSyncData(sender, data, distribution)
     -- Only confirm in chat for syncs you manually requested.
     if wasManual then
         print("|cff00ccffProfessionBuddy:|r Synced data from " .. sender .. ".")
+    end
+
+    -- We just accepted their friend request: send ours back, once
+    if self._pushOnReply and self._pushOnReply[sender] then
+        self._pushOnReply[sender] = nil
+        self:SendFullSync(sender)
     end
 
     -- A peer new enough to share knowledge: ask once this session.
@@ -3088,7 +3216,7 @@ function Comm:ForgetPeer(key)
                             "_helloAckAt", "_helloPullAt", "_reflexAt",
                             "_pendingReq", "_lastOpenAt",
                             "_knowAsked", "_knowPending", "_knowServed",
-                            "_heardContact", "_servedUsAt", "_postsSentAt" }) do
+                            "_heardContact", "_servedUsAt", "_postsSentAt", "_pushOnReply" }) do
         if self[name] then self[name][k] = nil end
     end
     -- and what they shared with us (WoW: Forever)

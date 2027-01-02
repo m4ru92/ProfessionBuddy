@@ -336,6 +336,17 @@ function Source:IsLinked(isCraft)
     return false
 end
 
+-- Whose linked book is open, or nil: Blizzard's own window titles it with
+-- IsTradeSkillLinked's second value (Blizzard_ProfessionsFrame.lua).
+function Source:LinkedName(isCraft)
+    local T = C_TradeSkillUI
+    if isCraft or not (T and T.IsTradeSkillLinked) then return nil end
+    local linked, name = T.IsTradeSkillLinked()
+    if not linked or type(name) ~= "string" then return nil end
+    if type(issecretvalue) == "function" and issecretvalue(name) then return nil end
+    return name ~= "" and name or nil
+end
+
 function Source:IsPetTraining() return false end
 function Source:CraftCount()    return nil end
 
