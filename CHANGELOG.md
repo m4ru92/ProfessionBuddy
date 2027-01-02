@@ -4,14 +4,14 @@ Every ProfessionBuddy release, newest first. Each entry lists what is new, what 
 
 ## 2.3.1 - 2027-01-01
 
-Shift-clicking a recipe now links the recipe in chat, like the game's own profession window. On WoW: Forever, ProfessionBuddy lets the game open a profession link first and only steps in when the game doesn't, and another player's book shows whose it is and counts their recipes, not yours. When someone adds you, the Friends tab now lets you accept or decline. While you're dead, your professions open as your saved list.
+Shift-clicking a recipe now links the recipe in chat, like the game's own profession window. On WoW: Forever, ProfessionBuddy lets the game open a profession link first and only steps in when the game doesn't, and another player's book shows whose it is and counts their recipes, not yours. When someone adds you, the Friends tab now lets you accept or decline. On WoW: Forever, clicking one of your professions while you're dead opens your saved list of it.
 
 <!-- more -->
 
 **New**
 
 - Friend requests: when someone adds you in ProfessionBuddy, a chat line tells you, and the Friends tab lists them with Accept and Decline. Accept adds them and syncs both ways. Decline hides that player's requests for good, and they aren't told. The Friends tab shows how many are waiting. A request stays for 30 days, on the character they added.
-- While you're dead or a ghost, opening one of your professions shows your saved list of it, so you can still browse your recipes. Once you're alive, open it again to craft. Lucido asked for this.
+- WoW: Forever: while you're dead or a ghost, opening one of your professions shows your saved list of it, so you can still browse your recipes. Once you're alive, open it again to craft. Lucido asked for this.
 
 **Changed**
 
